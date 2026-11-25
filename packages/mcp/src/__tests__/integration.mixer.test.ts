@@ -1,0 +1,196 @@
+/** live_get_mixer and live_set_mixer over the MCP wire, including return and main tracks. */
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { TrackReference } from '@othmanadi/loophole-core';
+import { FakeLiveBridge } from '@othmanadi/loophole-core';
+
+import {
+  assertNoForbiddenShapes,
+  callTool,
+  connect,
+  resultCode,
+  type Connected,
+} from './harness.js';
+
+interface MixerEntry {
+  trackId: string;
+  name: string;
+  role: string;
+  volume: { paramId: string; value: number; min: number; max: number; defaultValue: number };
+  panning: { paramId: string; value: number; min: number; max: number };
+  sends: {
+    index: number;
+    paramId: string;
+    value: number;
+    returnTrackId: string | null;
+    returnTrackName: string | null;
+  }[];
+}
+
+describe('mixer tools over MCP', () => {
+  let live: FakeLiveBridge;
+  let conn: Connected;
+  let bass: TrackReference;
+  let reverb: TrackReference;
+  let delay: TrackReference;
+  let main: TrackReference;
+
+  beforeEach(async () => {
+    live = FakeLiveBridge.seeded();
+    conn = await connect(live);
+    const overview = live.getSongOverview();
+    bass = overview.tracks.find((t) => t.name === 'Bass')!.id;
+    reverb = overview.returnTracks[0]!.id;
+    delay = overview.returnTracks[1]!.id;
+    main = overview.mainTrack.id;
+  });
+  afterEach(async () => {
+    await conn.close();
+  });
+
+  it('live_get_song_overview lists the return tracks and the main track', async () => {
+    const res = await callTool(conn.client, 'live_get_song_overview', {});
+    const data = res.structuredContent as {
+      returnTracks: { name: string; role: string }[];
+      mainTrack: { name: string; role: string };
+    };
+    expect(data.returnTracks.map((t) => t.role)).toEqual(['return', 'return']);
+    expect(data.mainTrack).toMatchObject({ name: 'Main', role: 'main' });
+    assertNoForbiddenShapes(res);
+  });
+
+  it('live_get_mixer with no trackId returns regular, return and main tracks in order', async () => {
+    const res = await callTool(conn.client, 'live_get_mixer', {});
+    expect(res.isError).toBeFalsy();
+    const tracks = (res.structuredContent as { tracks: MixerEntry[] }).tracks;
+    expect(tracks.map((t) => [t.name, t.role])).toEqual([
+      ['Drums', 'track'],
+      ['Bass', 'track'],
+      ['Vocals', 'track'],
+      ['A-Reverb', 'return'],
+      ['B-Delay', 'return'],
+      ['Main', 'main'],
+    ]);
+    const bassEntry = tracks[1]!;
+    expect(bassEntry.sends.map((s) => s.returnTrackName)).toEqual(['A-Reverb', 'B-Delay']);
+    expect(bassEntry.sends[1]?.returnTrackId).toBe(delay);
+    expect(bassEntry.panning).toMatchObject({ min: -1, max: 1 });
+    expect(tracks[5]?.sends).toEqual([]);
+    expect(live.transactionCount).toBe(0);
+    assertNoForbiddenShapes(res);
+  });
+
+  it('live_get_mixer with a return track reference returns just that track', async () => {
+    const res = await callTool(conn.client, 'live_get_mixer', { trackId: reverb });
+    const tracks = (res.structuredContent as { tracks: MixerEntry[] }).tracks;
+    expect(tracks).toHaveLength(1);
+    expect(tracks[0]).toMatchObject({ trackId: reverb, role: 'return', name: 'A-Reverb' });
+  });
+
+  it('live_set_mixer writes volume, pan and two sends and reads them back', async () => {
+    const res = await callTool(conn.client, 'live_set_mixer', {
+      trackId: bass,
+      volume: 0.5,
+      panning: 0.25,
+      sends: [
+        { index: 0, value: 0.1 },
+        { index: 1, value: 0.9 },
+      ],
+    });
+    expect(res.isError).toBeFalsy();
+    const entry = res.structuredContent as unknown as MixerEntry;
+    expect(entry.volume.value).toBe(0.5);
+    expect(entry.panning.value).toBe(0.25);
+    expect(entry.sends.map((s) => s.value)).toEqual([0.1, 0.9]);
+    const reread = await live.getTrackMixer(bass);
+    expect(reread.sends.map((s) => s.value)).toEqual([0.1, 0.9]);
+    // The fake counts one step for the patch; Live's count for a mixed patch is unmeasured.
+    expect(live.transactionCount).toBe(1);
+    assertNoForbiddenShapes(res);
+  });
+
+  it('live_set_mixer works on a return track and on the main track', async () => {
+    const ret = await callTool(conn.client, 'live_set_mixer', { trackId: delay, volume: 0.2 });
+    expect(ret.structuredContent).toMatchObject({ role: 'return', name: 'B-Delay' });
+    expect((await live.getTrackMixer(delay)).volume.value).toBe(0.2);
+    const m = await callTool(conn.client, 'live_set_mixer', { trackId: main, panning: -0.5 });
+    expect(m.structuredContent).toMatchObject({ role: 'main' });
+    expect((await live.getTrackMixer(main)).panning.value).toBe(-0.5);
+  });
+
+  it('live_set_mixer with an out-of-range pan or a missing send changes nothing', async () => {
+    const before = await live.getTrackMixer(bass);
+    for (const args of [
+      { trackId: bass, volume: 0.1, panning: 2 },
+      { trackId: bass, volume: 0.1, sends: [{ index: 2, value: 0.5 }] },
+    ]) {
+      const res = await callTool(conn.client, 'live_set_mixer', args);
+      expect(res.isError).toBe(true);
+      expect(resultCode(res)).toBe('BAD_INPUT');
+    }
+    expect(await live.getTrackMixer(bass)).toEqual(before);
+    expect(live.transactionCount).toBe(0);
+  });
+
+  it('live_set_param writes a return-track pan and a send level by their mixer references', async () => {
+    const ret = (await live.getTrackMixer(reverb)).panning.id;
+    const send = (await live.getTrackMixer(bass)).sends[0]!.id;
+    const a = await callTool(conn.client, 'live_set_param', { paramId: ret, value: -0.75 });
+    expect(a.isError).toBeFalsy();
+    const b = await callTool(conn.client, 'live_set_param', { paramId: send, value: 0.4 });
+    expect(b.isError).toBeFalsy();
+    expect((await live.getTrackMixer(reverb)).panning.value).toBe(-0.75);
+    expect((await live.getTrackMixer(bass)).sends[0]?.value).toBe(0.4);
+  });
+
+  it('live_insert_device and live_list_devices work on a return track', async () => {
+    const ins = await callTool(conn.client, 'live_insert_device', {
+      trackId: reverb,
+      deviceName: 'Reverb',
+      index: 0,
+    });
+    expect(ins.isError).toBeFalsy();
+    const list = await callTool(conn.client, 'live_list_devices', { trackId: reverb });
+    expect((list.structuredContent?.devices as { name: string }[]).map((d) => d.name)).toEqual([
+      'Reverb',
+    ]);
+  });
+
+  it('tools that need a regular track reject a return reference with WRONG_TYPE', async () => {
+    const list = await callTool(conn.client, 'live_list_clips', { trackId: reverb });
+    expect(resultCode(list)).toBe('WRONG_TYPE');
+    const create = await callTool(conn.client, 'live_create_arrangement_midi_clip', {
+      trackId: reverb,
+      startBeat: 0,
+      lengthBeats: 4,
+    });
+    expect(resultCode(create)).toBe('WRONG_TYPE');
+    const render = await callTool(conn.client, 'live_render_track', {
+      trackId: reverb,
+      startBeat: 0,
+      endBeat: 4,
+    });
+    expect(resultCode(render)).toBe('WRONG_TYPE');
+    const clear = await callTool(conn.client, 'live_clear_arrangement_range', {
+      trackId: main,
+      startBeat: 0,
+      endBeat: 4,
+    });
+    expect(resultCode(clear)).toBe('WRONG_TYPE');
+    expect(live.transactionCount).toBe(0);
+  });
+
+  it('live_set_track_props renames a return track, and the arm on it is refused', async () => {
+    const ok = await callTool(conn.client, 'live_set_track_props', {
+      trackId: reverb,
+      props: { name: 'Hall' },
+    });
+    expect(ok.isError).toBeFalsy();
+    expect(live.getSongOverview().returnTracks[0]?.name).toBe('Hall');
+    const arm = await callTool(conn.client, 'live_set_track_props', {
+      trackId: reverb,
+      props: { arm: true },
+    });
+    expect(resultCode(arm)).toBe('SDK_REJECTED');
+  });
+});

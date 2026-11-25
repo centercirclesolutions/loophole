@@ -39,6 +39,8 @@ import type {
   DeviceSummary,
   DeviceType,
   MixerInfo,
+  MixerPatch,
+  MixerSendInfo,
   NoteDTO,
   PopulatedClipInfo,
   RenderResult,
@@ -52,10 +54,13 @@ import type {
   TrackMatch,
   TrackMixerInfo,
   TrackPropsPatch,
+  TrackRef,
+  TrackRole,
   WarpModeName,
 } from './dtos.js';
 import { badInput, sdkRejected, staleReference, wrongType } from './errors.js';
 import { assertValidClipProps } from './handlers/clip-props.js';
+import { mixerRangesOf, validateMixerPatch } from './handlers/mixer.js';
 import type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, TrackId } from './ids.js';
 import type { LiveBridge } from './live-bridge.js';
 import {
@@ -132,17 +137,17 @@ interface DeviceModel extends IdentityModel {
 }
 
 /**
- * A track's mixer. `volume` is a full {@link ParamModel} (mirroring
- * `TrackMixer.volume`, a `DeviceParameter`) so it can be resolved by reference and
- * written through {@link FakeLiveBridge.setParam}: a write through the parameter's
- * opaque reference
- * persists because it mutates this stored object, not a throwaway. `panning` /
- * `sendCount` stay minimal scalars (no method addresses them yet).
+ * A track's mixer. Volume, panning and every send are full {@link ParamModel}s (mirroring
+ * the `DeviceParameter`s of `TrackMixer`), so each can be resolved by reference and written
+ * through {@link FakeLiveBridge.setParam} or {@link FakeLiveBridge.setMixer}: a write
+ * through the parameter's opaque reference persists because it mutates this stored
+ * object, not a throwaway. `sends[i]` feeds `returnTracks[i]` (a Live convention; the SDK
+ * does not state it).
  */
 interface MixerModel {
   volume: ParamModel;
-  panning: number;
-  sendCount: number;
+  panning: ParamModel;
+  sends: ParamModel[];
 }
 
 interface TrackModel extends IdentityModel {
@@ -180,7 +185,9 @@ interface SongModel {
   gridQuantization: string;
   gridIsTriplet: boolean;
   tracks: TrackModel[];
-  returnTrackCount: number;
+  /** Return tracks, in order; send `i` of every regular track feeds `returnTracks[i]`. */
+  returnTracks: TrackModel[];
+  mainTrack: TrackModel;
   /** Real scene objects; `sceneCount` is derived from this array's length. */
   scenes: SceneModel[];
   /** Real cue-point objects; `cuePointCount` is derived from this array's length. */
@@ -308,9 +315,52 @@ function makeMixer(volume = 0.85, panning = 0.5, sendCount = 0): MixerModel {
       defaultValue: 0.85,
       value: volume,
     },
-    panning,
-    sendCount,
+    panning: {
+      name: 'Pan',
+      min: -1,
+      max: 1,
+      isQuantized: false,
+      defaultValue: 0,
+      value: panning,
+    },
+    sends: Array.from({ length: sendCount }, (_, i) => ({
+      name: `Send ${String.fromCharCode(65 + i)}`,
+      min: 0,
+      max: 1,
+      isQuantized: false,
+      defaultValue: 0,
+      value: 0,
+    })),
   };
+}
+
+/** A return track (no clips, no sends of its own: whether Live gives return tracks sends is unverified). */
+function makeReturnTrack(name: string): TrackModel {
+  return {
+    kind: 'audio',
+    name,
+    mute: false,
+    solo: false,
+    arm: false,
+    clipSlots: [],
+    arrangementClips: [],
+    devices: [],
+    mixer: makeMixer(0.85, 0, 0),
+  };
+}
+
+/** The main track: name, devices and a mixer with no sends. */
+function makeMainTrack(): TrackModel {
+  return { ...makeReturnTrack('Main'), mixer: makeMixer(0.85, 0, 0) };
+}
+
+const RETURN_NAMES = ['A-Reverb', 'B-Delay', 'C-Chorus', 'D-Drive'];
+
+/** `count` named return tracks. */
+function makeReturnTracks(count: number): TrackModel[] {
+  return Array.from({ length: count }, (_, i) =>
+    makeReturnTrack(RETURN_NAMES[i] ?? `Return ${String(i + 1)}`),
+  );
 }
 
 /** Build a looping MIDI {@link ClipModel} for a Session slot (loopEnd = endMarker = length). */
@@ -482,7 +532,8 @@ export class FakeLiveBridge implements LiveBridge {
           mixer: makeMixer(0.85, 0.5, 0),
         },
       ],
-      returnTrackCount: 0,
+      returnTracks: makeReturnTracks(0),
+      mainTrack: makeMainTrack(),
       scenes: [{ name: 'Scene 1', tempo: null, signatureNumerator: 4, signatureDenominator: 4 }],
       cuePoints: [],
     };
@@ -563,7 +614,8 @@ export class FakeLiveBridge implements LiveBridge {
           mixer: makeMixer(0.6, 0.5, 2),
         },
       ],
-      returnTrackCount: 2,
+      returnTracks: makeReturnTracks(2),
+      mainTrack: makeMainTrack(),
       scenes: [{ name: 'Scene 1', tempo: null, signatureNumerator: 4, signatureDenominator: 4 }],
       cuePoints: [],
     };
@@ -740,7 +792,8 @@ export class FakeLiveBridge implements LiveBridge {
       gridQuantization: '1/16',
       gridIsTriplet: false,
       tracks: [drums, bass, vocals],
-      returnTrackCount: 2,
+      returnTracks: makeReturnTracks(2),
+      mainTrack: makeMainTrack(),
       scenes: [
         { name: 'Verse', tempo: null, signatureNumerator: 4, signatureDenominator: 4 },
         { name: 'Chorus', tempo: null, signatureNumerator: 4, signatureDenominator: 4 },
@@ -791,7 +844,8 @@ export class FakeLiveBridge implements LiveBridge {
       gridQuantization: '1/16',
       gridIsTriplet: false,
       tracks: [keys, drums],
-      returnTrackCount: 0,
+      returnTracks: makeReturnTracks(0),
+      mainTrack: makeMainTrack(),
       scenes: [
         { name: 'Intro', tempo: null, signatureNumerator: 4, signatureDenominator: 4 },
         { name: 'Verse', tempo: null, signatureNumerator: 4, signatureDenominator: 4 },
@@ -866,7 +920,8 @@ export class FakeLiveBridge implements LiveBridge {
       gridQuantization: '1/16',
       gridIsTriplet: false,
       tracks: [bass, placeholder, empty],
-      returnTrackCount: 0,
+      returnTracks: makeReturnTracks(0),
+      mainTrack: makeMainTrack(),
       scenes: [{ name: 'Scene 1', tempo: null, signatureNumerator: 4, signatureDenominator: 4 }],
       cuePoints: [],
     };
@@ -874,8 +929,30 @@ export class FakeLiveBridge implements LiveBridge {
 
   // --- resolution helpers (throw STALE_REFERENCE / WRONG_TYPE like the SDK) ---
 
-  #resolveTrack(id: TrackId): { index: number; track: TrackModel } {
+  /** Resolve a track of ANY role (regular, return or main). */
+  #resolveAnyTrack(id: TrackId): { role: TrackRole; index: number; track: TrackModel } {
     return this.#resolveReference(id, 'track', (identity) => this.#findTrack(identity), 'track');
+  }
+
+  /** Resolve a REGULAR track; a return or main reference is `WRONG_TYPE`. */
+  #resolveTrack(id: TrackId): { index: number; track: TrackModel } {
+    const { role, index, track } = this.#resolveAnyTrack(id);
+    if (role !== 'track') throw wrongType(id, 'regular track');
+    return { index, track };
+  }
+
+  /** Every track with its role and index within its group: regular, then returns, then main. */
+  #allTracks(): { role: TrackRole; index: number; track: TrackModel }[] {
+    return [
+      ...this.#song.tracks.map((track, index) => ({ role: 'track' as const, index, track })),
+      ...this.#song.returnTracks.map((track, index) => ({ role: 'return' as const, index, track })),
+      { role: 'main' as const, index: 0, track: this.#song.mainTrack },
+    ];
+  }
+
+  /** The mixer parameters of one track, in a fixed order: volume, panning, sends. */
+  static #mixerParams(track: TrackModel): ParamModel[] {
+    return [track.mixer.volume, track.mixer.panning, ...track.mixer.sends];
   }
 
   /** Resolve any clip id (session or arrangement) to its mutable model. */
@@ -1024,9 +1101,9 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   #hydrateIdentities(): void {
-    for (const track of this.#song.tracks) {
+    for (const { track } of this.#allTracks()) {
       this.#identity(track);
-      this.#identity(track.mixer.volume);
+      for (const param of FakeLiveBridge.#mixerParams(track)) this.#identity(param);
       for (const slot of track.clipSlots) {
         this.#identity(slot);
         if (slot.clip !== null) this.#identity(slot.clip);
@@ -1041,10 +1118,8 @@ export class FakeLiveBridge implements LiveBridge {
     for (const cuePoint of this.#song.cuePoints) this.#identity(cuePoint);
   }
 
-  #findTrack(identity: number): { index: number; track: TrackModel } | null {
-    const index = this.#song.tracks.findIndex((track) => track.identity === identity);
-    const track = index < 0 ? undefined : this.#song.tracks[index];
-    return track === undefined ? null : { index, track };
+  #findTrack(identity: number): { role: TrackRole; index: number; track: TrackModel } | null {
+    return this.#allTracks().find((entry) => entry.track.identity === identity) ?? null;
   }
 
   #findSlot(
@@ -1074,7 +1149,7 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   #findDevice(identity: number): { device: DeviceModel } | null {
-    for (const track of this.#song.tracks) {
+    for (const { track } of this.#allTracks()) {
       const device = track.devices.find((candidate) => candidate.identity === identity);
       if (device !== undefined) return { device };
     }
@@ -1082,8 +1157,9 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   #findParam(identity: number): { param: ParamModel } | null {
-    for (const track of this.#song.tracks) {
-      if (track.mixer.volume.identity === identity) return { param: track.mixer.volume };
+    for (const { track } of this.#allTracks()) {
+      const mixerParam = FakeLiveBridge.#mixerParams(track).find((p) => p.identity === identity);
+      if (mixerParam !== undefined) return { param: mixerParam };
       for (const device of track.devices) {
         const param = device.parameters.find((candidate) => candidate.identity === identity);
         if (param !== undefined) return { param };
@@ -1109,32 +1185,24 @@ export class FakeLiveBridge implements LiveBridge {
       gridQuantization: s.gridQuantization,
       gridIsTriplet: s.gridIsTriplet,
       trackCount: s.tracks.length,
-      returnTrackCount: s.returnTrackCount,
+      returnTrackCount: s.returnTracks.length,
       sceneCount: s.scenes.length,
       cuePointCount: s.cuePoints.length,
-      tracks: s.tracks.map((track) => ({
-        id: this.#referenceFor('track', track),
-        name: track.name,
-        type: track.kind,
-      })),
+      tracks: s.tracks.map((track) => this.#trackRef(track, 'track')),
+      returnTracks: s.returnTracks.map((track) => this.#trackRef(track, 'return')),
+      mainTrack: this.#trackRef(s.mainTrack, 'main'),
     };
   }
 
   listTracks(): readonly TrackInfo[] {
-    return this.#song.tracks.map((track) => this.#trackInfo(track));
+    return this.#song.tracks.map((track) => this.#trackInfo(track, 'track'));
   }
 
   findTrack(query: string): readonly TrackMatch[] {
     const needle = query.toLowerCase();
     const matches: TrackMatch[] = [];
-    this.#song.tracks.forEach((track) => {
-      if (track.name.toLowerCase().includes(needle)) {
-        matches.push({
-          id: this.#referenceFor('track', track),
-          name: track.name,
-          type: track.kind,
-        });
-      }
+    this.#allTracks().forEach(({ track, role }) => {
+      if (track.name.toLowerCase().includes(needle)) matches.push(this.#trackRef(track, role));
     });
     return matches;
   }
@@ -1182,7 +1250,7 @@ export class FakeLiveBridge implements LiveBridge {
   // nor the undo steps.
 
   async listDeviceParams(id: TrackId): Promise<readonly TrackDeviceParamInfo[]> {
-    const { track } = this.#resolveTrack(id);
+    const { track } = this.#resolveAnyTrack(id);
     const out: TrackDeviceParamInfo[] = [];
     track.devices.forEach((device) => {
       const deviceId = this.#referenceFor('device', device);
@@ -1199,7 +1267,7 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   listDevices(id: TrackId): readonly DeviceSummary[] {
-    const { track } = this.#resolveTrack(id);
+    const { track } = this.#resolveAnyTrack(id);
     return track.devices.map((device) => ({
       id: this.#referenceFor('device', device),
       name: device.name,
@@ -1223,8 +1291,12 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   async getTrackMixer(id: TrackId): Promise<TrackMixerInfo> {
-    const { track } = this.#resolveTrack(id);
-    return { volume: this.#paramInfo(track.mixer.volume) };
+    const { track, role } = this.#resolveAnyTrack(id);
+    return this.#mixerInfo(track, role);
+  }
+
+  async listMixer(): Promise<readonly TrackMixerInfo[]> {
+    return this.#allTracks().map(({ track, role }) => this.#mixerInfo(track, role));
   }
 
   // --- mutations (async; each is one undo step unless inside a transaction) ---
@@ -1246,7 +1318,16 @@ export class FakeLiveBridge implements LiveBridge {
     // or inside a transaction, so a test cannot assume they collapse. (A transaction that
     // holds them still adds its own step, the pessimistic reading of an unverified case.)
     return this.#mutate(() => {
-      const { track } = this.#resolveTrack(id);
+      const { track, role } = this.#resolveAnyTrack(id);
+      // Return tracks cannot be armed and the main track has no mute, solo or arm in Live's
+      // UI. Whether the SDK refuses them is unverified (Live check); the fake refuses, so a
+      // test cannot assume the friendlier outcome.
+      if (role !== 'track' && props.arm !== undefined) {
+        throw sdkRejected(`A ${role} track cannot be armed.`, 'Arm only regular tracks.');
+      }
+      if (role === 'main' && (props.mute !== undefined || props.solo !== undefined)) {
+        throw sdkRejected('The main track cannot be muted or soloed.', 'Only its name can change.');
+      }
       let written = 0;
       if (props.name !== undefined) {
         track.name = props.name;
@@ -1266,7 +1347,7 @@ export class FakeLiveBridge implements LiveBridge {
       }
       this.#undoSteps += written;
       if (this.#txDepth > 0) this.#txPropertyWrites += written;
-      return this.#trackInfo(track);
+      return this.#trackInfo(track, role);
     }, 0);
   }
 
@@ -1282,16 +1363,31 @@ export class FakeLiveBridge implements LiveBridge {
     });
   }
 
+  async setMixer(id: TrackId, patch: MixerPatch): Promise<TrackMixerInfo> {
+    return this.#mutate(() => {
+      const { track, role } = this.#resolveAnyTrack(id);
+      const current = this.#mixerInfo(track, role);
+      // Validate everything first: nothing is written unless the whole patch is valid.
+      validateMixerPatch(mixerRangesOf(current), patch);
+      if (patch.volume !== undefined) track.mixer.volume.value = patch.volume;
+      if (patch.panning !== undefined) track.mixer.panning.value = patch.panning;
+      for (const send of patch.sends ?? []) track.mixer.sends[send.index]!.value = send.value;
+      return this.#mixerInfo(track, role);
+    });
+  }
+
   async createTrack(kind: TrackKind): Promise<TrackInfo> {
     return this.#mutate(() => {
       const name = kind === 'midi' ? 'MIDI' : 'Audio';
-      this.#song.tracks.push(FakeLiveBridge.#emptyTrack(kind, name));
+      this.#song.tracks.push(
+        FakeLiveBridge.#emptyTrack(kind, name, this.#song.returnTracks.length),
+      );
       const track = this.#song.tracks.at(-1);
       if (track === undefined) {
         // Unreachable: we just pushed it. Guards noUncheckedIndexedAccess.
         throw sdkRejected('Track creation did not yield a track.');
       }
-      return this.#trackInfo(track);
+      return this.#trackInfo(track, 'track');
     });
   }
 
@@ -1501,7 +1597,7 @@ export class FakeLiveBridge implements LiveBridge {
 
   async insertDevice(id: TrackId, deviceName: string, index: number): Promise<DeviceInfo> {
     return this.#mutate(() => {
-      const { track } = this.#resolveTrack(id);
+      const { track } = this.#resolveAnyTrack(id);
       if (!Number.isInteger(index) || index < 0) {
         throw badInput(`Device index ${String(index)} must be a non-negative integer.`);
       }
@@ -1640,16 +1736,47 @@ export class FakeLiveBridge implements LiveBridge {
 
   // --- DTO builders ---
 
-  #trackInfo(track: TrackModel): TrackInfo {
+  #trackRef(track: TrackModel, role: TrackRole): TrackRef {
+    return {
+      id: this.#referenceFor('track', track),
+      name: track.name,
+      type: track.kind,
+      role,
+    };
+  }
+
+  /** A track's full mixer as the DTO, with each send naming the return it feeds. */
+  #mixerInfo(track: TrackModel, role: TrackRole): TrackMixerInfo {
+    const sends: MixerSendInfo[] = track.mixer.sends.map((send, sendIndex) => {
+      const target = this.#song.returnTracks[sendIndex];
+      return {
+        ...this.#paramInfo(send),
+        sendIndex,
+        returnTrackId: target === undefined ? null : this.#referenceFor('track', target),
+        returnTrackName: target === undefined ? null : target.name,
+      };
+    });
+    return {
+      trackId: this.#referenceFor('track', track),
+      name: track.name,
+      role,
+      volume: this.#paramInfo(track.mixer.volume),
+      panning: this.#paramInfo(track.mixer.panning),
+      sends,
+    };
+  }
+
+  #trackInfo(track: TrackModel, role: TrackRole): TrackInfo {
     const mixer: MixerInfo = {
       volume: track.mixer.volume.value,
-      panning: track.mixer.panning,
-      sendCount: track.mixer.sendCount,
+      panning: track.mixer.panning.value,
+      sendCount: track.mixer.sends.length,
     };
     const soloActive = this.#song.tracks.some((t) => t.solo);
     return {
       id: this.#referenceFor('track', track),
       kind: track.kind,
+      role,
       name: track.name,
       mute: track.mute,
       solo: track.solo,
@@ -1776,7 +1903,7 @@ export class FakeLiveBridge implements LiveBridge {
     };
   }
 
-  static #emptyTrack(kind: TrackKind, name: string): TrackModel {
+  static #emptyTrack(kind: TrackKind, name: string, sendCount: number): TrackModel {
     return {
       kind,
       name,
@@ -1786,7 +1913,7 @@ export class FakeLiveBridge implements LiveBridge {
       clipSlots: [{ clip: null }],
       arrangementClips: [],
       devices: [],
-      mixer: makeMixer(),
+      mixer: makeMixer(0.85, 0.5, sendCount),
     };
   }
 }

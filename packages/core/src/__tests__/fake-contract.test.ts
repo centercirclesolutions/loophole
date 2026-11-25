@@ -66,7 +66,12 @@ describe('FakeLiveBridge: synchronous getters', () => {
     const bridge = FakeLiveBridge.seeded();
     const bass = bridge.findTrack('bas');
     expect(bass.map((track) => track.name)).toEqual(['Bass']);
-    expect(bass[0]).toEqual({ id: trackAt(bridge, 1), name: 'Bass', type: 'midi' });
+    expect(bass[0]).toEqual({
+      id: trackAt(bridge, 1),
+      name: 'Bass',
+      type: 'midi',
+      role: 'track',
+    });
     expect(bridge.findTrack('VOCAL').map((track) => track.name)).toEqual(['Vocals']);
     expect(bridge.findTrack('nope')).toEqual([]);
   });
@@ -378,7 +383,8 @@ describe('FakeLiveBridge: MIDI snapshots and error contracts', () => {
     const [trackA] = bridge.listTracks();
     if (trackA === undefined) throw new Error('Expected seeded track A');
 
-    await bridge.getTrackMixer(trackA.id);
+    // A cheap resolve (a mixer read now issues a dozen references, which would evict A).
+    bridge.listDevices(trackA.id);
     await bridge.createTrack('midi');
     const updated = await bridge.setTrackProps(trackA.id, { name: 'Canonical A' });
 

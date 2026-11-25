@@ -43,6 +43,7 @@ import type {
   DeviceInfo,
   DeviceParamInfo,
   DeviceSummary,
+  MixerPatch,
   NoteDTO,
   PopulatedClipInfo,
   RenderResult,
@@ -163,20 +164,24 @@ export interface LiveBridge {
   listScenes(): readonly SceneInfo[];
 
   /**
-   * The mixer of a track, exposing its volume as an addressable
-   * {@link DeviceParamInfo} (with `min` / `max` / `defaultValue` / `value`). Mirrors
-   * `Track.mixer.volume`, a `DeviceParameter`. ASYNC because the volume's live `value`
-   * comes from `DeviceParameter.getValue()`, the only asynchronous getter used by
-   * this port, so the real adapter returns the live value rather than a
-   * placeholder. It is still a pure read: it opens NO transaction and adds NO undo
-   * step. The returned `volume.id` is a writable {@link ParamId}, so Gain Stage Doctor
-   * computes a trim and commits it through {@link LiveBridge.setParam} (the
-   * existing one-undo write path) without any new mutation method.
+   * The mixer of any track (regular, return or main): volume, panning and every send,
+   * each as an addressable {@link DeviceParamInfo} with `min` / `max` / `defaultValue` /
+   * `value`, plus the track's role. Each send also names the return track it feeds
+   * (`sends[i]` feeds `returnTracks[i]`, a Live convention that is inferred, not
+   * documented). ASYNC because each live `value` comes from `DeviceParameter.getValue()`.
+   * Pure read: NO transaction and NO undo step. Gain Stage Doctor computes a trim from
+   * `volume` and commits it through {@link LiveBridge.setParam} with `volume.id`.
    *
    * @throws BridgeError `STALE_REFERENCE` if `trackId` is unknown/deleted,
    *   `WRONG_TYPE` if it does not resolve to a track.
    */
   getTrackMixer(trackId: TrackId): Promise<TrackMixerInfo>;
+
+  /**
+   * The mixer of every track: regular tracks in order, then return tracks, then the main
+   * track. ASYNC for the same reason as {@link LiveBridge.getTrackMixer}. Pure read.
+   */
+  listMixer(): Promise<readonly TrackMixerInfo[]>;
 
   // --- mutations: async, awaitable, each ONE queued transaction = ONE undo ---
 
@@ -208,6 +213,20 @@ export interface LiveBridge {
    * @throws BridgeError `STALE_REFERENCE` / `WRONG_TYPE` as for {@link getNotes}.
    */
   setNotes(clipId: ClipId, notes: readonly NoteDTO[]): Promise<SetNotesResult>;
+
+  /**
+   * Write volume, panning and / or send levels of any track (regular, return or main) in
+   * one queued transaction. Every value is checked against its parameter's `min..max`,
+   * and every send index against the send count, before ANY write, so a bad patch changes
+   * nothing. Each field is a `DeviceParameter.setValue` call batched in one
+   * `withinTransaction`; two `setParam` writes in one transaction were one undo step in
+   * Live, so this is expected to be one step, but a mixed patch has not been measured.
+   * Resolves to the post-write {@link TrackMixerInfo}.
+   *
+   * @throws BridgeError `STALE_REFERENCE` / `WRONG_TYPE` for a bad `trackId`, `BAD_INPUT`
+   *   for an empty patch, an out-of-range value, or a missing or repeated send index.
+   */
+  setMixer(trackId: TrackId, patch: MixerPatch): Promise<TrackMixerInfo>;
 
   /**
    * Create one new, empty MIDI or audio track at the end of the track list.

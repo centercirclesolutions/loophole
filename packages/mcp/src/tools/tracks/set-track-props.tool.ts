@@ -34,7 +34,9 @@ export const setTrackPropsTool = defineTool({
   title: 'Set track properties',
   description:
     "Set a current track reference's name, mute, solo, and / or arm. Provide at least one property; only " +
-    'the given keys are written. Live records each track property as its own undo step (writing name and ' +
+    'the given keys are written. Works on a return track (name, mute, solo) and on the main track (name); ' +
+    'arm on a return or main track, and mute or solo on the main track, may be refused by Live ' +
+    '(SDK_REJECTED, unverified). Live records each track property as its own undo step (writing name and ' +
     'mute in one call needed two undos), so do not expect one undo to revert several properties. Returns the ' +
     'post-write track state. Use the track reference from live_find_track or live_get_song_overview.',
   inputSchema,

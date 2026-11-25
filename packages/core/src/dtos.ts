@@ -15,6 +15,15 @@ import type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, SceneId, TrackI
 /** A track is one of these two concrete kinds in the SDK. */
 export type TrackKind = 'audio' | 'midi';
 
+/**
+ * Which group of the Set a track reference points into: a regular track (`Song.tracks`),
+ * a return track (`Song.returnTracks`) or the main track (`Song.mainTrack`). All three
+ * share the one `track` reference kind. Tools that only make sense on regular tracks
+ * (clip slots, arrangement clips, render, delete) reject the other roles with
+ * `WRONG_TYPE`.
+ */
+export type TrackRole = 'track' | 'return' | 'main';
+
 /** The warp modes the SDK defines (its enum skips 5). */
 export type WarpModeName = 'beats' | 'tones' | 'texture' | 'repitch' | 'complex' | 'complex-pro';
 
@@ -66,6 +75,7 @@ export interface TrackRef {
   readonly name: string;
   /** Concrete track kind, surfaced as `type` to match the tool output naming. */
   readonly type: TrackKind;
+  readonly role: TrackRole;
 }
 
 /**
@@ -141,6 +151,10 @@ export interface SongOverview {
   readonly cuePointCount: number;
   /** The non-return, non-main tracks, each with its id, name, and kind. */
   readonly tracks: readonly TrackRef[];
+  /** The return tracks, in order; send `i` of a track feeds `returnTracks[i]` (a Live convention). */
+  readonly returnTracks: readonly TrackRef[];
+  /** The main track. */
+  readonly mainTrack: TrackRef;
 }
 
 /** Mixer summary for a track (volume / pan as current scalar values, 0..1-ish). */
@@ -157,6 +171,7 @@ export interface MixerInfo {
 export interface TrackInfo {
   readonly id: TrackId;
   readonly kind: TrackKind;
+  readonly role: TrackRole;
   readonly name: string;
   readonly mute: boolean;
   readonly solo: boolean;
@@ -180,6 +195,7 @@ export interface TrackMatch {
   readonly id: TrackId;
   readonly name: string;
   readonly type: TrackKind;
+  readonly role: TrackRole;
 }
 
 /**
@@ -434,19 +450,42 @@ export interface CreateAudioClipArgs {
 }
 
 /**
- * The single writable mixer parameter Gain Stage Doctor cares about: the track's
- * volume, as a {@link DeviceParamInfo} carrying an opaque {@link ParamId}.
- *
- * Result of {@link import("./live-bridge.js").LiveBridge.getTrackMixer}. The handler
- * reads `volume.min` / `volume.max` / `volume.defaultValue` / `volume.value` to fit
- * the dB-to-internal mapping, then writes the new value through
- * {@link import("./live-bridge.js").LiveBridge.setParam} using `volume.id`. Exposing
- * the volume as an addressable parameter (rather than a bare number) is what lets
- * the existing one-undo `setParam` path drive the mixer with no new write method.
+ * One send of a track's mixer: the send level as an addressable parameter, plus the
+ * return track it feeds. That `sends[i]` feeds `returnTracks[i]` is Live's convention
+ * and is INFERRED, not stated by the SDK (a Live check confirms it); `returnTrackId` is
+ * `null` when there is no return at that index.
+ */
+export interface MixerSendInfo extends DeviceParamInfo {
+  readonly sendIndex: number;
+  readonly returnTrackId: TrackId | null;
+  readonly returnTrackName: string | null;
+}
+
+/**
+ * The mixer of any track (regular, return or main): volume, panning and sends, each an
+ * addressable {@link DeviceParamInfo}. Result of
+ * {@link import("./live-bridge.js").LiveBridge.getTrackMixer}. Gain Stage Doctor reads
+ * `volume` and commits a trim through `setParam` with `volume.id`. A main track has no
+ * sends.
  */
 export interface TrackMixerInfo {
-  /** The track's mixer volume, addressable by its {@link ParamId} via `setParam`. */
+  readonly trackId: TrackId;
+  readonly name: string;
+  readonly role: TrackRole;
   readonly volume: DeviceParamInfo;
+  readonly panning: DeviceParamInfo;
+  readonly sends: readonly MixerSendInfo[];
+}
+
+/**
+ * Values to write with {@link import("./live-bridge.js").LiveBridge.setMixer}, each in
+ * its parameter's own units and checked against that parameter's `min..max`. Only the
+ * keys present are written.
+ */
+export interface MixerPatch {
+  readonly volume?: number;
+  readonly panning?: number;
+  readonly sends?: readonly { readonly index: number; readonly value: number }[];
 }
 
 // ===========================================================================

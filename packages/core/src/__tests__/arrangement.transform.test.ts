@@ -56,8 +56,8 @@ function buildSession(): SessionDTO {
 
   return {
     tracks: [
-      { id: trackRef(0), name: 'Keys', type: 'midi' },
-      { id: trackRef(1), name: 'Drums', type: 'audio' },
+      { id: trackRef(0), name: 'Keys', type: 'midi', role: 'track' },
+      { id: trackRef(1), name: 'Drums', type: 'audio', role: 'track' },
     ],
     scenes: [
       { index: 0, name: 'Intro' },

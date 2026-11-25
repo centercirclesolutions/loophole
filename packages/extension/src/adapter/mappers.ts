@@ -59,7 +59,10 @@ import {
   type TrackId,
   type TrackInfo,
   type TrackKind,
+  type MixerRanges,
+  type MixerSendInfo,
   type TrackMixerInfo,
+  type TrackRole,
   type WarpModeName,
 } from '@othmanadi/loophole-core';
 import type { V } from './resolver.js';
@@ -137,10 +140,16 @@ export function trackKind(track: Track<V>): TrackKind {
  * sync getters; the {@link MixerInfo} is built separately (it is async, because a
  * mixer parameter's value is async) and passed in, so this stays a thin shaping step.
  */
-export function trackInfo(track: Track<V>, id: TrackId, mixer: MixerInfo): TrackInfo {
+export function trackInfo(
+  track: Track<V>,
+  id: TrackId,
+  mixer: MixerInfo,
+  role: TrackRole = 'track',
+): TrackInfo {
   return {
     id,
     kind: trackKind(track),
+    role,
     name: track.name,
     mute: track.mute,
     solo: track.solo,
@@ -304,18 +313,50 @@ export async function deviceInfo(
   return { id, name: device.name, type: deviceType(device), parameters };
 }
 
+/** The references a mixer read issues: one per parameter, plus the owning track. */
+export interface MixerReferences {
+  readonly trackId: TrackId;
+  readonly volume: ParamId;
+  readonly panning: ParamId;
+  readonly sends: readonly ParamId[];
+  /** For send `i`, the return track it feeds (`returnTracks[i]`), or null when none exists. */
+  readonly returns: readonly ({ readonly id: TrackId; readonly name: string } | null)[];
+}
+
 /**
- * Map a track's {@link TrackMixer} to a {@link TrackMixerInfo}: its volume as an
- * addressable {@link DeviceParamInfo} with an opaque, session-scoped parameter reference,
- * so Gain Stage Doctor can write the trim through `setParam`. ASYNC for the volume's
- * `getValue()`.
+ * Map a track's {@link TrackMixer} to a {@link TrackMixerInfo}: volume, panning and every
+ * send as addressable {@link DeviceParamInfo}s with opaque, session-scoped parameter
+ * references. ASYNC for each parameter's `getValue()`; the reads run in parallel and keep
+ * their order.
  */
 export async function trackMixerInfo(
-  mixer: TrackMixer<V>,
-  volumeId: ParamId,
+  track: Track<V>,
+  role: TrackRole,
+  refs: MixerReferences,
 ): Promise<TrackMixerInfo> {
-  const volume = await paramInfo(mixer.volume, volumeId);
-  return { volume };
+  const mixer = track.mixer;
+  const [volume, panning, sends] = await Promise.all([
+    paramInfo(mixer.volume, refs.volume),
+    paramInfo(mixer.panning, refs.panning),
+    Promise.all(
+      mixer.sends.map(async (send, sendIndex): Promise<MixerSendInfo> => ({
+        ...(await paramInfo(send, refs.sends[sendIndex]!)),
+        sendIndex,
+        returnTrackId: refs.returns[sendIndex]?.id ?? null,
+        returnTrackName: refs.returns[sendIndex]?.name ?? null,
+      })),
+    ),
+  ]);
+  return { trackId: refs.trackId, name: track.name, role, volume, panning, sends };
+}
+
+/** The `min..max` ranges of a mixer, from the synchronous parameter getters. */
+export function mixerRanges(mixer: TrackMixer<V>): MixerRanges {
+  return {
+    volume: { min: mixer.volume.min, max: mixer.volume.max },
+    panning: { min: mixer.panning.min, max: mixer.panning.max },
+    sends: mixer.sends.map((send) => ({ min: send.min, max: send.max })),
+  };
 }
 
 /**

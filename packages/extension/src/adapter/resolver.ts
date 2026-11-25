@@ -20,9 +20,10 @@ import {
   type ParamId,
   type TrackId,
   type TrackKind,
+  type TrackRole,
   wrongType,
 } from '@othmanadi/loophole-core';
-import { ReferenceService } from './reference-service.js';
+import { ReferenceService, trackLocatorKey } from './reference-service.js';
 
 /** The API version the extension pins in `initialize`. */
 export type V = '1.0.0';
@@ -56,10 +57,30 @@ export class Resolver {
     return this.#context.application.song;
   }
 
-  resolveTrack(id: TrackId): { track: Track<V>; index: number } {
+  /**
+   * Resolve a track of ANY role. `index` is the position within its own group (regular
+   * tracks, return tracks, or 0 for the main track) and `key` is the private locator key
+   * to pass to the reference service when issuing references under this track.
+   */
+  resolveAnyTrack(id: TrackId): { track: Track<V>; role: TrackRole; index: number; key: number } {
     const track = this.#references.resolveTrack(id) as Track<V>;
-    const index = this.#indexOf(this.song.tracks, track);
-    if (index < 0) throw staleReference(id);
+    const regular = this.#indexOf(this.song.tracks, track);
+    if (regular >= 0) return { track, role: 'track', index: regular, key: regular };
+    const returned = this.#indexOf(this.song.returnTracks, track);
+    if (returned >= 0) {
+      return { track, role: 'return', index: returned, key: trackLocatorKey('return', returned) };
+    }
+    const main = this.song.mainTrack;
+    if (main === track && main.handle.id === track.handle.id) {
+      return { track, role: 'main', index: 0, key: trackLocatorKey('main', 0) };
+    }
+    throw staleReference(id);
+  }
+
+  /** Resolve a REGULAR track; a return or main reference is `WRONG_TYPE`. */
+  resolveTrack(id: TrackId): { track: Track<V>; index: number } {
+    const { track, role, index } = this.resolveAnyTrack(id);
+    if (role !== 'track') throw wrongType(id, 'regular track');
     return { track, index };
   }
 
@@ -133,9 +154,17 @@ export class Resolver {
 
   resolveDevice(id: DeviceId): { device: Device<V>; trackIndex: number; deviceIndex: number } {
     const device = this.#references.resolveDevice(id) as Device<V>;
-    for (const [trackIndex, track] of this.song.tracks.entries()) {
+    const groups: { track: Track<V>; key: number }[] = [
+      ...this.song.tracks.map((track, index) => ({ track, key: index })),
+      ...this.song.returnTracks.map((track, index) => ({
+        track,
+        key: trackLocatorKey('return', index),
+      })),
+      { track: this.song.mainTrack, key: trackLocatorKey('main', 0) },
+    ];
+    for (const { track, key } of groups) {
       const deviceIndex = this.#indexOf(track.devices, device);
-      if (deviceIndex >= 0) return { device, trackIndex, deviceIndex };
+      if (deviceIndex >= 0) return { device, trackIndex: key, deviceIndex };
     }
     throw staleReference(id);
   }

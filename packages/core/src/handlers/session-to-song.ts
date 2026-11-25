@@ -115,7 +115,12 @@ function readSession(bridge: LiveBridge): SessionDTO {
     }
   });
   return {
-    tracks: tracks.map((track) => ({ id: track.id, name: track.name, type: track.kind })),
+    tracks: tracks.map((track) => ({
+      id: track.id,
+      name: track.name,
+      type: track.kind,
+      role: track.role,
+    })),
     scenes,
     clips,
   };

@@ -30,10 +30,20 @@ type TrackNode = HandleBacked & {
   readonly clipSlots: readonly ClipSlotNode[];
   readonly arrangementClips: readonly HandleBacked[];
   readonly devices: readonly DeviceNode[];
-  readonly mixer: { readonly volume: HandleBacked };
+  /** `panning` and `sends` are always present in the SDK; optional here so a minimal test double works. */
+  readonly mixer: {
+    readonly volume: HandleBacked;
+    readonly panning?: HandleBacked;
+    readonly sends?: readonly HandleBacked[];
+  };
 };
+/** Which group of the Set a track belongs to; mirrors core's `TrackRole`. */
+export type TrackGroup = 'track' | 'return' | 'main';
 type SongNode = {
   readonly tracks: readonly TrackNode[];
+  /** Return and main tracks are always present in the SDK; optional so a minimal test double works. */
+  readonly returnTracks?: readonly TrackNode[];
+  readonly mainTrack?: TrackNode;
   readonly scenes: readonly HandleBacked[];
   readonly cuePoints: readonly HandleBacked[];
 };
@@ -49,6 +59,18 @@ const PREFIX: Record<ReferenceKind, string> = {
   device: 'lhref_dev',
   parameter: 'lhref_param',
 };
+/**
+ * A private number that stands in for "which track" in a locator: the index for a regular
+ * track, a large offset for a return track, and a fixed value for the main track. It is
+ * never sent over the wire and never parsed back; only the handle identity resolves a
+ * reference.
+ */
+export function trackLocatorKey(role: TrackGroup, index: number): number {
+  if (role === 'return') return 10_000 + index;
+  if (role === 'main') return 20_000;
+  return index;
+}
+
 const MAX_REFERENCES = 4096;
 const MAX_LIFETIME_ISSUANCES = 65_536;
 const MAX_TOKEN_ATTEMPTS = 32;
@@ -90,8 +112,8 @@ export class ReferenceService {
     }
   }
 
-  issueTrack(track: HandleBacked, index: number): TrackId {
-    return this.#issue('track', track, [index]) as TrackId;
+  issueTrack(track: HandleBacked, index: number, role: TrackGroup = 'track'): TrackId {
+    return this.#issue('track', track, [trackLocatorKey(role, index)]) as TrackId;
   }
 
   issueScene(scene: HandleBacked, index: number): SceneId {
@@ -118,14 +140,39 @@ export class ReferenceService {
     return this.#issue('parameter', param, [track, device, index]) as ParamId;
   }
 
+  /** `track` is a {@link trackLocatorKey}. */
   issueMixerVolume(param: HandleBacked, track: number): ParamId {
     return this.#issue('parameter', param, [track, -1, 0]) as ParamId;
   }
 
+  issueMixerPanning(param: HandleBacked, track: number): ParamId {
+    return this.#issue('parameter', param, [track, -2, 0]) as ParamId;
+  }
+
+  issueMixerSend(param: HandleBacked, track: number, sendIndex: number): ParamId {
+    return this.#issue('parameter', param, [track, -3, sendIndex]) as ParamId;
+  }
+
+  /** Resolve a track of any role: regular, return or main. */
   resolveTrack(ref: TrackId): HandleBacked {
     return this.#resolve(ref, 'track', () =>
-      this.#context.application.song.tracks.map((object, index) => ({ object, locator: [index] })),
+      this.#allTracks().map(({ track, key }) => ({ object: track, locator: [key] })),
     );
+  }
+
+  /** Every track of the Set with its locator key: regular, then returns, then main. */
+  #allTracks(): { track: TrackNode; key: number }[] {
+    const song = this.#context.application.song;
+    return [
+      ...song.tracks.map((track, index) => ({ track, key: trackLocatorKey('track', index) })),
+      ...(song.returnTracks ?? []).map((track, index) => ({
+        track,
+        key: trackLocatorKey('return', index),
+      })),
+      ...(song.mainTrack === undefined
+        ? []
+        : [{ track: song.mainTrack, key: trackLocatorKey('main', 0) }]),
+    ];
   }
 
   resolveScene(ref: SceneId): HandleBacked {
@@ -167,10 +214,10 @@ export class ReferenceService {
 
   resolveDevice(ref: DeviceId): HandleBacked {
     return this.#resolve(ref, 'device', () =>
-      this.#context.application.song.tracks.flatMap((track, trackIndex) =>
+      this.#allTracks().flatMap(({ track, key }) =>
         track.devices.map((object, deviceIndex) => ({
           object,
-          locator: [trackIndex, deviceIndex],
+          locator: [key, deviceIndex],
         })),
       ),
     );
@@ -178,12 +225,19 @@ export class ReferenceService {
 
   resolveParameter(ref: ParamId): HandleBacked {
     return this.#resolve(ref, 'parameter', () =>
-      this.#context.application.song.tracks.flatMap((track, trackIndex) => [
-        { object: track.mixer.volume, locator: [trackIndex, -1, 0] },
+      this.#allTracks().flatMap(({ track, key }) => [
+        { object: track.mixer.volume, locator: [key, -1, 0] },
+        ...(track.mixer.panning === undefined
+          ? []
+          : [{ object: track.mixer.panning, locator: [key, -2, 0] }]),
+        ...(track.mixer.sends ?? []).map((object, sendIndex) => ({
+          object,
+          locator: [key, -3, sendIndex],
+        })),
         ...track.devices.flatMap((device, deviceIndex) =>
           device.parameters.map((object, parameterIndex) => ({
             object,
-            locator: [trackIndex, deviceIndex, parameterIndex],
+            locator: [key, deviceIndex, parameterIndex],
           })),
         ),
       ]),

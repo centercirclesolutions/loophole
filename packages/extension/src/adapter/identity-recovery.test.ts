@@ -50,7 +50,9 @@ function track(id) {
 
 function context(tracks, selected) {
   return {
-    application: { song: { tracks, scenes: [], cuePoints: [] } },
+    application: {
+      song: { tracks, returnTracks: [], mainTrack: track(9_999n), scenes: [], cuePoints: [] },
+    },
     getObjectFromHandle: () => selected,
   };
 }

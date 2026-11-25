@@ -29,6 +29,8 @@ import { setParamTool } from './devices/set-param.tool.js';
 import { listDevicesTool } from './devices/list-devices.tool.js';
 import { getDeviceParamsTool } from './devices/get-device-params.tool.js';
 import { insertDeviceTool } from './devices/insert-device.tool.js';
+import { getMixerTool } from './mixer/get-mixer.tool.js';
+import { setMixerTool } from './mixer/set-mixer.tool.js';
 import { batchTool } from './batch/batch.tool.js';
 import { renderTrackTool } from './render/render-track.tool.js';
 
@@ -48,9 +50,11 @@ export function collectTools(): readonly ToolModule[] {
     getClipTool,
     listDevicesTool,
     getDeviceParamsTool,
+    getMixerTool,
     // writes
     setTempoTool,
     setTrackPropsTool,
+    setMixerTool,
     setNotesTool,
     createTrackTool,
     createMidiClipTool,

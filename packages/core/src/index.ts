@@ -30,6 +30,8 @@ export type {
   DeviceType,
   GridInfo,
   MixerInfo,
+  MixerPatch,
+  MixerSendInfo,
   NoteDTO,
   PopulatedClipInfo,
   RenderResult,
@@ -45,6 +47,7 @@ export type {
   TrackPropsPatch,
   TrackQuery,
   TrackRef,
+  TrackRole,
   WarpModeName,
 } from './dtos.js';
 
@@ -165,6 +168,10 @@ export { DEFAULT_CLIP_PALETTE, detectIssues, planFixes } from './transforms/jani
 // Command handlers: the thin read-map-write glue between the LiveBridge port and the
 // pure transforms above. They stay SDK-free, so the same handlers run against
 // FakeLiveBridge in tests and the real adapter in the extension host.
+
+// Mixer.
+export { mixerRangesOf, validateMixerPatch } from './handlers/mixer.js';
+export type { MixerRanges } from './handlers/mixer.js';
 
 // Clip properties.
 export { assertValidClipProps, MAX_CLIP_COLOR, runSetClipProps } from './handlers/clip-props.js';

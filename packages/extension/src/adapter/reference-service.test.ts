@@ -11,13 +11,15 @@ type FakeTrack = FakeNode & {
   readonly clipSlots: FakeClipSlot[];
   readonly arrangementClips: FakeNode[];
   readonly devices: FakeDevice[];
-  readonly mixer: { volume: FakeNode };
+  readonly mixer: { volume: FakeNode; panning?: FakeNode; sends?: FakeNode[] };
 };
 
 type FakeContext = {
   readonly application: {
     readonly song: {
       readonly tracks: FakeTrack[];
+      returnTracks?: FakeTrack[];
+      mainTrack?: FakeTrack;
       readonly scenes: FakeNode[];
       readonly cuePoints: FakeNode[];
     };
@@ -230,6 +232,129 @@ function mixerParameterFixture(): IdentityFixture {
   };
 }
 
+/** A song with return tracks and a main track, for the role-aware collectors. */
+function roleContext(
+  tracks: FakeTrack[],
+  returnTracks: FakeTrack[],
+  mainTrack: FakeTrack,
+): FakeContext {
+  return { application: { song: { tracks, returnTracks, mainTrack, scenes: [], cuePoints: [] } } };
+}
+
+function mixerPanningFixture(): IdentityFixture {
+  const original = fakeNode(811n);
+  const replacement = fakeNode(811n);
+  const track = fakeTrack(1n);
+  track.mixer.panning = original;
+  const tracks = [track, fakeTrack(2n)];
+  const references = new ReferenceService(fakeContext(tracks), tokens(A, B));
+  return {
+    original,
+    replacement,
+    issueOriginal: () => references.issueMixerPanning(original, 0),
+    issueReplacement: () => references.issueMixerPanning(replacement, 0),
+    resolve: (reference) => references.resolveParameter(reference as never),
+    reorder: () => tracks.reverse(),
+    replace: () => {
+      track.mixer.panning = replacement;
+    },
+  };
+}
+
+function mixerSendFixture(): IdentityFixture {
+  const original = fakeNode(821n);
+  const other = fakeNode(822n);
+  const replacement = fakeNode(821n);
+  const track = fakeTrack(1n);
+  track.mixer.sends = [original, other];
+  const references = new ReferenceService(fakeContext([track]), tokens(A, B));
+  return {
+    original,
+    replacement,
+    issueOriginal: () => references.issueMixerSend(original, 0, 0),
+    issueReplacement: () => references.issueMixerSend(replacement, 0, 0),
+    resolve: (reference) => references.resolveParameter(reference as never),
+    reorder: () => track.mixer.sends!.reverse(),
+    replace: () => track.mixer.sends!.splice(0, 1, replacement),
+  };
+}
+
+function returnTrackFixture(): IdentityFixture {
+  const original = fakeTrack(31n);
+  const other = fakeTrack(32n);
+  const replacement = fakeTrack(31n);
+  const returns = [original, other];
+  const references = new ReferenceService(roleContext([], returns, fakeTrack(40n)), tokens(A, B));
+  return {
+    original,
+    replacement,
+    issueOriginal: () => references.issueTrack(original, returns.indexOf(original), 'return'),
+    issueReplacement: () => references.issueTrack(replacement, 0, 'return'),
+    resolve: (reference) => references.resolveTrack(reference as never),
+    reorder: () => returns.reverse(),
+    replace: () => returns.splice(returns.indexOf(original), 1, replacement),
+  };
+}
+
+function mainTrackFixture(): IdentityFixture {
+  const original = fakeTrack(41n);
+  const replacement = fakeTrack(41n);
+  const context = roleContext([], [], original);
+  const references = new ReferenceService(context, tokens(A, B));
+  return {
+    original,
+    replacement,
+    issueOriginal: () => references.issueTrack(original, 0, 'main'),
+    issueReplacement: () => references.issueTrack(replacement, 0, 'main'),
+    resolve: (reference) => references.resolveTrack(reference as never),
+    reorder: () => undefined,
+    replace: () => {
+      context.application.song.mainTrack = replacement;
+    },
+  };
+}
+
+function returnTrackDeviceFixture(): IdentityFixture {
+  const original: FakeDevice = { ...fakeNode(631n), parameters: [] };
+  const other: FakeDevice = { ...fakeNode(632n), parameters: [] };
+  const replacement: FakeDevice = { ...fakeNode(631n), parameters: [] };
+  const returned = fakeTrack(31n);
+  returned.devices.push(original, other);
+  const references = new ReferenceService(
+    roleContext([], [returned], fakeTrack(40n)),
+    tokens(A, B),
+  );
+  return {
+    original,
+    replacement,
+    issueOriginal: () =>
+      references.issueDevice(original, 10_000, returned.devices.indexOf(original)),
+    issueReplacement: () => references.issueDevice(replacement, 10_000, 0),
+    resolve: (reference) => references.resolveDevice(reference as never),
+    reorder: () => returned.devices.reverse(),
+    replace: () => returned.devices.splice(returned.devices.indexOf(original), 1, replacement),
+  };
+}
+
+function mainTrackVolumeFixture(): IdentityFixture {
+  const original = fakeNode(851n);
+  const replacement = fakeNode(851n);
+  const main = fakeTrack(41n);
+  main.mixer.volume = original;
+  const references = new ReferenceService(roleContext([], [], main), tokens(A, B));
+  return {
+    original,
+    replacement,
+    issueOriginal: () => references.issueMixerVolume(original, 20_000),
+    issueReplacement: () => references.issueMixerVolume(replacement, 20_000),
+    resolve: (reference) => references.resolveParameter(reference as never),
+    reorder: () => undefined,
+    replace: () => {
+      main.mixer.volume = replacement;
+    },
+  };
+}
+
 const identityCases: readonly IdentityCase[] = [
   { name: 'scene', create: () => topLevelFixture('scene') },
   { name: 'cue point', create: () => topLevelFixture('cue-point') },
@@ -239,6 +364,12 @@ const identityCases: readonly IdentityCase[] = [
   { name: 'device', create: deviceFixture },
   { name: 'ordinary parameter', create: ordinaryParameterFixture },
   { name: 'mixer parameter', create: mixerParameterFixture },
+  { name: 'mixer panning parameter', create: mixerPanningFixture },
+  { name: 'mixer send parameter', create: mixerSendFixture },
+  { name: 'return track', create: returnTrackFixture },
+  { name: 'main track', create: mainTrackFixture },
+  { name: 'device on a return track', create: returnTrackDeviceFixture },
+  { name: 'main track mixer volume', create: mainTrackVolumeFixture },
 ];
 
 describe('ReferenceService', () => {

@@ -54,6 +54,7 @@ import {
 import {
   assertValidClipProps,
   assertValidNote,
+  validateMixerPatch,
   badInput,
   type ClipId,
   type ClipInfo,
@@ -66,6 +67,7 @@ import {
   type DeviceInfo,
   type DeviceParamInfo,
   type LiveBridge,
+  type MixerPatch,
   type NoteDTO,
   type ParamId,
   type PopulatedClipInfo,
@@ -82,6 +84,8 @@ import {
   type TrackMatch,
   type TrackMixerInfo,
   type TrackPropsPatch,
+  type TrackRef,
+  type TrackRole,
   wrongType,
 } from '@othmanadi/loophole-core';
 import {
@@ -91,6 +95,7 @@ import {
   deviceType,
   emptySlotInfo,
   mixerInfo,
+  mixerRanges,
   noteToDescription,
   noteToDTO,
   paramInfo,
@@ -99,7 +104,7 @@ import {
   trackKind,
   trackMixerInfo,
 } from './mappers.js';
-import { ReferenceService } from './reference-service.js';
+import { ReferenceService, trackLocatorKey } from './reference-service.js';
 import { Resolver, type V } from './resolver.js';
 import { WriteQueue } from './write-queue.js';
 
@@ -216,12 +221,30 @@ export class AbletonLiveBridge implements LiveBridge {
       returnTrackCount: song.returnTracks.length,
       sceneCount: song.scenes.length,
       cuePointCount: song.cuePoints.length,
-      tracks: tracks.map((track, index) => ({
-        id: this.#references.issueTrack(track, index),
-        name: track.name,
-        type: trackKind(track),
-      })),
+      tracks: tracks.map((track, index) => this.#trackRef(track, index, 'track')),
+      returnTracks: song.returnTracks.map((track, index) => this.#trackRef(track, index, 'return')),
+      mainTrack: this.#trackRef(song.mainTrack, 0, 'main'),
     };
+  }
+
+  /** A track as the `{ id, name, type, role }` the overview and `findTrack` report. */
+  #trackRef(track: Track<V>, index: number, role: TrackRole): TrackRef {
+    return {
+      id: this.#references.issueTrack(track, index, role),
+      name: track.name,
+      type: trackKind(track),
+      role,
+    };
+  }
+
+  /** Every track with its role and index within its group: regular, returns, then main. */
+  #allTracks(): { track: Track<V>; index: number; role: TrackRole }[] {
+    const song = this.#resolver.song;
+    return [
+      ...song.tracks.map((track, index) => ({ track, index, role: 'track' as const })),
+      ...song.returnTracks.map((track, index) => ({ track, index, role: 'return' as const })),
+      { track: song.mainTrack, index: 0, role: 'main' as const },
+    ];
   }
 
   listTracks(): readonly TrackInfo[] {
@@ -242,13 +265,9 @@ export class AbletonLiveBridge implements LiveBridge {
   findTrack(query: string): readonly TrackMatch[] {
     const needle = query.toLowerCase();
     const matches: TrackMatch[] = [];
-    this.#resolver.song.tracks.forEach((track, index) => {
+    this.#allTracks().forEach(({ track, index, role }) => {
       if (track.name.toLowerCase().includes(needle)) {
-        matches.push({
-          id: this.#references.issueTrack(track, index),
-          name: track.name,
-          type: trackKind(track),
-        });
+        matches.push(this.#trackRef(track, index, role));
       }
     });
     return matches;
@@ -306,14 +325,14 @@ export class AbletonLiveBridge implements LiveBridge {
     // DeviceParameter.getValue(), the one async getter. paramInfo awaits that real value;
     // the reads run in parallel with Promise.all, order preserved so the
     // param ids line up with their index.
-    const { track, index } = this.#resolver.resolveTrack(id);
+    const { track, key } = this.#resolver.resolveAnyTrack(id);
     const params = track.devices.flatMap((device, deviceIndex) => {
-      const deviceId = this.#references.issueDevice(device, index, deviceIndex);
+      const deviceId = this.#references.issueDevice(device, key, deviceIndex);
       const owner = { deviceId, deviceName: device.name, deviceType: deviceType(device) };
       return device.parameters.map(async (param, paramIndex) => ({
         ...(await paramInfo(
           param,
-          this.#references.issueParameter(param, index, deviceIndex, paramIndex),
+          this.#references.issueParameter(param, key, deviceIndex, paramIndex),
         )),
         ...owner,
       }));
@@ -324,9 +343,9 @@ export class AbletonLiveBridge implements LiveBridge {
   listDevices(id: TrackId): readonly DeviceSummary[] {
     // Sync read: Device.name and Device.parameters are plain getters. Top-level devices
     // only; rack chains are not walked (the reference service resolves track.devices).
-    const { track, index } = this.#resolver.resolveTrack(id);
+    const { track, key } = this.#resolver.resolveAnyTrack(id);
     return track.devices.map((device, deviceIndex) => ({
-      id: this.#references.issueDevice(device, index, deviceIndex),
+      id: this.#references.issueDevice(device, key, deviceIndex),
       name: device.name,
       type: deviceType(device),
       parameterCount: device.parameters.length,
@@ -357,16 +376,40 @@ export class AbletonLiveBridge implements LiveBridge {
   }
 
   async getTrackMixer(id: TrackId): Promise<TrackMixerInfo> {
-    // ASYNC read (no undo step): the volume's live value comes from
-    // DeviceParameter.getValue(), the one async getter. trackMixerInfo awaits the real
-    // value and exposes the volume through an opaque, session-scoped parameter reference,
-    // so Gain Stage Doctor reads the true level to fit the dB mapping and commits the
-    // trim via setParam (one undo).
-    const { track, index } = this.#resolver.resolveTrack(id);
-    return trackMixerInfo(
-      track.mixer,
-      this.#references.issueMixerVolume(track.mixer.volume, index),
+    // ASYNC read (no undo step): every live value comes from DeviceParameter.getValue(),
+    // the one async getter. Works for a regular, return or main track. Gain Stage Doctor
+    // reads `volume` and commits the trim via setParam (one undo).
+    const { track, role, index, key } = this.#resolver.resolveAnyTrack(id);
+    return this.#mixerOf(track, role, index, key);
+  }
+
+  async listMixer(): Promise<readonly TrackMixerInfo[]> {
+    return Promise.all(
+      this.#allTracks().map(({ track, role, index }) =>
+        this.#mixerOf(track, role, index, trackLocatorKey(role, index)),
+      ),
     );
+  }
+
+  /**
+   * One track's mixer with its references. `sends[i]` is taken to feed `returnTracks[i]`
+   * (Live's convention, inferred; a Live check confirms it).
+   */
+  #mixerOf(track: Track<V>, role: TrackRole, index: number, key: number): Promise<TrackMixerInfo> {
+    const refs = this.#references;
+    const returns = this.#resolver.song.returnTracks;
+    return trackMixerInfo(track, role, {
+      trackId: refs.issueTrack(track, index, role),
+      volume: refs.issueMixerVolume(track.mixer.volume, key),
+      panning: refs.issueMixerPanning(track.mixer.panning, key),
+      sends: track.mixer.sends.map((send, sendIndex) => refs.issueMixerSend(send, key, sendIndex)),
+      returns: track.mixer.sends.map((_, sendIndex) => {
+        const target = returns[sendIndex];
+        return target === undefined
+          ? null
+          : { id: refs.issueTrack(target, sendIndex, 'return'), name: target.name };
+      }),
+    });
   }
 
   // --- mutations (async; one queued transaction = one undo) ---
@@ -386,7 +429,7 @@ export class AbletonLiveBridge implements LiveBridge {
 
   async setTrackProps(id: TrackId, props: TrackPropsPatch): Promise<TrackInfo> {
     await this.#write(() => {
-      const { track } = this.#resolver.resolveTrack(id);
+      const { track } = this.#resolver.resolveAnyTrack(id);
       // All four are SYNC setters; assign whichever keys are present (never await).
       if (props.name !== undefined) track.name = props.name;
       if (props.mute !== undefined) track.mute = props.mute;
@@ -394,9 +437,9 @@ export class AbletonLiveBridge implements LiveBridge {
       if (props.arm !== undefined) track.arm = props.arm;
       return Promise.resolve();
     });
-    const { track } = this.#resolver.resolveTrack(id);
+    const { track, role } = this.#resolver.resolveAnyTrack(id);
     const mixer = await mixerInfo(track.mixer);
-    return trackInfo(track, id, mixer);
+    return trackInfo(track, id, mixer, role);
   }
 
   async setNotes(id: ClipId, notes: readonly NoteDTO[]): Promise<SetNotesResult> {
@@ -414,6 +457,27 @@ export class AbletonLiveBridge implements LiveBridge {
     const resolved = this.#resolver.resolveClip(id);
     const midi = this.#resolver.asMidiClip(id, resolved.clip);
     return { id, name: midi.name, count: midi.notes.length };
+  }
+
+  async setMixer(id: TrackId, patch: MixerPatch): Promise<TrackMixerInfo> {
+    // Resolve and validate synchronously, so a bad patch (range, send index) fails before
+    // anything is queued or written, and #write is the first await.
+    const resolved = this.#resolver.resolveAnyTrack(id);
+    validateMixerPatch(mixerRanges(resolved.track.mixer), patch);
+    await this.#write(() => {
+      const { track } = this.#resolver.resolveAnyTrack(id);
+      const mixer = track.mixer;
+      // Each field is a DeviceParameter.setValue (async); batch them in the one transaction.
+      const writes: Promise<void>[] = [];
+      if (patch.volume !== undefined) writes.push(mixer.volume.setValue(patch.volume));
+      if (patch.panning !== undefined) writes.push(mixer.panning.setValue(patch.panning));
+      for (const send of patch.sends ?? []) {
+        writes.push(mixer.sends[send.index]!.setValue(send.value));
+      }
+      return Promise.all(writes);
+    });
+    const after = this.#resolver.resolveAnyTrack(id);
+    return this.#mixerOf(after.track, after.role, after.index, after.key);
   }
 
   async createTrack(kind: TrackKind): Promise<TrackInfo> {
@@ -435,7 +499,7 @@ export class AbletonLiveBridge implements LiveBridge {
     if (index < 0) throw sdkRejected('Track creation did not yield a track.');
     const track = created;
     const mixer = await mixerInfo(track.mixer);
-    return trackInfo(track, this.#references.issueTrack(track, index), mixer);
+    return trackInfo(track, this.#references.issueTrack(track, index), mixer, 'track');
   }
 
   async createMidiClip(id: ClipSlotId, lengthBeats: number): Promise<ClipInfo> {
@@ -614,7 +678,7 @@ export class AbletonLiveBridge implements LiveBridge {
       throw badInput(`Device index ${String(index)} must be a non-negative integer.`);
     }
     const device = await this.#write(() => {
-      const { track } = this.#resolver.resolveTrack(id);
+      const { track } = this.#resolver.resolveAnyTrack(id);
       // Track.insertDevice(deviceName, index): built-in Live devices ONLY; rejects on an
       // unknown name (-> SDK_REJECTED upstream). index is a public number.
       return track.insertDevice(deviceName, index);

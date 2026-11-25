@@ -369,6 +369,41 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
       },
     ],
   },
+  live_get_mixer: {
+    valid: { trackId: TRACK_REFERENCE },
+    invalid: [
+      { label: 'a clip reference as the track', args: { trackId: CLIP_REFERENCE } },
+      { label: 'an unknown key (strict)', args: { extra: 1 } },
+    ],
+  },
+  live_set_mixer: {
+    valid: {
+      trackId: TRACK_REFERENCE,
+      volume: 0.5,
+      panning: -0.25,
+      sends: [{ index: 0, value: 0.3 }],
+    },
+    invalid: [
+      { label: 'no field to write', args: { trackId: TRACK_REFERENCE } },
+      { label: 'an empty sends list alone', args: { trackId: TRACK_REFERENCE, sends: [] } },
+      {
+        label: 'a negative send index',
+        args: { trackId: TRACK_REFERENCE, sends: [{ index: -1, value: 0.1 }] },
+        expectedPath: ['sends', 0, 'index'],
+      },
+      {
+        label: 'a fractional send index',
+        args: { trackId: TRACK_REFERENCE, sends: [{ index: 0.5, value: 0.1 }] },
+        expectedPath: ['sends', 0, 'index'],
+      },
+      {
+        label: 'a non-finite volume',
+        args: { trackId: TRACK_REFERENCE, volume: Number.POSITIVE_INFINITY },
+        expectedPath: ['volume'],
+      },
+      { label: 'an unknown key (strict)', args: { trackId: TRACK_REFERENCE, gain: 1 } },
+    ],
+  },
   live_create_midi_clip: {
     valid: { slotId: CLIP_SLOT_REFERENCE, lengthBeats: 4 },
     invalid: [
