@@ -80,6 +80,70 @@ describe('mixer tools over MCP', () => {
     assertNoForbiddenShapes(res);
   });
 
+  it('live_get_mixer pages 60 regular tracks and always keeps the returns and the main track', async () => {
+    for (let index = 0; index < 57; index += 1) await live.createTrack('midi');
+    const seen: string[] = [];
+    let offset = 0;
+    let pages = 0;
+    for (;;) {
+      const res = await callTool(conn.client, 'live_get_mixer', { offset, limit: 100 });
+      expect(res.isError).toBeFalsy();
+      const data = res.structuredContent as unknown as {
+        tracks: MixerEntry[];
+        totalTracks: number;
+        regularTotal: number;
+        nextOffset: number | null;
+        returned: number;
+        _meta?: { loopholeResult?: { truncated?: unknown } };
+      };
+      pages += 1;
+      // Never truncated by the size cap, never an empty or partial entry.
+      expect(data._meta?.loopholeResult?.truncated).toBeFalsy();
+      for (const entry of data.tracks) {
+        expect(Object.keys(entry).sort()).toEqual(
+          ['name', 'panning', 'role', 'sends', 'trackId', 'volume'].sort(),
+        );
+      }
+      // Both returns and the main track are on every page, in order, after the regular ones.
+      expect(data.tracks.slice(-3).map((t) => [t.name, t.role])).toEqual([
+        ['A-Reverb', 'return'],
+        ['B-Delay', 'return'],
+        ['Main', 'main'],
+      ]);
+      expect(data.totalTracks).toBe(63);
+      expect(data.regularTotal).toBe(60);
+      expect(data.returned).toBe(data.tracks.length);
+      const regular = data.tracks.filter((t) => t.role === 'track');
+      expect(regular.length).toBeGreaterThan(0);
+      seen.push(...regular.map((t) => t.trackId));
+      const text = JSON.stringify(res.content);
+      if (data.nextOffset === null) {
+        expect(text).toContain('last page');
+        break;
+      }
+      expect(text).toContain(`offset ${String(data.nextOffset)}`);
+      expect(data.nextOffset).toBe(offset + regular.length);
+      offset = data.nextOffset;
+    }
+    // limit 100 cannot fit the size budget, so the tool shrank the pages itself.
+    expect(pages).toBeGreaterThan(1);
+    expect(seen).toHaveLength(60);
+    expect(new Set(seen).size).toBe(60);
+    assertNoForbiddenShapes(await callTool(conn.client, 'live_get_mixer', { limit: 100 }));
+  });
+
+  it('live_get_mixer honours offset and limit and rejects out-of-range paging', async () => {
+    const res = await callTool(conn.client, 'live_get_mixer', { offset: 1, limit: 1 });
+    const data = res.structuredContent as unknown as {
+      tracks: MixerEntry[];
+      nextOffset: number | null;
+    };
+    expect(data.tracks.map((t) => t.name)).toEqual(['Bass', 'A-Reverb', 'B-Delay', 'Main']);
+    expect(data.nextOffset).toBe(2);
+    expect((await callTool(conn.client, 'live_get_mixer', { limit: 0 })).isError).toBe(true);
+    expect((await callTool(conn.client, 'live_get_mixer', { offset: -1 })).isError).toBe(true);
+  });
+
   it('live_get_mixer with a return track reference returns just that track', async () => {
     const res = await callTool(conn.client, 'live_get_mixer', { trackId: reverb });
     const tracks = (res.structuredContent as { tracks: MixerEntry[] }).tracks;

@@ -29,3 +29,55 @@ export function shapeMixer(mixer: TrackMixerInfo): Record<string, unknown> {
     })),
   };
 }
+
+export const DEFAULT_LIMIT = 25;
+
+export interface MixerPage {
+  readonly tracks: Record<string, unknown>[];
+  readonly totalTracks: number;
+  readonly regularTotal: number;
+  readonly offset: number;
+  readonly returnedRegular: number;
+  /** Return and main tracks in the page; they are always included. */
+  readonly otherTracks: number;
+  /** Offset of the next page of regular tracks, or null on the last page. */
+  readonly nextOffset: number | null;
+}
+
+/**
+ * Page the full mixer list: `limit` regular tracks from `offset`, shrunk until the
+ * serialized page fits `budgetBytes` (at least one regular track while any remain), then
+ * every return track and the main track. A serialized entry is never cut, so a page can
+ * never carry an empty or partial entry, and return and main tracks never fall off the end.
+ */
+export function pageMixers(
+  mixers: readonly TrackMixerInfo[],
+  options: { offset: number; limit: number; budgetBytes: number },
+): MixerPage {
+  const regular = mixers.filter((mixer) => mixer.role === 'track');
+  const others = mixers.filter((mixer) => mixer.role !== 'track').map(shapeMixer);
+  const offset = Math.min(options.offset, regular.length);
+  const candidates = regular.slice(offset, offset + options.limit).map(shapeMixer);
+  const othersBytes = JSON.stringify(others).length;
+  let count = candidates.length;
+  let used = othersBytes + 2;
+  const sizes = candidates.map((entry) => JSON.stringify(entry).length + 1);
+  let kept = 0;
+  for (let index = 0; index < count; index += 1) {
+    const size = sizes[index] ?? 0;
+    if (kept > 0 && used + size > options.budgetBytes) break;
+    used += size;
+    kept += 1;
+  }
+  count = kept;
+  const end = offset + count;
+  return {
+    tracks: [...candidates.slice(0, count), ...others],
+    totalTracks: mixers.length,
+    regularTotal: regular.length,
+    offset,
+    returnedRegular: count,
+    otherTracks: others.length,
+    nextOffset: end < regular.length ? end : null,
+  };
+}

@@ -261,6 +261,15 @@ function previewValue(value: JsonValue, maxBytes: number, depth = 0): JsonValue 
       const currentBytes = serializedByteLength(out);
       const itemPreview = previewValue(item, Math.max(0, maxBytes - currentBytes - 1), depth + 1);
       if (itemPreview === undefined) break;
+      // A partial object or array would read as a complete entry with fields missing (for
+      // example a track with no sends), so stop before it instead of keeping a fragment.
+      if (
+        typeof item === 'object' &&
+        item !== null &&
+        serializedByteLength(itemPreview) !== serializedByteLength(item)
+      ) {
+        break;
+      }
       const candidate = [...out, itemPreview];
       if (serializedByteLength(candidate) > maxBytes) break;
       out.push(itemPreview);

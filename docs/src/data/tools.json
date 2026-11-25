@@ -902,14 +902,26 @@
   {
     "name": "live_get_mixer",
     "title": "Get mixer",
-    "description": "Read the mixer of one track reference (regular, return or main), or of every track when trackId is omitted: regular tracks, then return tracks, then the main track. Each entry has trackId, name, role (track / return / main), volume and panning ({ paramId, value, min, max, defaultValue }), and sends (each with index, paramId, value, min, max and the returnTrackId and returnTrackName it feeds). Values are Live internal units, not dB. Send i feeding return i is how Live orders them but the SDK does not state it. The main track has no sends. A large set can exceed the result size cap, in which case the result is marked truncated: pass trackId for one track. Write with live_set_mixer, or pass any paramId to live_set_param.",
+    "description": "Read the mixer of one track reference (regular, return or main), or of every track when trackId is omitted: regular tracks, then return tracks, then the main track. Each entry has trackId, name, role (track / return / main), volume and panning ({ paramId, value, min, max, defaultValue }), and sends (each with index, paramId, value, min, max and the returnTrackId and returnTrackName it feeds). Values are Live internal units, not dB. Send i feeding return i is how Live orders them but the SDK does not state it. The main track has no sends. Without trackId the regular tracks come in pages (offset and limit; a page also shrinks to stay under the result size cap) and every return track and the main track are always included, so they are never cut. The result has totalTracks, regularTotal, offset, returned and nextOffset (null on the last page), and the summary says how to fetch the next page. Write with live_set_mixer, or pass any paramId to live_set_param.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "trackId": {
-          "description": "One track (regular, return or main). Omit it to read every track.",
+          "description": "One track (regular, return or main). Omit it to read every track. Paging is ignored when set.",
           "type": "string",
           "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$"
+        },
+        "offset": {
+          "description": "Index of the first regular track to return (default 0). Return and main tracks are always included.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "description": "Most regular tracks to return (default 25). The page may hold fewer to stay under the size cap.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
         }
       },
       "$schema": "http://json-schema.org/draft-07/schema#",
