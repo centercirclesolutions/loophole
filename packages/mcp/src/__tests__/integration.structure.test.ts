@@ -164,6 +164,40 @@ describe('song structure tools over MCP', () => {
     assertNoForbiddenShapes(list);
   });
 
+  it('live_batch applies the wave 2a ops together and rejects a bad one before any write', async () => {
+    const keysClips = live.listClips(vocals).filter((c) => c.kind !== 'empty');
+    const scene = live.listScenes()[1]!.id;
+    const cue = (await live.createCuePoint(4)).id;
+    const base = live.transactionCount;
+    const res = await callTool(conn.client, 'live_batch', {
+      ops: [
+        { op: 'set_mixer', trackId: vocals, volume: 0.3 },
+        { op: 'set_clip_props', clipId: keysClips[0]!.id, props: { name: 'Hook' } },
+        { op: 'rename_scene', sceneId: scene, name: 'Verse B' },
+        { op: 'rename_cue_point', cuePointId: cue, name: 'Intro' },
+        { op: 'delete_clip', clipId: keysClips[1]!.id },
+      ],
+    });
+    expect(res.isError).toBeFalsy();
+    expect(res.structuredContent?.applied).toBe(5);
+    const last = (res.structuredContent?.results as Record<string, unknown>[])[4];
+    expect(last).toMatchObject({ op: 'delete_clip', deletedClipId: keysClips[1]!.id });
+    expect(String(last?.slotId)).toMatch(/^lhref_slot_/);
+    expect(live.transactionCount).toBe(base + 1);
+    expect(live.listScenes()[1]?.name).toBe('Verse B');
+    assertNoForbiddenShapes(res);
+
+    const bad = await callTool(conn.client, 'live_batch', {
+      ops: [
+        { op: 'rename_scene', sceneId: scene, name: 'Never' },
+        { op: 'set_mixer', trackId: vocals, panning: 4 },
+      ],
+    });
+    expect(resultCode(bad)).toBe('BAD_INPUT');
+    expect(live.listScenes()[1]?.name).toBe('Verse B');
+    expect(live.transactionCount).toBe(base + 1);
+  });
+
   it('live_duplicate_device and live_delete_device work on a device inside one track chain', async () => {
     const ins = await callTool(conn.client, 'live_insert_device', {
       trackId: vocals,

@@ -15,11 +15,13 @@
  * Adding an op is one entry in {@link BATCH_OPS} plus its member in {@link BatchOp}.
  */
 
-import type { NoteDTO, TrackPropsPatch } from '../dtos.js';
-import { badInput } from '../errors.js';
-import type { ClipId, ParamId, TrackId } from '../ids.js';
+import type { ClipPropsPatch, MixerPatch, NoteDTO, TrackPropsPatch } from '../dtos.js';
+import { badInput, staleReference } from '../errors.js';
+import type { ClipId, ClipSlotId, CuePointId, ParamId, SceneId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { assertValidNote } from '../transforms/notes.js';
+import { assertValidClipProps } from './clip-props.js';
+import { mixerRangesOf, validateMixerPatch } from './mixer.js';
 import { valueForTarget } from './set-param.js';
 
 /** The ops a batch can contain. Each mirrors the single tool of the same name. */
@@ -33,7 +35,12 @@ export type BatchOp =
     }
   | { readonly op: 'set_tempo'; readonly bpm: number }
   | { readonly op: 'set_track_props'; readonly trackId: TrackId; readonly props: TrackPropsPatch }
-  | { readonly op: 'set_notes'; readonly clipId: ClipId; readonly notes: readonly NoteDTO[] };
+  | { readonly op: 'set_notes'; readonly clipId: ClipId; readonly notes: readonly NoteDTO[] }
+  | ({ readonly op: 'set_mixer'; readonly trackId: TrackId } & MixerPatch)
+  | { readonly op: 'set_clip_props'; readonly clipId: ClipId; readonly props: ClipPropsPatch }
+  | { readonly op: 'rename_scene'; readonly sceneId: SceneId; readonly name: string }
+  | { readonly op: 'rename_cue_point'; readonly cuePointId: CuePointId; readonly name: string }
+  | { readonly op: 'delete_clip'; readonly clipId: ClipId };
 
 /** One op's outcome, in op order. */
 export interface BatchOpResult {
@@ -58,6 +65,9 @@ type OpOf<K extends BatchOp['op']> = Extract<BatchOp, { op: K }>;
 type BatchOpTable = {
   readonly [K in BatchOp['op']]: (bridge: LiveBridge, op: OpOf<K>) => Promise<PreparedOp>;
 };
+
+/** The ops whose reference must not repeat inside one batch (the second would hit a deleted object). */
+const UNIQUE_TARGET_OPS: readonly BatchOp['op'][] = ['delete_clip'];
 
 /** One entry per op: validate with reads only, then return the dispatcher. */
 const BATCH_OPS: BatchOpTable = {
@@ -106,7 +116,81 @@ const BATCH_OPS: BatchOpTable = {
           .then((result) => ({ op: op.op, clipId: op.clipId, count: result.count })),
     });
   },
+  set_mixer: async (bridge, op) => {
+    // Read the live ranges and check the whole patch before the transaction opens.
+    const patch: MixerPatch = {
+      ...(op.volume === undefined ? {} : { volume: op.volume }),
+      ...(op.panning === undefined ? {} : { panning: op.panning }),
+      ...(op.sends === undefined ? {} : { sends: op.sends }),
+    };
+    validateMixerPatch(mixerRangesOf(await bridge.getTrackMixer(op.trackId)), patch);
+    return {
+      run: () =>
+        bridge
+          .setMixer(op.trackId, patch)
+          .then((mixer) => ({ op: op.op, trackId: mixer.trackId, name: mixer.name })),
+    };
+  },
+  set_clip_props: (bridge, op) => {
+    assertValidClipProps(op.props);
+    // A read that resolves the clip, so a stale or wrong-kind reference fails validation.
+    bridge.getClip(op.clipId);
+    return Promise.resolve({
+      run: () =>
+        bridge
+          .setClipProps(op.clipId, op.props)
+          .then((clip) => ({ op: op.op, clipId: op.clipId, name: clip.name })),
+    });
+  },
+  rename_scene: (bridge, op) => {
+    if (typeof op.name !== 'string') throw badInput('A scene name must be a string.');
+    if (!bridge.listScenes().some((scene) => scene.id === op.sceneId)) {
+      throw staleReference(op.sceneId);
+    }
+    return Promise.resolve({
+      run: () =>
+        bridge
+          .setSceneName(op.sceneId, op.name)
+          .then((scene) => ({ op: op.op, sceneId: scene.id, name: scene.name })),
+    });
+  },
+  rename_cue_point: (bridge, op) => {
+    if (typeof op.name !== 'string') throw badInput('A cue point name must be a string.');
+    if (!bridge.listCuePoints().some((cue) => cue.id === op.cuePointId)) {
+      throw staleReference(op.cuePointId);
+    }
+    return Promise.resolve({
+      run: () =>
+        bridge
+          .setCuePointName(op.cuePointId, op.name)
+          .then((cue) => ({ op: op.op, cuePointId: cue.id, name: cue.name })),
+    });
+  },
+  delete_clip: (bridge, op) => {
+    // Read the slot now: the clip reference is stale once the delete has run.
+    const before = bridge.getClip(op.clipId);
+    const slotId: ClipSlotId | undefined =
+      before.location === 'session' ? before.slotId : undefined;
+    return Promise.resolve({
+      run: () =>
+        bridge.deleteClip(op.clipId).then(() => ({
+          op: op.op,
+          deletedClipId: op.clipId,
+          ...(slotId === undefined ? {} : { slotId }),
+        })),
+    });
+  },
 };
+
+/** The reference an op targets, for the ops that must not repeat one in a batch. */
+function targetOf(op: BatchOp): string | undefined {
+  return op.op === 'delete_clip' ? op.clipId : undefined;
+}
+
+/** The clip an op writes to, if it writes to one. */
+function clipTargetOf(op: BatchOp): ClipId | undefined {
+  return op.op === 'set_notes' || op.op === 'set_clip_props' ? op.clipId : undefined;
+}
 
 /** Validate one op through its table entry. */
 function prepare(bridge: LiveBridge, op: BatchOp): Promise<PreparedOp> {
@@ -131,8 +215,25 @@ function labelError(error: unknown, index: number, op: BatchOp['op']): unknown {
 export async function runBatch(bridge: LiveBridge, ops: readonly BatchOp[]): Promise<BatchResult> {
   if (ops.length === 0) throw badInput('A batch needs at least one op.');
   const prepared: PreparedOp[] = [];
+  const seenTargets = new Set<string>();
+  // A clip this batch deletes cannot also be written to: the order of Promise.all would
+  // decide whether the write finds a stale reference after the other ops already landed.
+  const deleted = new Set<ClipId>(
+    ops.flatMap((op) => (op.op === 'delete_clip' ? [op.clipId] : [])),
+  );
   for (const [index, op] of ops.entries()) {
     try {
+      const target = UNIQUE_TARGET_OPS.includes(op.op) ? targetOf(op) : undefined;
+      if (target !== undefined) {
+        if (seenTargets.has(`${op.op}:${target}`)) {
+          throw badInput(`The same reference appears in two ${op.op} ops of this batch.`);
+        }
+        seenTargets.add(`${op.op}:${target}`);
+      }
+      const written = clipTargetOf(op);
+      if (written !== undefined && deleted.has(written)) {
+        throw badInput(`${op.op} targets a clip that another op of this batch deletes.`);
+      }
       prepared.push(await prepare(bridge, op));
     } catch (error) {
       throw labelError(error, index, op.op);

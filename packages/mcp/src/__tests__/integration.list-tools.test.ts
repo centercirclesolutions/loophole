@@ -22,6 +22,7 @@ const DESTRUCTIVE_TOOLS = new Set([
   'live_delete_scene',
   'live_delete_cue_point',
   'live_delete_device',
+  'live_batch',
 ]);
 
 const READ_TOOLS = new Set([
@@ -115,7 +116,6 @@ describe('listTools over MCP', () => {
       'live_set_mixer',
       'live_set_notes',
       'live_set_param',
-      'live_batch',
       'live_clear_arrangement_range',
       'live_set_clip_props',
       'live_rename_scene',
@@ -139,6 +139,8 @@ describe('listTools over MCP', () => {
       'live_delete_scene',
       'live_delete_cue_point',
       'live_delete_device',
+      // A batch may delete a clip, so a repeat can fail stale.
+      'live_batch',
     ]) {
       expect(byName.get(name)?.annotations?.idempotentHint, `${name} not idempotent`).toBe(false);
     }

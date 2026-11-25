@@ -83,13 +83,46 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
     ],
   },
   live_batch: {
-    valid: { ops: [{ op: 'set_tempo', bpm: 120 }] },
+    valid: {
+      ops: [
+        { op: 'set_tempo', bpm: 120 },
+        { op: 'set_mixer', trackId: TRACK_REFERENCE, volume: 0.5 },
+        { op: 'set_clip_props', clipId: CLIP_REFERENCE, props: { muted: true } },
+        { op: 'rename_scene', sceneId: SCENE_REFERENCE, name: 'Drop' },
+        { op: 'rename_cue_point', cuePointId: CUE_REFERENCE, name: 'Drop' },
+        { op: 'delete_clip', clipId: CLIP_REFERENCE },
+      ],
+    },
     invalid: [
       { label: 'an empty ops array', args: { ops: [] } },
       { label: 'a missing ops key', args: {} },
       { label: 'a creator op', args: { ops: [{ op: 'create_track', kind: 'midi' }] } },
       { label: 'an op with an unknown key', args: { ops: [{ op: 'set_tempo', bpm: 120, x: 1 }] } },
       { label: 'an out-of-range tempo in an op', args: { ops: [{ op: 'set_tempo', bpm: 5 }] } },
+      {
+        label: 'a set_mixer op with a negative send index',
+        args: {
+          ops: [{ op: 'set_mixer', trackId: TRACK_REFERENCE, sends: [{ index: -1, value: 0.1 }] }],
+        },
+      },
+      {
+        label: 'a set_clip_props op with a color above 0xFFFFFF',
+        args: {
+          ops: [{ op: 'set_clip_props', clipId: CLIP_REFERENCE, props: { color: 0x1000000 } }],
+        },
+      },
+      {
+        label: 'a rename_scene op with a track reference',
+        args: { ops: [{ op: 'rename_scene', sceneId: TRACK_REFERENCE, name: 'x' }] },
+      },
+      {
+        label: 'a rename_cue_point op without a name',
+        args: { ops: [{ op: 'rename_cue_point', cuePointId: CUE_REFERENCE }] },
+      },
+      {
+        label: 'a delete_clip op with a slot reference',
+        args: { ops: [{ op: 'delete_clip', clipId: CLIP_SLOT_REFERENCE }] },
+      },
       {
         label: 'more than 64 ops',
         args: { ops: Array.from({ length: 65 }, () => ({ op: 'set_tempo', bpm: 120 })) },

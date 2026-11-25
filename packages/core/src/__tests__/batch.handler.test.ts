@@ -20,7 +20,17 @@ async function fixture() {
   return { bridge, drums, bass: bass.id, clipId: clip.id, frequency, filterType };
 }
 
-const MUTATORS = new Set(['setParam', 'setTempo', 'setTrackProps', 'setNotes']);
+const MUTATORS = new Set([
+  'setParam',
+  'setTempo',
+  'setTrackProps',
+  'setNotes',
+  'setMixer',
+  'setClipProps',
+  'setSceneName',
+  'setCuePointName',
+  'deleteClip',
+]);
 
 /**
  * A bridge that records every mutator call and every `transaction` entry, in order.
