@@ -1,0 +1,14 @@
+---
+title: Batch tool
+description: Apply several edits as one undo step.
+---
+
+import ToolCategory from '../../../../components/ToolCategory.astro';
+
+`live_batch` applies up to 64 edits (`set_param`, `set_tempo`, `set_track_props`,
+`set_notes`) as one undo step. Every op is validated before anything is written, so a
+bad op fails the whole batch with no change; errors name the op by its zero-based
+index. Ops that create objects are not allowed. If Live itself rejects a write after
+validation, the batch may be partly applied, and one undo reverts what landed.
+
+<ToolCategory names={['live_batch']} />

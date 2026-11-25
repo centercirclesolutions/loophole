@@ -10,7 +10,7 @@
 
 **`@othmanadi/loophole-core`'s sibling: the Loophole Bridge is the MCP server that lets an LLM read and edit a Live Set through the same official API the Loophole Kit uses.** It is the transport-agnostic, SDK-free package: you give `buildServer` a `LiveBridge` and connect the returned server to a transport. Inside Live, that transport is loopback HTTP and the bridge runs in the Extension Host, which makes Loophole **the first MCP server built on Ableton's official Extensions SDK** (the one "first" Loophole claims; the [prior art](../../README.md#built-on-and-prior-art) is credited in the root README).
 
-The library exposes 12 deterministic `live_*` tools, 3 read-only resources, 3 recipe prompts, a typed error model with recovery hints, and a serialized mutation boundary. It has zero Ableton SDK in it by design, so the server can be exercised against a deterministic fake with no Ableton present.
+The library exposes 15 deterministic `live_*` tools, 3 read-only resources, 3 recipe prompts, a typed error model with recovery hints, and a serialized mutation boundary. It has zero Ableton SDK in it by design, so the server can be exercised against a deterministic fake with no Ableton present.
 
 The unit and in-process MCP integration suites run without Ableton. They cover the server contract, not Extension Host loading, the loopback listener, real client connectivity, SDK mutations, or Live undo history. Those gates remain `NOT_RUN` until evidence is recorded in the [E2E checklist](../extension/E2E_CHECKLIST.md). This package is an unpublished library with no supported executable or CLI.
 
@@ -25,7 +25,7 @@ flowchart LR
     client["LLM client<br/>Claude, Cursor, any MCP client"]
     subgraph host["Extension Host (transport + auth: the extension shell)"]
         server["Loophole Bridge<br/>buildServer → McpServer"]
-        tools["12 live_* tools<br/>+ 3 resources + 3 prompts"]
+        tools["15 live_* tools<br/>+ 3 resources + 3 prompts"]
         seam["LiveBridge seam<br/>DTOs + opaque session references, no handle"]
         set["Live Set<br/>tracks / clips / notes / devices"]
         server --> tools
@@ -43,7 +43,7 @@ The loopback bind, the `Origin` check, and the bearer token shown on that edge a
 
 ## `buildServer`
 
-One function is the whole public surface. It takes a `LiveBridge`, registers the 12 tools (each wrapped so it can never throw to the protocol), the 3 resources, and the 3 prompts, and returns the server ready to connect.
+One function is the whole public surface. It takes a `LiveBridge`, registers the 15 tools (each wrapped so it can never throw to the protocol), the 3 resources, and the 3 prompts, and returns the server ready to connect.
 
 ```ts
 import { buildServer, type LiveBridge } from "@othmanadi/ableton-mcp";
@@ -60,11 +60,11 @@ await server.connect(transport); // the caller owns the transport; the bridge do
 
 ---
 
-## The 12 tools
+## The 15 tools
 
 Every tool is a deterministic command: a Zod-validated input, finite and domain-checked numeric values, one defined operation, and a structured result. `NaN`, infinities, invalid ranges, and non-positive durations fail before reaching the bridge. The model decides which tool to call and with what arguments; it never touches Live directly. Reads come first, then writes, grouped by domain. Tool annotations describe protocol intent, but they do not replace the caller's confirmation or the Live-runtime checklist.
 
-### Reads (4)
+### Reads (6)
 
 | Tool                     | Intent                                                                                                                                                   |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -72,19 +72,22 @@ Every tool is a deterministic command: a Zod-validated input, finite and domain-
 | `live_find_track`        | Resolve a human track description ("the bass") to current track matches and their opaque session references. An empty result is valid.                   |
 | `live_list_clips`        | List the clips on one track (Session slots, including empties, plus Arrangement clips), each with its name, current opaque reference, and loop geometry. |
 | `live_get_notes`         | Read all MIDI notes from one clip as plain note objects, so the model can reason about or transform them.                                                |
+| `live_list_devices`      | List the top-level devices on one track: opaque device reference, name, type (device, rack, drum-rack or simpler) and parameter count.                   |
+| `live_get_device_params` | Read one device's parameters with current values, ranges and, for quantized parameters, their labels (`valueItems`).                                     |
 
-### Writes (8)
+### Writes (9)
 
-| Tool                    | Intent                                                                                                                                                                            |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `live_set_tempo`        | Set the Set tempo in BPM (20..999).                                                                                                                                               |
-| `live_set_track_props`  | Rename, mute, solo, or arm the track identified by a current opaque reference.                                                                                                    |
-| `live_set_notes`        | Replace all MIDI notes in one clip (the read-map-assign-back contract). Pitch and velocity clamp to 0..127, matching how Live rejects out-of-range values.                        |
-| `live_create_track`     | Add one empty MIDI or audio track. Naming it is a separate call and therefore a separate mutation.                                                                                |
-| `live_create_midi_clip` | Create an empty MIDI clip in a Session clip slot, ready for `live_set_notes`.                                                                                                     |
-| `live_set_param`        | Set one device parameter to a value within its own `min..max`.                                                                                                                    |
-| `live_insert_device`    | Insert a built-in Live device onto a track. Built-in devices only; third-party and VST are unsupported. Returns current opaque parameter references for `live_set_param`.         |
-| `live_render_track`     | Render a track's pre-FX audio over a beat range to a WAV in the temp directory, and return the path. This writes a file; it does not change the Set, so there is nothing to undo. |
+| Tool                    | Intent                                                                                                                                                                                                    |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `live_set_tempo`        | Set the Set tempo in BPM (20..999).                                                                                                                                                                       |
+| `live_set_track_props`  | Rename, mute, solo, or arm the track identified by a current opaque reference.                                                                                                                            |
+| `live_set_notes`        | Replace all MIDI notes in one clip (the read-map-assign-back contract). Pitch and velocity clamp to 0..127, matching how Live rejects out-of-range values.                                                |
+| `live_create_track`     | Add one empty MIDI or audio track. Naming it is a separate call and therefore a separate mutation.                                                                                                        |
+| `live_create_midi_clip` | Create an empty MIDI clip in a Session clip slot, ready for `live_set_notes`.                                                                                                                             |
+| `live_set_param`        | Set one device parameter by `value` (within its own `min..max`), by `label` (quantized parameters whose labels map one-to-one onto `min..max`), or `reset: true` (its default). Exactly one of the three. |
+| `live_insert_device`    | Insert a built-in Live device onto a track. Built-in devices only; third-party and VST are unsupported. Returns current opaque parameter references for `live_set_param`.                                 |
+| `live_batch`            | Apply up to 64 edits (`set_param`, `set_tempo`, `set_track_props`, `set_notes`) as one undo step. Every op is validated before anything is written; errors name the zero-based op index. No creator ops.  |
+| `live_render_track`     | Render a track's pre-FX audio over a beat range to a WAV in the temp directory, and return the path. This writes a file; it does not change the Set, so there is nothing to undo.                         |
 
 Tool inputs and outputs are described in the repository's [generated tool reference](../../docs/src/content/docs/mcp/tools.mdx), which is produced from the built server's own tool dump.
 
@@ -94,11 +97,11 @@ Tool inputs and outputs are described in the repository's [generated tool refere
 
 Read-only resources give the model cheap, browsable context without enlarging the tool list. All three return JSON with opaque session references, never SDK handles. They are backed by the same `LiveBridge` read methods as the read tools.
 
-| Resource                           | Returns                                                                                                  |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `ableton://song`                   | The overview snapshot: tempo, scale, grid, object counts, and tracks with current references.            |
-| `ableton://track/{reference}`      | One track's clips and device parameters. Use a current track reference as the one encoded URI component. |
-| `ableton://clip/{reference}/notes` | One MIDI clip's notes. Use a current clip reference as the one encoded URI component.                    |
+| Resource                           | Returns                                                                                                                                                                                                                                                                            |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ableton://song`                   | The overview snapshot: tempo, scale, grid, object counts, and tracks with current references.                                                                                                                                                                                      |
+| `ableton://track/{reference}`      | One track's clips and its devices with their parameters grouped under each device (no labels; use `live_get_device_params` for those). Output is capped structurally: whole items are dropped, never cut mid-JSON. Use a current track reference as the one encoded URI component. |
+| `ableton://clip/{reference}/notes` | One MIDI clip's notes. Use a current clip reference as the one encoded URI component.                                                                                                                                                                                              |
 
 Resources mirror the read tools deliberately, so the model can pull `ableton://song` as context and escalate to a tool only when it needs to act or needs a filtered read. Unlike tools, resources carry no `safeHandle` wrapper: a stale or wrong-kind reference produces a normal resource-read failure, and the model falls back to the equivalent read tool, which carries a recovery hint.
 
@@ -106,7 +109,7 @@ Resources mirror the read tools deliberately, so the model can pull `ableton://s
 
 ## Prompts (3)
 
-A small set of MCP prompts includes the cookbook operations as reusable, parameterized scaffolds. They are templates that compose the 12 tools, not new capability. There is **no Sampling**: the server never asks the client to run a model on its behalf.
+A small set of MCP prompts includes the cookbook operations as reusable, parameterized scaffolds. They are templates that compose the 15 tools, not new capability. There is **no Sampling**: the server never asks the client to run a model on its behalf.
 
 | Prompt                          | Scaffolds                                                                                                                                                |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |

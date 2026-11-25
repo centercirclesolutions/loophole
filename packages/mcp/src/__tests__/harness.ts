@@ -147,7 +147,7 @@ function assertOpaqueReference(value: unknown, path: string): void {
 }
 
 /**
- * The canonical list of all 12 tool names, in registration order, for the
+ * The canonical list of all 15 tool names, in registration order, for the
  * `listTools` count + name assertions.
  */
 export const EXPECTED_TOOL_NAMES = [

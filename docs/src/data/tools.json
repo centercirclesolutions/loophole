@@ -1,5 +1,209 @@
 [
   {
+    "name": "live_batch",
+    "title": "Apply several edits as one undo step",
+    "description": "Apply up to 64 edits as ONE undo step. Each op is { op, ...the same fields as the single tool }: set_param (live_set_param: paramId plus one of value, label, reset), set_tempo (bpm), set_track_props (trackId, props) and set_notes (clipId, notes). Ops that create objects (tracks, clips, devices) are not allowed. Every op is validated before anything is written, so one bad op fails the whole batch with no change and the error names the op index (zero-based: the first op is index 0). If Live itself rejects a write after validation, the batch may be partly applied and one undo reverts what landed. Returns { applied, results } in op order.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ops": {
+          "minItems": 1,
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "set_param"
+                  },
+                  "paramId": {
+                    "type": "string",
+                    "pattern": "^lhref_param_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque parameter reference from a current live read, formatted lhref_param_<opaque-token>."
+                  },
+                  "value": {
+                    "description": "Target value within the parameter range",
+                    "type": "number"
+                  },
+                  "label": {
+                    "description": "valueItems label of a quantized parameter",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reset": {
+                    "description": "Write the default value",
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "op",
+                  "paramId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "set_tempo"
+                  },
+                  "bpm": {
+                    "type": "number",
+                    "minimum": 20,
+                    "maximum": 999
+                  }
+                },
+                "required": [
+                  "op",
+                  "bpm"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "set_track_props"
+                  },
+                  "trackId": {
+                    "type": "string",
+                    "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+                  },
+                  "props": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "mute": {
+                        "type": "boolean"
+                      },
+                      "solo": {
+                        "type": "boolean"
+                      },
+                      "arm": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "op",
+                  "trackId",
+                  "props"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "set_notes"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+                  },
+                  "notes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "pitch": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127,
+                          "description": "MIDI pitch 0-127"
+                        },
+                        "startTime": {
+                          "type": "number",
+                          "minimum": 0,
+                          "description": "Non-negative position in beats"
+                        },
+                        "duration": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "description": "Strictly positive duration in beats"
+                        },
+                        "velocity": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 127,
+                          "description": "MIDI velocity 0-127"
+                        },
+                        "muted": {
+                          "type": "boolean"
+                        },
+                        "probability": {
+                          "description": "Playback probability 0-1",
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "velocityDeviation": {
+                          "description": "Per-note velocity randomization range",
+                          "type": "number"
+                        },
+                        "releaseVelocity": {
+                          "description": "Note-off velocity 0-127",
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "selected": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "pitch",
+                        "startTime",
+                        "duration"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "Full replacement set of notes for the clip"
+                  }
+                },
+                "required": [
+                  "op",
+                  "clipId",
+                  "notes"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "description": "The edits to apply, in order. Errors name an op by its zero-based index."
+        }
+      },
+      "required": [
+        "ops"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_create_midi_clip",
     "title": "Create MIDI clip",
     "description": "Create an empty MIDI clip in a Session clip slot (given a length in beats, minimum 0.25), ready for live_set_notes. One undo step. The slot reference must be an empty slot on a MIDI track (from live_list_clips). Returns the new clip and slot references.",
@@ -81,6 +285,35 @@
       },
       "required": [
         "query"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_get_device_params",
+    "title": "Get device parameters",
+    "description": "Read one device (from live_list_devices or live_insert_device) and all its parameters. Each parameter has a parameter reference (paramId), name, current value, min, max, defaultValue and isQuantized; a quantized parameter also lists its valueItems labels (index = value). Pass a paramId to live_set_param.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "pattern": "^lhref_dev_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque device reference from a current live read, formatted lhref_dev_<opaque-token>."
+        }
+      },
+      "required": [
+        "deviceId"
       ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false
@@ -190,6 +423,35 @@
     "name": "live_list_clips",
     "title": "List clips",
     "description": "List the clips on one current track reference: Session-view slots (empty slots included, so you can see where to create a clip) and Arrangement clips, each with its opaque reference, name, and kind (midi / audio / empty). Pass a clip reference to live_get_notes / live_set_notes, or a slot reference to live_create_midi_clip.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        }
+      },
+      "required": [
+        "trackId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_list_devices",
+    "title": "List devices",
+    "description": "List the top-level devices on one current track reference, in chain order. Each entry has a device reference (deviceId), name, type (device / rack / drum-rack / simpler) and parameterCount. A VST3 or AU plugin is one device of type \"device\". Devices inside rack chains are not listed. Pass a deviceId to live_get_device_params to read its parameters.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -348,7 +610,7 @@
   {
     "name": "live_set_param",
     "title": "Set device parameter",
-    "description": "Set one device parameter reference to a value (which must fall within the parameter's own min..max). One undo step. Get a parameter reference from the matching ableton://track resource or from live_insert_device. Returns the parameter reference, value written, and its min / max.",
+    "description": "Set one device parameter reference. Give exactly one of: value (a number within the parameter's own min..max), label (a valueItems label of a quantized parameter, such as a filter type), or reset: true (write the parameter's defaultValue). An unknown label returns the list of valid labels. One undo step. Get a parameter reference from live_get_device_params, the matching ableton://track resource, or live_insert_device. Returns the parameter reference, value written, and its min / max.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -358,13 +620,22 @@
           "description": "Opaque parameter reference from a current live read, formatted lhref_param_<opaque-token>."
         },
         "value": {
-          "type": "number",
-          "description": "Target value; must fall within the parameter's own min..max"
+          "description": "Target value; must fall within the parameter's own min..max",
+          "type": "number"
+        },
+        "label": {
+          "description": "For a quantized parameter: one of its valueItems labels (e.g. \"Highpass\"), matched case-insensitively. Read the labels with live_get_device_params.",
+          "type": "string",
+          "minLength": 1
+        },
+        "reset": {
+          "description": "Set true to write the parameter's defaultValue instead of a value or label",
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
-        "paramId",
-        "value"
+        "paramId"
       ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false

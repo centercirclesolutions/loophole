@@ -5,7 +5,7 @@
  * handle), capped at the character limit. `ableton://song` is a fixed resource;
  * `ableton://track/{reference}` and `ableton://clip/{reference}/notes` are templates reached via
  * `readResource` (only the fixed resource appears in `listResources`). The clip
- * template carries an opaque reference in one URI segment. Prompts are templates that compose the 12 tools, with NO
+ * template carries an opaque reference in one URI segment. Prompts are templates that compose the 15 tools, with NO
  * Sampling. The forbidden-shape scan runs on resource text too, not just tool
  * results.
  */

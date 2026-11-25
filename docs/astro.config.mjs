@@ -193,6 +193,7 @@ export default defineConfig({
                 { label: 'Notes', slug: 'mcp/tools/notes' },
                 { label: 'Devices', slug: 'mcp/tools/devices' },
                 { label: 'Transport', slug: 'mcp/tools/transport' },
+                { label: 'Batch', slug: 'mcp/tools/batch' },
                 { label: 'Render', slug: 'mcp/tools/render' },
                 { label: 'Resources', slug: 'mcp/tools/resources' },
               ],

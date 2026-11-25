@@ -10,7 +10,7 @@
  *    imported only by the adapter, the five command modules, and `activate()`, all
  *    excluded from the committed CI tsconfig.
  *
- * It is the seam the 12 Loophole Bridge tools sit on: each read tool calls one read
+ * It is the seam the 15 Loophole Bridge tools sit on: each read tool calls one read
  * method and shapes the result; each write tool calls one mutation method, which is
  * itself one queued transaction (one undo). Mutations return the rich post-write DTO
  * so a tool can report the resulting state without a follow-up read.

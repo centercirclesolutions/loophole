@@ -1,5 +1,5 @@
 /**
- * The tool collection: an EXPLICIT list of all 12 tool modules.
+ * The tool collection: an EXPLICIT list of all 15 tool modules.
  *
  * Explicit imports (no glob, no directory scan) so the bundler can see every
  * tool statically and tree-shaking / esbuild never drops one.
