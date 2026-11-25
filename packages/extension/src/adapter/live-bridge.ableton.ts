@@ -489,6 +489,9 @@ export class AbletonLiveBridge implements LiveBridge {
     await this.#write(() => {
       const { track } = this.#resolver.resolveAnyTrack(id);
       const mixer = track.mixer;
+      // The queue may have waited: a send can be gone now (a return deleted in Live's UI),
+      // so check the patch again, synchronously, before any setValue is initiated.
+      validateMixerPatch(mixerRanges(mixer), patch);
       // Each field is a DeviceParameter.setValue (async); batch them in the one transaction.
       const writes: Promise<void>[] = [];
       if (patch.volume !== undefined) writes.push(mixer.volume.setValue(patch.volume));

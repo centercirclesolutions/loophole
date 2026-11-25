@@ -129,6 +129,12 @@ const REFERENCE_FIELD_NAMES = new Set([
   'deviceId',
   'paramId',
   'parameterId',
+  'returnTrackId',
+  'deletedClipId',
+  'deletedTrackId',
+  'deletedSceneId',
+  'deletedCuePointId',
+  'deletedDeviceId',
 ]);
 
 const OPAQUE_REFERENCE_PATTERN = /^lhref_(trk|scn|cue|slot|clip|dev|param)_[A-Za-z0-9_-]{16,128}$/;
