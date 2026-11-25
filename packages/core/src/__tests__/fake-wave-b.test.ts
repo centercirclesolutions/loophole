@@ -465,6 +465,27 @@ describe('retained independent bridge contracts', () => {
       bridge.listClips(trackAt(bridge, 1)).filter((clip) => clip.location === 'arrangement')[0],
     ).toMatchObject({ startTime: 0, duration: 4, endTime: 4 });
   });
+  it('cuts the head of a clip that starts inside the range and ends after it', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const track = trackAt(bridge, 1);
+    await bridge.clearClipsInRange(track, 0, 8); // empty the seeded 0..8 clip
+    await bridge.createArrangementMidiClip(track, 4, 8); // 4..12
+    await bridge.clearClipsInRange(track, 0, 8);
+    const left = bridge.listClips(track).filter((clip) => clip.location === 'arrangement');
+    // Mutation guard: leaving newStart at the old clip start would keep 4..12 uncut.
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatchObject({ startTime: 8, duration: 4, endTime: 12 });
+  });
+  it('cuts a clip that spans the whole range to its head (an unverified Live outcome)', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const track = trackAt(bridge, 1);
+    await bridge.clearClipsInRange(track, 0, 8);
+    await bridge.createArrangementMidiClip(track, 0, 16);
+    await bridge.clearClipsInRange(track, 4, 8);
+    const left = bridge.listClips(track).filter((clip) => clip.location === 'arrangement');
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatchObject({ startTime: 0, duration: 4, endTime: 4 });
+  });
   it('leaves a clip fully outside the range untouched', async () => {
     const bridge = FakeLiveBridge.seeded();
     await bridge.clearClipsInRange(trackAt(bridge, 1), 16, 24);
