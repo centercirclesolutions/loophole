@@ -345,8 +345,12 @@ export interface DeviceSummary {
 export interface SceneInfo {
   readonly id: SceneId;
   readonly name: string;
-  /** Scene tempo, or `null` when the scene does not override the Set tempo. */
-  readonly tempo: number | null;
+  /**
+   * The number the SDK reports for the scene. A scene without a tempo of its own may still
+   * report a number (the Set tempo or a placeholder; unverified), so it is not proof of an
+   * override.
+   */
+  readonly tempo: number;
   readonly signatureNumerator: number;
   readonly signatureDenominator: number;
 }

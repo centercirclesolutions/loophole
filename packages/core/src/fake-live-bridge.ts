@@ -2058,7 +2058,9 @@ export class FakeLiveBridge implements LiveBridge {
     return {
       id: this.#referenceFor('scene', scene),
       name: scene.name,
-      tempo: scene.tempo,
+      // The SDK getter is typed `number`, so the fake never reports null: a scene without
+      // a tempo of its own reports the Set tempo, one possible Live answer (unverified).
+      tempo: scene.tempo ?? this.#song.tempo,
       signatureNumerator: scene.signatureNumerator,
       signatureDenominator: scene.signatureDenominator,
     };

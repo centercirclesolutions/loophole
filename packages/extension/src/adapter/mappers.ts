@@ -372,9 +372,9 @@ export async function mixerInfo(mixer: TrackMixer<V>): Promise<MixerInfo> {
 // --- scenes / cue points ---
 
 /**
- * Map a live {@link Scene} to a {@link SceneInfo}. All getters are sync. The DTO models
- * "no Set-tempo override" as `null`, but the SDK's `Scene.tempo` always returns a
- * number, so a scene reports its effective tempo here (a faithful read of the surface).
+ * Map a live {@link Scene} to a {@link SceneInfo}. All getters are sync. `Scene.tempo` is
+ * typed `number` and the SDK has no way to tell a scene's own tempo from a fallback, so the
+ * number is passed through as is (what Live returns for a scene without a tempo is unverified).
  */
 export function sceneInfo(scene: Scene<V>, id: SceneId): SceneInfo {
   return {

@@ -82,7 +82,7 @@ describe('listScenes: Session-to-Song fixture', () => {
     expect(scenes.map((scene) => scene.name)).toEqual(['Intro', 'Verse', 'Chorus']);
     expect(scenes.every((scene) => /^lhref_scn_/.test(scene.id))).toBe(true);
     expect(scenes[0]).toMatchObject({
-      tempo: null,
+      tempo: bridge.getSongOverview().tempo,
       signatureNumerator: 4,
       signatureDenominator: 4,
     });

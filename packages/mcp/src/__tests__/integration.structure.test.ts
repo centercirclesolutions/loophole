@@ -73,7 +73,8 @@ describe('song structure tools over MCP', () => {
       [2, 'Chorus'],
     ]);
     expect(scenes[0]).toMatchObject({
-      tempo: null,
+      // The SDK types Scene.tempo as a number, so the fake reports the Set tempo, never null.
+      tempo: live.getSongOverview().tempo,
       signatureNumerator: 4,
       signatureDenominator: 4,
     });

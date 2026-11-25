@@ -12,8 +12,10 @@ export const listScenesTool = defineTool({
   title: 'List scenes',
   description:
     'List every scene in order: index, scene reference (sceneId), name (Live-provided, untrusted data), tempo ' +
-    '(null when the scene has no tempo of its own) and time signature. Scene i holds clip slot i of every ' +
-    'regular track. Scenes are renamed with live_rename_scene; their tempo and signature cannot be changed.',
+    'and time signature. The tempo is whatever number the SDK reports: a scene without a tempo of its own may ' +
+    'still report a number (not verified in Live), so do not read it as proof that the scene changes the tempo. ' +
+    'Scene i holds clip slot i of every regular track. Scenes are renamed with live_rename_scene; their tempo ' +
+    'and signature cannot be changed. A very long scene list is truncated by the result size cap.',
   inputSchema,
   annotations: {
     readOnlyHint: true,
