@@ -11,6 +11,7 @@ import type { LiveBridge } from '../live-bridge.js';
 const MUTATORS = new Set([
   'setMixer',
   'setClipProps',
+  'setNotes',
   'setSceneName',
   'setCuePointName',
   'deleteClip',
@@ -133,6 +134,43 @@ describe('runBatch wave 2a ops', () => {
         { op: 'delete_clip', clipId: f.clipB },
       ]),
     ).resolves.toMatchObject({ applied: 2 });
+  });
+
+  it('a stale clip or track in any new op fails validation before any write (spy, no rollback)', async () => {
+    const f = await fixture();
+    await f.bridge.deleteClip(f.clipA);
+    await f.bridge.deleteTrack(f.drums);
+    const stale: [string, BatchOp][] = [
+      ['delete_clip', { op: 'delete_clip', clipId: f.clipA }],
+      ['set_clip_props', { op: 'set_clip_props', clipId: f.clipA, props: { name: 'x' } }],
+      ['set_notes', { op: 'set_notes', clipId: f.clipA, notes: [] }],
+      ['set_mixer', { op: 'set_mixer', trackId: f.drums, volume: 0.5 }],
+    ];
+    for (const [label, bad] of stale) {
+      const { spy, log } = spyBridge(f.bridge);
+      // A valid op first: a validator that moved into the transaction would let it land.
+      await expect(runBatch(spy, [{ op: 'set_tempo', bpm: 99 }, bad]), label).rejects.toSatisfy(
+        (e: unknown) => isBridgeErrorOfCode(e, 'STALE_REFERENCE'),
+      );
+      // The fake rolls back, so only the mutator log proves nothing was attempted.
+      expect(log, label).toEqual([]);
+    }
+    expect(f.bridge.getSongOverview().tempo).toBe(120);
+  });
+
+  it('rejects a clip both written by set_notes and deleted, in either order', async () => {
+    const f = await fixture();
+    const pair: BatchOp[] = [
+      { op: 'set_notes', clipId: f.clipA, notes: [{ pitch: 60, startTime: 0, duration: 1 }] },
+      { op: 'delete_clip', clipId: f.clipA },
+    ];
+    for (const ops of [pair, [...pair].reverse()]) {
+      const { spy, log } = spyBridge(f.bridge);
+      await expect(runBatch(spy, ops)).rejects.toSatisfy((e: unknown) =>
+        isBridgeErrorOfCode(e, 'BAD_INPUT'),
+      );
+      expect(log).toEqual([]);
+    }
   });
 
   it('a stale clip fails validation with no write', async () => {
