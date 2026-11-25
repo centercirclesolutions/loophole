@@ -284,7 +284,7 @@ describe('write tools over MCP (response + state + one undo)', () => {
       ],
     });
     expect(bad.isError).toBe(true);
-    expect(JSON.stringify(bad)).toContain('Batch op 1');
+    expect(JSON.stringify(bad)).toContain('Batch op index 1 (zero-based');
     expect(live.transactionCount).toBe(base + 1);
     expect(live.getSongOverview().tempo).toBe(101);
 

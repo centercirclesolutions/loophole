@@ -20,6 +20,30 @@ async function fixture() {
   return { bridge, drums, bass: bass.id, clipId: clip.id, frequency, filterType };
 }
 
+const MUTATORS = new Set(['setParam', 'setTempo', 'setTrackProps', 'setNotes']);
+
+/**
+ * A bridge that records every mutator call and every `transaction` entry, in order.
+ * It lets a test prove validate-first without leaning on the fake's rollback: if any
+ * validation failure was preceded or accompanied by a write, or opened a transaction,
+ * the log shows it.
+ */
+function spyBridge(bridge: FakeLiveBridge): { spy: LiveBridge; log: string[] } {
+  const log: string[] = [];
+  const spy = new Proxy(bridge, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target) as unknown;
+      if (typeof value !== 'function') return value;
+      const name = String(key);
+      return (...args: unknown[]) => {
+        if (MUTATORS.has(name) || name === 'transaction') log.push(name);
+        return (value as (...a: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  }) as LiveBridge;
+  return { spy, log };
+}
+
 describe('runBatch', () => {
   it('applies five mixed ops as exactly one undo step', async () => {
     const f = await fixture();
@@ -62,13 +86,54 @@ describe('runBatch', () => {
     expect(f.bridge.getSongOverview().tempo).toBe(tempo);
   });
 
+  it('validates first: a failing op never opens a transaction or writes (spy, no rollback)', async () => {
+    const f = await fixture();
+    const cases: BatchOp[][] = [
+      // valid ops ahead of an out-of-range value
+      [
+        { op: 'set_tempo', bpm: 90 },
+        { op: 'set_track_props', trackId: f.bass, props: { mute: true } },
+        { op: 'set_param', paramId: f.frequency, value: 999999 },
+      ],
+      // valid op ahead of an unknown label
+      [
+        { op: 'set_tempo', bpm: 91 },
+        { op: 'set_param', paramId: f.filterType, label: 'Wobble' },
+      ],
+      // valid op ahead of a bad tempo
+      [
+        { op: 'set_param', paramId: f.frequency, value: 500 },
+        { op: 'set_tempo', bpm: 5 },
+      ],
+    ];
+    for (const ops of cases) {
+      const { spy, log } = spyBridge(f.bridge);
+      await expect(runBatch(spy, ops)).rejects.toSatisfy((e: unknown) =>
+        isBridgeErrorOfCode(e, 'BAD_INPUT'),
+      );
+      expect(log).toEqual([]);
+    }
+  });
+
+  it('opens exactly one transaction and writes only after it opens', async () => {
+    const f = await fixture();
+    const { spy, log } = spyBridge(f.bridge);
+    await runBatch(spy, [
+      { op: 'set_tempo', bpm: 95 },
+      { op: 'set_param', paramId: f.frequency, value: 700 },
+    ]);
+    expect(log[0]).toBe('transaction');
+    expect(log.filter((name) => name === 'transaction')).toHaveLength(1);
+    expect(log.slice(1).sort()).toEqual(['setParam', 'setTempo']);
+  });
+
   it('names the failing op and lists labels for an unknown label', async () => {
     const f = await fixture();
     const error = await runBatch(f.bridge, [
       { op: 'set_tempo', bpm: 90 },
       { op: 'set_param', paramId: f.filterType, label: 'Wobble' },
     ]).catch((e: unknown) => e);
-    expect(String((error as Error).message)).toContain('Batch op 1 (set_param)');
+    expect(String((error as Error).message)).toContain('Batch op index 1 (zero-based, set_param)');
   });
 
   it('rejects bad tempo, empty props, bad notes and stale references before writing', async () => {
@@ -93,7 +158,7 @@ describe('runBatch', () => {
     expect(f.bridge.transactionCount).toBe(before);
   });
 
-  it('rolls everything back when a write rejects inside the transaction', async () => {
+  it('fake rollback: tempo and undo count are restored when a write rejects (a fake behaviour, not a Live guarantee)', async () => {
     const f = await fixture();
     const before = f.bridge.transactionCount;
     const tempo = f.bridge.getSongOverview().tempo;
@@ -105,12 +170,13 @@ describe('runBatch', () => {
         return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
       },
     }) as LiveBridge;
+    // Live's own rollback is unknown (Live smoke check 5); this asserts only the fake's.
     await expect(
       runBatch(failing, [
         { op: 'set_tempo', bpm: 77 },
         { op: 'set_notes', clipId: f.clipId, notes: [{ pitch: 60, startTime: 0, duration: 1 }] },
       ]),
-    ).rejects.toThrow('Live refused');
+    ).rejects.toThrow('Batch op index 1 (zero-based, set_notes): Live refused');
     expect(f.bridge.getSongOverview().tempo).toBe(tempo);
     expect(f.bridge.transactionCount).toBe(before);
   });

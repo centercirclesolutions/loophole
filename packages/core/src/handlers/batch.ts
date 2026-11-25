@@ -114,9 +114,19 @@ function prepare(bridge: LiveBridge, op: BatchOp): Promise<PreparedOp> {
   return handler(bridge, op);
 }
 
+/** Prefix an error with the op's zero-based index so the caller knows which op failed. */
+function labelError(error: unknown, index: number, op: BatchOp['op']): unknown {
+  if (error instanceof Error) {
+    error.message = `Batch op index ${String(index)} (zero-based, ${op}): ${error.message}`;
+  }
+  return error;
+}
+
 /**
  * Validate every op, then apply them all in one transaction (one undo step).
- * Rejects with the first validation error, naming the op index, before any write.
+ * Rejects with the first validation error, naming the zero-based op index, before any
+ * write. An error raised while dispatching (Live refused a write) names the index too,
+ * and the batch may then be partly applied.
  */
 export async function runBatch(bridge: LiveBridge, ops: readonly BatchOp[]): Promise<BatchResult> {
   if (ops.length === 0) throw badInput('A batch needs at least one op.');
@@ -125,12 +135,17 @@ export async function runBatch(bridge: LiveBridge, ops: readonly BatchOp[]): Pro
     try {
       prepared.push(await prepare(bridge, op));
     } catch (error) {
-      if (error instanceof Error) {
-        error.message = `Batch op ${String(index)} (${op.op}): ${error.message}`;
-      }
-      throw error;
+      throw labelError(error, index, op.op);
     }
   }
-  const results = await bridge.transaction(() => Promise.all(prepared.map((item) => item.run())));
+  const results = await bridge.transaction(() =>
+    Promise.all(
+      prepared.map((item, index) =>
+        item.run().catch((error: unknown) => {
+          throw labelError(error, index, ops[index]!.op);
+        }),
+      ),
+    ),
+  );
   return { applied: results.length, results };
 }

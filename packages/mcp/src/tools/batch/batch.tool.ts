@@ -56,7 +56,11 @@ const opSchema = z.discriminatedUnion('op', [
 
 const inputSchema = z
   .object({
-    ops: z.array(opSchema).min(1).max(64).describe('The edits to apply, in order'),
+    ops: z
+      .array(opSchema)
+      .min(1)
+      .max(64)
+      .describe('The edits to apply, in order. Errors name an op by its zero-based index.'),
   })
   .strict();
 
@@ -68,7 +72,7 @@ export const batchTool = defineTool({
     'set_param (live_set_param: paramId plus one of value, label, reset), set_tempo (bpm), set_track_props ' +
     '(trackId, props) and set_notes (clipId, notes). Ops that create objects (tracks, clips, devices) are ' +
     'not allowed. Every op is validated before anything is written, so one bad op fails the whole batch with ' +
-    'no change and the error names the op index. If Live itself rejects a write after validation, the batch ' +
+    'no change and the error names the op index (zero-based: the first op is index 0). If Live itself rejects a write after validation, the batch ' +
     'may be partly applied and one undo reverts what landed. Returns { applied, results } in op order.',
   inputSchema,
   annotations: {
