@@ -206,6 +206,21 @@ const KNOWN_BUILTIN_DEVICES: ReadonlyMap<string, () => ParamModel[]> = new Map([
   ['Reverb', () => [makeParam('Dry/Wet', 0, 1, 0.5)]],
   ['EQ Eight', () => [makeParam('1 Frequency A', 20, 20000, 1000)]],
   [
+    // Fixture device for label-mapping tests: quantized parameters whose labels do NOT
+    // line up with `min + index` over one item per integer (the real shapes are unknown).
+    'Quantized Fixtures',
+    () => [
+      // Valid: min -2, five items, one per integer in -2..2.
+      makeQuantizedParam('Offset Mode', ['Down 2', 'Down 1', 'Centre', 'Up 1', 'Up 2'], 0, -2),
+      // Normalised 0..1 range with three items: items do not span the range.
+      { ...makeQuantizedParam('Mode', ['Off', 'On', 'Auto'], 0), max: 1 },
+      // 0..4 range but only three items: fewer items than steps.
+      { ...makeQuantizedParam('Sparse', ['A', 'B', 'C'], 0), max: 4 },
+      // Non-integer bounds.
+      { ...makeQuantizedParam('Fractional', ['A', 'B'], 0), min: 0.5, max: 1.5 },
+    ],
+  ],
+  [
     'Auto Filter',
     () => [
       makeParam('Frequency', 20, 20000, 1200),
@@ -227,12 +242,17 @@ function makeParam(
   return { name, min, max, isQuantized, defaultValue: value, value };
 }
 
-/** A quantized parameter: integer values `0..labels.length-1`, one label per value. */
-function makeQuantizedParam(name: string, labels: readonly string[], value: number): ParamModel {
+/** A quantized parameter: integer values `min..min+labels.length-1`, one label per value. */
+function makeQuantizedParam(
+  name: string,
+  labels: readonly string[],
+  value: number,
+  min = 0,
+): ParamModel {
   return {
     name,
-    min: 0,
-    max: labels.length - 1,
+    min,
+    max: min + labels.length - 1,
     isQuantized: true,
     defaultValue: value,
     value,

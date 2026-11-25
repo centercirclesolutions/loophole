@@ -76,4 +76,48 @@ describe('runSetParam', () => {
       );
     }
   });
+
+  describe('label mapping guard', () => {
+    async function fixtures() {
+      const bridge = FakeLiveBridge.seeded();
+      const track = bridge.listTracks()[1]!.id;
+      const device = await bridge.insertDevice(track, 'Quantized Fixtures', 0);
+      const id = (name: string) => device.parameters.find((p) => p.name === name)!.id;
+      return {
+        bridge,
+        offset: id('Offset Mode'),
+        mode: id('Mode'),
+        sparse: id('Sparse'),
+        fractional: id('Fractional'),
+      };
+    }
+
+    it('maps label index i to min + i when min is not 0', async () => {
+      const { bridge, offset } = await fixtures();
+      expect((await runSetParam(bridge, offset, { label: 'Down 2' })).value).toBe(-2);
+      expect((await runSetParam(bridge, offset, { label: 'Centre' })).value).toBe(0);
+      expect((await runSetParam(bridge, offset, { label: 'Up 2' })).value).toBe(2);
+    });
+
+    it('refuses when the items do not span min..max, writing nothing', async () => {
+      const { bridge, mode, sparse, fractional } = await fixtures();
+      const before = bridge.transactionCount;
+      for (const [id, label] of [
+        [mode, 'On'],
+        [sparse, 'B'],
+        [fractional, 'A'],
+      ] as const) {
+        const error = await runSetParam(bridge, id, { label }).catch((e: unknown) => e);
+        expect(isBridgeErrorOfCode(error, 'BAD_INPUT')).toBe(true);
+        expect((error as Error).message).toContain('cannot be mapped to values safely');
+      }
+      expect(bridge.transactionCount).toBe(before);
+      expect((await bridge.getParam(mode)).value).toBe(0);
+    });
+
+    it('still accepts a plain value on a parameter whose labels are refused', async () => {
+      const { bridge, mode } = await fixtures();
+      expect((await runSetParam(bridge, mode, { value: 1 })).value).toBe(1);
+    });
+  });
 });

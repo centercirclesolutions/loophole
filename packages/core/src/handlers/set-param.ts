@@ -42,14 +42,28 @@ function labelKey(label: string): string {
 }
 
 /**
- * Map a label to the parameter value. Labels are indexed from `min`, one per integer
- * step, matching `DeviceParameter.valueItems`.
+ * Map a label to the parameter value. Only done when the mapping is unambiguous: the
+ * parameter is quantized, `min` and `max` are integers, and there is exactly one item
+ * per integer in `min..max`. Then label index `i` is value `min + i`. Anything else
+ * (items that do not span the range, a normalised 0..1 range, fractional bounds) is
+ * refused, because the SDK does not say how an item index relates to the value and a
+ * guess would silently write the wrong value.
  */
 export function labelToValue(param: DeviceParamInfo, label: string): number {
   const items = param.valueItems;
   if (!param.isQuantized || items === undefined || items.length === 0) {
     throw badInput(
       `Parameter "${param.name}" is not a labelled (quantized) parameter.`,
+      `Set it with a number between ${String(param.min)} and ${String(param.max)} using value.`,
+    );
+  }
+  if (
+    !Number.isInteger(param.min) ||
+    !Number.isInteger(param.max) ||
+    items.length !== param.max - param.min + 1
+  ) {
+    throw badInput(
+      `Parameter "${param.name}" has ${String(items.length)} labels but its range is ${String(param.min)}..${String(param.max)}, so the labels cannot be mapped to values safely.`,
       `Set it with a number between ${String(param.min)} and ${String(param.max)} using value.`,
     );
   }
