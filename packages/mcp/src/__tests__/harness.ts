@@ -155,6 +155,8 @@ export const EXPECTED_TOOL_NAMES = [
   'live_find_track',
   'live_list_clips',
   'live_get_notes',
+  'live_list_devices',
+  'live_get_device_params',
   'live_set_tempo',
   'live_set_track_props',
   'live_set_notes',

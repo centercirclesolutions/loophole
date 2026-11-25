@@ -41,18 +41,20 @@ import type {
   CuePointInfo,
   DeviceInfo,
   DeviceParamInfo,
+  DeviceSummary,
   NoteDTO,
   RenderResult,
   SceneInfo,
   SetNotesResult,
   SongOverview,
+  TrackDeviceParamInfo,
   TrackInfo,
   TrackKind,
   TrackMatch,
   TrackMixerInfo,
   TrackPropsPatch,
 } from './dtos.js';
-import type { ClipId, ClipSlotId, CuePointId, ParamId, TrackId } from './ids.js';
+import type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, TrackId } from './ids.js';
 
 export interface LiveBridge {
   // --- reads: synchronous handle-backed getters, return a snapshot ---
@@ -115,7 +117,28 @@ export interface LiveBridge {
    * @throws BridgeError `STALE_REFERENCE` if `trackId` is unknown/deleted,
    *   `WRONG_TYPE` if it does not resolve to a track.
    */
-  listDeviceParams(trackId: TrackId): Promise<readonly DeviceParamInfo[]>;
+  listDeviceParams(trackId: TrackId): Promise<readonly TrackDeviceParamInfo[]>;
+
+  /**
+   * The top-level devices on a track, in chain order, each as a {@link DeviceSummary}
+   * (id, name, type, parameter count). Synchronous: every getter it touches is a sync
+   * snapshot. Rack chains are not listed yet. Pure read, no undo step.
+   */
+  listDevices(trackId: TrackId): readonly DeviceSummary[];
+
+  /**
+   * One device with all its parameters. ASYNC for the same reason as
+   * {@link LiveBridge.listDeviceParams}: each value comes from `getValue()`.
+   * Pure read, no undo step.
+   */
+  getDeviceParams(deviceId: DeviceId): Promise<DeviceInfo>;
+
+  /**
+   * One parameter's current snapshot, including `valueItems` for a quantized parameter.
+   * Used to resolve a label or a reset to a number before `setParam`. ASYNC (`getValue()`).
+   * Pure read, no undo step.
+   */
+  getParam(paramId: ParamId): Promise<DeviceParamInfo>;
 
   /**
    * Every scene in the Set, in scene order, each as a {@link SceneInfo} carrying its

@@ -85,11 +85,15 @@ describe('resources over MCP', () => {
     const data = resourceJson(res) as {
       trackId: string;
       clips: unknown[];
-      params: { id: string; name: string }[];
+      devices: { id: string; name: string; type: string; parameterCount: number }[];
+      params: { id: string; name: string; deviceId: string; deviceName: string }[];
     };
     expect(data.trackId).toBe(vocalsTrack);
     expect(data.params.length).toBe(2);
     expect(data.params[0]?.id).toMatch(/^lhref_param_/);
+    expect(data.params[0]?.deviceName).toBe('EQ Eight');
+    expect(data.params[0]?.deviceId).toMatch(/^lhref_dev_/);
+    expect(data.devices.map((d) => d.name)).toEqual(['EQ Eight', 'Compressor']);
     assertNoForbiddenShapes(data);
   });
 
@@ -288,6 +292,7 @@ function withInjectedMetadata(bridge: FakeLiveBridge): LiveBridge {
     },
     listClips: (trackId: TrackReference) =>
       bridge.listClips(trackId).map((clip) => ({ ...clip, name: INJECTED_CLIP_NAME })),
+    listDevices: bridge.listDevices.bind(bridge),
     listDeviceParams: bridge.listDeviceParams.bind(bridge),
   } as LiveBridge;
 }

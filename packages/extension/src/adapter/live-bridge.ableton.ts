@@ -60,17 +60,20 @@ import {
   type CreateAudioClipArgs,
   type CuePointId,
   type CuePointInfo,
+  type DeviceId,
   type DeviceInfo,
   type DeviceParamInfo,
   type LiveBridge,
   type NoteDTO,
   type ParamId,
   type RenderResult,
+  type DeviceSummary,
   type SceneInfo,
   sdkRejected,
   type SetNotesResult,
   type SongOverview,
   type TrackId,
+  type TrackDeviceParamInfo,
   type TrackInfo,
   type TrackKind,
   type TrackMatch,
@@ -82,6 +85,7 @@ import {
   clipInfo,
   cuePointInfo,
   deviceInfo,
+  deviceType,
   emptySlotInfo,
   mixerInfo,
   noteToDescription,
@@ -280,18 +284,53 @@ export class AbletonLiveBridge implements LiveBridge {
     return midi.notes.map(noteToDTO);
   }
 
-  async listDeviceParams(id: TrackId): Promise<readonly DeviceParamInfo[]> {
+  async listDeviceParams(id: TrackId): Promise<readonly TrackDeviceParamInfo[]> {
     // ASYNC read (no undo step): a parameter's current value comes from
     // DeviceParameter.getValue(), the one async getter. paramInfo awaits that real value;
     // the reads run in parallel with Promise.all, order preserved so the
     // param ids line up with their index.
     const { track, index } = this.#resolver.resolveTrack(id);
-    const params = track.devices.flatMap((device, deviceIndex) =>
-      device.parameters.map((param, paramIndex) =>
-        paramInfo(param, this.#references.issueParameter(param, index, deviceIndex, paramIndex)),
+    const params = track.devices.flatMap((device, deviceIndex) => {
+      const deviceId = this.#references.issueDevice(device, index, deviceIndex);
+      const owner = { deviceId, deviceName: device.name, deviceType: deviceType(device) };
+      return device.parameters.map(async (param, paramIndex) => ({
+        ...(await paramInfo(
+          param,
+          this.#references.issueParameter(param, index, deviceIndex, paramIndex),
+        )),
+        ...owner,
+      }));
+    });
+    return Promise.all(params);
+  }
+
+  listDevices(id: TrackId): readonly DeviceSummary[] {
+    // Sync read: Device.name and Device.parameters are plain getters. Top-level devices
+    // only; rack chains are not walked (the reference service resolves track.devices).
+    const { track, index } = this.#resolver.resolveTrack(id);
+    return track.devices.map((device, deviceIndex) => ({
+      id: this.#references.issueDevice(device, index, deviceIndex),
+      name: device.name,
+      type: deviceType(device),
+      parameterCount: device.parameters.length,
+    }));
+  }
+
+  async getDeviceParams(id: DeviceId): Promise<DeviceInfo> {
+    const { device, trackIndex, deviceIndex } = this.#resolver.resolveDevice(id);
+    const parameters = await Promise.all(
+      device.parameters.map((param, parameterIndex) =>
+        paramInfo(
+          param,
+          this.#references.issueParameter(param, trackIndex, deviceIndex, parameterIndex),
+        ),
       ),
     );
-    return Promise.all(params);
+    return deviceInfo(device, id, parameters);
+  }
+
+  async getParam(id: ParamId): Promise<DeviceParamInfo> {
+    return paramInfo(this.#resolver.resolveParam(id), id);
   }
 
   listScenes(): readonly SceneInfo[] {

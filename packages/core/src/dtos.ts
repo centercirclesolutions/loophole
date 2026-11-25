@@ -283,13 +283,37 @@ export interface DeviceParamInfo {
   readonly defaultValue: number;
   /** Current value (the adapter awaits `getValue()` before building this DTO). */
   readonly value: number;
+  /**
+   * Display labels of a quantized parameter, in index order (`DeviceParameter.valueItems`).
+   * Absent for continuous parameters and for parameters with no labels.
+   */
+  readonly valueItems?: readonly string[];
+}
+
+/** What kind of device a {@link DeviceSummary} describes. */
+export type DeviceType = 'device' | 'rack' | 'drum-rack' | 'simpler';
+
+/** A device parameter plus the device that owns it (as returned by `listDeviceParams`). */
+export interface TrackDeviceParamInfo extends DeviceParamInfo {
+  readonly deviceId: DeviceId;
+  readonly deviceName: string;
+  readonly deviceType: DeviceType;
 }
 
 /** A device on a track and its parameters, addressed by a {@link DeviceId}. */
 export interface DeviceInfo {
   readonly id: DeviceId;
   readonly name: string;
+  readonly type: DeviceType;
   readonly parameters: readonly DeviceParamInfo[];
+}
+
+/** A top-level device on a track, without its parameters. */
+export interface DeviceSummary {
+  readonly id: DeviceId;
+  readonly name: string;
+  readonly type: DeviceType;
+  readonly parameterCount: number;
 }
 
 /** A Session/Arrangement scene summary. */

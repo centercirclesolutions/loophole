@@ -94,6 +94,65 @@ describe('FakeLiveBridge: async parameter reads', () => {
   });
 });
 
+describe('FakeLiveBridge: device identity', () => {
+  it('every listDeviceParams entry carries a device id that getDeviceParams resolves', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const params = await bridge.listDeviceParams(trackAt(bridge, 2));
+    expect(params.map((param) => param.deviceName)).toEqual(['EQ Eight', 'Compressor']);
+    for (const param of params) {
+      expect(param.deviceId).toMatch(/^lhref_dev_/);
+      const device = await bridge.getDeviceParams(param.deviceId);
+      expect(device.name).toBe(param.deviceName);
+      expect(device.parameters.map((p) => p.id)).toContain(param.id);
+    }
+  });
+
+  it('listDevices is a sync pure read with type and parameter count', () => {
+    const bridge = FakeLiveBridge.seeded();
+    const devices = bridge.listDevices(trackAt(bridge, 2));
+    expect(devices).toHaveLength(2);
+    expect(devices[0]).toMatchObject({ name: 'EQ Eight', type: 'device', parameterCount: 1 });
+    expect(bridge.listDevices(trackAt(bridge, 0))[0]).toMatchObject({
+      name: 'Drum Rack',
+      type: 'drum-rack',
+    });
+    expect(bridge.transactionCount).toBe(0);
+  });
+
+  it('exposes valueItems only on quantized parameters, and getParam reads them', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const device = await bridge.insertDevice(trackAt(bridge, 1), 'Auto Filter', 0);
+    expect(device.type).toBe('device');
+    const filterType = device.parameters.find((param) => param.name === 'Filter Type')!;
+    const frequency = device.parameters.find((param) => param.name === 'Frequency')!;
+    expect(filterType.isQuantized).toBe(true);
+    expect(filterType.valueItems?.[0]).toBe('Lowpass');
+    expect(frequency.valueItems).toBeUndefined();
+    expect((await bridge.getParam(filterType.id)).valueItems).toEqual(filterType.valueItems);
+  });
+
+  it('makes device and parameter ids stale when the track is deleted', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const track = trackAt(bridge, 2);
+    const [first] = await bridge.listDeviceParams(track);
+    await bridge.deleteTrack(track);
+    await expect(bridge.getDeviceParams(first!.deviceId)).rejects.toSatisfy((error: unknown) =>
+      isBridgeErrorOfCode(error, 'STALE_REFERENCE'),
+    );
+    await expect(bridge.getParam(first!.id)).rejects.toSatisfy((error: unknown) =>
+      isBridgeErrorOfCode(error, 'STALE_REFERENCE'),
+    );
+  });
+
+  it('rejects an unknown device ref', async () => {
+    await expect(
+      FakeLiveBridge.seeded().getDeviceParams(
+        makeSessionReference('device', 'unknowndeviceref001'),
+      ),
+    ).rejects.toSatisfy((error: unknown) => isBridgeErrorOfCode(error, 'STALE_REFERENCE'));
+  });
+});
+
 describe('FakeLiveBridge: mutators return post-write DTOs', () => {
   it('setTempo returns a Promise and updated overview', async () => {
     const bridge = FakeLiveBridge.seeded();

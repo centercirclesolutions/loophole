@@ -21,13 +21,15 @@ import { setNotesTool } from './clips/set-notes.tool.js';
 import { createMidiClipTool } from './clips/create-midi-clip.tool.js';
 import { setTrackPropsTool } from './tracks/set-track-props.tool.js';
 import { setParamTool } from './devices/set-param.tool.js';
+import { listDevicesTool } from './devices/list-devices.tool.js';
+import { getDeviceParamsTool } from './devices/get-device-params.tool.js';
 import { insertDeviceTool } from './devices/insert-device.tool.js';
 import { renderTrackTool } from './render/render-track.tool.js';
 
 export { registerTool } from './registry.js';
 
 /**
- * All 12 Loophole Bridge tools, in a stable order (reads first, then writes,
+ * All 14 Loophole Bridge tools, in a stable order (reads first, then writes,
  * grouped by domain). `buildServer` registers each one.
  */
 export function collectTools(): readonly ToolModule[] {
@@ -37,6 +39,8 @@ export function collectTools(): readonly ToolModule[] {
     findTrackTool,
     listClipsTool,
     getNotesTool,
+    listDevicesTool,
+    getDeviceParamsTool,
     // writes
     setTempoTool,
     setTrackPropsTool,

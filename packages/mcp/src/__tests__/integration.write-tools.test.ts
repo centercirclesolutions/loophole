@@ -170,6 +170,53 @@ describe('write tools over MCP (response + state + one undo)', () => {
     assertNoForbiddenShapes(res);
   });
 
+  it('live_list_devices and live_get_device_params attribute parameters to their device', async () => {
+    const listed = await callTool(conn.client, 'live_list_devices', { trackId: vocalsTrack });
+    expect(listed.isError).toBeFalsy();
+    const devices = listed.structuredContent?.devices as {
+      deviceId: string;
+      name: string;
+      type: string;
+      parameterCount: number;
+    }[];
+    expect(devices.map((d) => d.name)).toEqual(['EQ Eight', 'Compressor']);
+    expect(devices[0]?.deviceId).toMatch(/^lhref_dev_/);
+    expect(devices[0]?.parameterCount).toBe(1);
+    assertNoForbiddenShapes(listed);
+
+    const got = await callTool(conn.client, 'live_get_device_params', {
+      deviceId: devices[1]?.deviceId,
+    });
+    expect(got.isError).toBeFalsy();
+    expect(got.structuredContent?.name).toBe('Compressor');
+    const params = got.structuredContent?.params as {
+      paramId: string;
+      name: string;
+      defaultValue: number;
+    }[];
+    expect(params[0]?.paramId).toMatch(/^lhref_param_/);
+    expect(params[0]?.name).toBe('Threshold');
+    expect(params[0]?.defaultValue).toBe(-12);
+    assertNoForbiddenShapes(got);
+    // Reads add no undo step.
+    expect(live.transactionCount).toBe(0);
+  });
+
+  it('live_get_device_params lists valueItems for a quantized parameter', async () => {
+    const inserted = await callTool(conn.client, 'live_insert_device', {
+      trackId: bassTrack,
+      deviceName: 'Auto Filter',
+      index: 0,
+    });
+    const deviceId = (inserted.structuredContent?.device as { id: string }).id;
+    const got = await callTool(conn.client, 'live_get_device_params', { deviceId });
+    const params = got.structuredContent?.params as { name: string; valueItems?: string[] }[];
+    const type = params.find((p) => p.name === 'Filter Type');
+    expect(type?.valueItems).toEqual(['Lowpass', 'Highpass', 'Bandpass', 'Notch', 'Morph']);
+    expect(params.find((p) => p.name === 'Frequency')?.valueItems).toBeUndefined();
+    assertNoForbiddenShapes(got);
+  });
+
   it('live_render_track returns a WAV path and commits ZERO undo steps (the exception)', async () => {
     // Vocals is the audio track the seeded render accepts.
     const res = await callTool(conn.client, 'live_render_track', {

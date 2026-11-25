@@ -29,10 +29,13 @@ import {
   type Clip,
   type Device,
   type DeviceParameter,
+  DrumRack,
   MidiClip,
   MidiTrack,
   type NoteDescription,
+  RackDevice,
   type Scene,
+  Simpler,
   type Track,
   type TrackMixer,
 } from '@ableton-extensions/sdk';
@@ -46,6 +49,7 @@ import {
   type DeviceId,
   type DeviceInfo,
   type DeviceParamInfo,
+  type DeviceType,
   type MixerInfo,
   type NoteDTO,
   type ParamId,
@@ -225,6 +229,8 @@ export function emptySlotInfo(slotId: ClipSlotId, sceneIndex: number): ClipInfo 
  */
 export async function paramInfo(param: DeviceParameter<V>, id: ParamId): Promise<DeviceParamInfo> {
   const value = await param.getValue();
+  // valueItems is read only for quantized parameters; continuous ones carry no labels.
+  const labels = param.isQuantized ? param.valueItems.map((item) => item.name) : [];
   return {
     id,
     name: param.name,
@@ -233,7 +239,19 @@ export async function paramInfo(param: DeviceParameter<V>, id: ParamId): Promise
     isQuantized: param.isQuantized,
     defaultValue: param.defaultValue,
     value,
+    ...(labels.length > 0 ? { valueItems: labels } : {}),
   };
+}
+
+/**
+ * Classify a device. Subclass first: `DrumRack` extends `RackDevice`. Anything else,
+ * including a VST3 / AU `PluginDevice`, is a plain `device`.
+ */
+export function deviceType(device: Device<V>): DeviceType {
+  if (device instanceof DrumRack) return 'drum-rack';
+  if (device instanceof RackDevice) return 'rack';
+  if (device instanceof Simpler) return 'simpler';
+  return 'device';
 }
 
 /**
@@ -246,7 +264,7 @@ export async function deviceInfo(
   id: DeviceId,
   parameters: readonly DeviceParamInfo[],
 ): Promise<DeviceInfo> {
-  return { id, name: device.name, parameters };
+  return { id, name: device.name, type: deviceType(device), parameters };
 }
 
 /**

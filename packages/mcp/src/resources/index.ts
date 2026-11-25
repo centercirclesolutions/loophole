@@ -119,6 +119,7 @@ export function registerResources(server: McpServer, bridge: LiveBridge): void {
         metadataTrust: LIVE_METADATA_TRUST,
         trackId: trackReference,
         clips: bridge.listClips(trackReference),
+        devices: bridge.listDevices(trackReference),
         params: await bridge.listDeviceParams(trackReference),
       };
       return jsonResource(uri, data);

@@ -35,6 +35,8 @@ import type {
   CuePointInfo,
   DeviceInfo,
   DeviceParamInfo,
+  DeviceSummary,
+  DeviceType,
   MixerInfo,
   NoteDTO,
   RenderResult,
@@ -42,6 +44,7 @@ import type {
   SetNotesResult,
   SessionClipInfo,
   SongOverview,
+  TrackDeviceParamInfo,
   TrackInfo,
   TrackKind,
   TrackMatch,
@@ -49,7 +52,7 @@ import type {
   TrackPropsPatch,
 } from './dtos.js';
 import { badInput, sdkRejected, staleReference, wrongType } from './errors.js';
-import type { ClipId, ClipSlotId, CuePointId, ParamId, TrackId } from './ids.js';
+import type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, TrackId } from './ids.js';
 import type { LiveBridge } from './live-bridge.js';
 import {
   SessionReferenceRegistry,
@@ -110,10 +113,13 @@ interface ParamModel extends IdentityModel {
   isQuantized: boolean;
   defaultValue: number;
   value: number;
+  /** Labels of a quantized parameter; index = value (mirrors `valueItems`). */
+  valueItems?: string[];
 }
 
 interface DeviceModel extends IdentityModel {
   name: string;
+  type?: DeviceType;
   parameters: ParamModel[];
 }
 
@@ -199,7 +205,13 @@ type LocatedClip =
 const KNOWN_BUILTIN_DEVICES: ReadonlyMap<string, () => ParamModel[]> = new Map([
   ['Reverb', () => [makeParam('Dry/Wet', 0, 1, 0.5)]],
   ['EQ Eight', () => [makeParam('1 Frequency A', 20, 20000, 1000)]],
-  ['Auto Filter', () => [makeParam('Frequency', 20, 20000, 1200)]],
+  [
+    'Auto Filter',
+    () => [
+      makeParam('Frequency', 20, 20000, 1200),
+      makeQuantizedParam('Filter Type', ['Lowpass', 'Highpass', 'Bandpass', 'Notch', 'Morph'], 0),
+    ],
+  ],
   ['Compressor', () => [makeParam('Threshold', -60, 0, -12)]],
   ['Delay', () => [makeParam('Dry/Wet', 0, 1, 0.35)]],
   ['Utility', () => [makeParam('Gain', -35, 35, 0)]],
@@ -213,6 +225,28 @@ function makeParam(
   isQuantized = false,
 ): ParamModel {
   return { name, min, max, isQuantized, defaultValue: value, value };
+}
+
+/** A quantized parameter: integer values `0..labels.length-1`, one label per value. */
+function makeQuantizedParam(name: string, labels: readonly string[], value: number): ParamModel {
+  return {
+    name,
+    min: 0,
+    max: labels.length - 1,
+    isQuantized: true,
+    defaultValue: value,
+    value,
+    valueItems: [...labels],
+  };
+}
+
+/** Device type of a built-in device name (everything else is a plain `device`). */
+function deviceTypeOf(device: DeviceModel): DeviceType {
+  if (device.type !== undefined) return device.type;
+  if (device.name === 'Drum Rack') return 'drum-rack';
+  if (device.name === 'Simpler') return 'simpler';
+  if (device.name.endsWith(' Rack')) return 'rack';
+  return 'device';
 }
 
 /**
@@ -863,6 +897,10 @@ export class FakeLiveBridge implements LiveBridge {
     );
   }
 
+  #resolveDevice(id: DeviceId): { device: DeviceModel } {
+    return this.#resolveReference(id, 'device', (identity) => this.#findDevice(identity), 'device');
+  }
+
   #resolveCuePoint(id: CuePointId): CuePointModel {
     return this.#resolveReference(
       id,
@@ -983,6 +1021,14 @@ export class FakeLiveBridge implements LiveBridge {
     return null;
   }
 
+  #findDevice(identity: number): { device: DeviceModel } | null {
+    for (const track of this.#song.tracks) {
+      const device = track.devices.find((candidate) => candidate.identity === identity);
+      if (device !== undefined) return { device };
+    }
+    return null;
+  }
+
   #findParam(identity: number): { param: ParamModel } | null {
     for (const track of this.#song.tracks) {
       if (track.mixer.volume.identity === identity) return { param: track.mixer.volume };
@@ -1075,15 +1121,41 @@ export class FakeLiveBridge implements LiveBridge {
   // reads: they do NOT go through #mutate, so they touch neither the transaction counter
   // nor the undo steps.
 
-  async listDeviceParams(id: TrackId): Promise<readonly DeviceParamInfo[]> {
+  async listDeviceParams(id: TrackId): Promise<readonly TrackDeviceParamInfo[]> {
     const { track } = this.#resolveTrack(id);
-    const out: DeviceParamInfo[] = [];
+    const out: TrackDeviceParamInfo[] = [];
     track.devices.forEach((device) => {
+      const deviceId = this.#referenceFor('device', device);
       device.parameters.forEach((param) => {
-        out.push(this.#paramInfo(param));
+        out.push({
+          ...this.#paramInfo(param),
+          deviceId,
+          deviceName: device.name,
+          deviceType: deviceTypeOf(device),
+        });
       });
     });
     return out;
+  }
+
+  listDevices(id: TrackId): readonly DeviceSummary[] {
+    const { track } = this.#resolveTrack(id);
+    return track.devices.map((device) => ({
+      id: this.#referenceFor('device', device),
+      name: device.name,
+      type: deviceTypeOf(device),
+      parameterCount: device.parameters.length,
+    }));
+  }
+
+  async getDeviceParams(id: DeviceId): Promise<DeviceInfo> {
+    const { device } = this.#resolveDevice(id);
+    return this.#deviceInfo(device);
+  }
+
+  async getParam(id: ParamId): Promise<DeviceParamInfo> {
+    const { param } = this.#resolveParam(id);
+    return this.#paramInfo(param);
   }
 
   listScenes(): readonly SceneInfo[] {
@@ -1558,6 +1630,7 @@ export class FakeLiveBridge implements LiveBridge {
       isQuantized: param.isQuantized,
       defaultValue: param.defaultValue,
       value: param.value,
+      ...(param.valueItems === undefined ? {} : { valueItems: [...param.valueItems] }),
     };
   }
 
@@ -1565,6 +1638,7 @@ export class FakeLiveBridge implements LiveBridge {
     return {
       id: this.#referenceFor('device', device),
       name: device.name,
+      type: deviceTypeOf(device),
       parameters: device.parameters.map((param) => this.#paramInfo(param)),
     };
   }

@@ -29,12 +29,12 @@ import type { ToolResult } from '../result/ok.js';
 /**
  * The MCP tool annotation hints the bridge sets, named locally so tool files do
  * not import the MCP SDK. Maps one-to-one onto the SDK's `ToolAnnotations`:
- *  - `readOnlyHint`: true for the four reads, false for the eight writes.
+ *  - `readOnlyHint`: true for the six reads, false for the eight writes.
  *  - `idempotentHint`: true for the setters (re-running with the same args lands
  *    the same state).
- *  - `destructiveHint`: false for all 12 (none deletes; overwrites are reversible
+ *  - `destructiveHint`: false for all 14 (none deletes; overwrites are reversible
  *    by one undo).
- *  - `openWorldHint`: false for all 12 (a Live Set is a closed world).
+ *  - `openWorldHint`: false for all 14 (a Live Set is a closed world).
  */
 export interface ToolAnnotationHints {
   readonly readOnlyHint: boolean;

@@ -9,7 +9,7 @@
  * tests); here we assert the schema layer directly, which is where the rejection is
  * decided.
  *
- * The cases are driven off `collectTools()`, so EVERY one of the 12 tools is
+ * The cases are driven off `collectTools()`, so EVERY one of the registered tools is
  * covered by construction: each entry below is matched to a real tool by name, the
  * test fails if a tool is missing a case, and each tool's `inputSchema` must accept
  * its `valid` sample and reject every `invalid` sample. A Zod rejection has no
@@ -35,6 +35,7 @@ interface ToolInputCase {
 const TRACK_REFERENCE = 'lhref_trk_0123456789abcdef';
 const CLIP_REFERENCE = 'lhref_clip_0123456789abcdef';
 const CLIP_SLOT_REFERENCE = 'lhref_slot_0123456789abcdef';
+const DEVICE_REFERENCE = 'lhref_dev_0123456789abcdef';
 const PARAMETER_REFERENCE = 'lhref_param_0123456789abcdef';
 
 /**
@@ -55,6 +56,28 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
       { label: 'a non-string query', args: { query: 7 } },
       { label: 'a missing query', args: {} },
       { label: 'an unknown key (strict)', args: { query: 'bass', extra: true } },
+    ],
+  },
+  live_list_devices: {
+    valid: { trackId: TRACK_REFERENCE },
+    invalid: [
+      { label: 'a missing trackId', args: {} },
+      {
+        label: 'a device reference in place of a track reference',
+        args: { trackId: DEVICE_REFERENCE },
+      },
+      { label: 'an unknown key (strict)', args: { trackId: TRACK_REFERENCE, extra: true } },
+    ],
+  },
+  live_get_device_params: {
+    valid: { deviceId: DEVICE_REFERENCE },
+    invalid: [
+      { label: 'a missing deviceId', args: {} },
+      {
+        label: 'a track reference in place of a device reference',
+        args: { deviceId: TRACK_REFERENCE },
+      },
+      { label: 'an unknown key (strict)', args: { deviceId: DEVICE_REFERENCE, extra: true } },
     ],
   },
   live_list_clips: {
