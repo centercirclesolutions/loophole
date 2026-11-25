@@ -31,6 +31,7 @@ import type {
   ArrangementClipInfo,
   ClipInfo,
   ClipLocation,
+  ClipPropsPatch,
   CreateAudioClipArgs,
   CuePointInfo,
   DeviceInfo,
@@ -51,8 +52,10 @@ import type {
   TrackMatch,
   TrackMixerInfo,
   TrackPropsPatch,
+  WarpModeName,
 } from './dtos.js';
 import { badInput, sdkRejected, staleReference, wrongType } from './errors.js';
+import { assertValidClipProps } from './handlers/clip-props.js';
 import type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, TrackId } from './ids.js';
 import type { LiveBridge } from './live-bridge.js';
 import {
@@ -101,6 +104,10 @@ interface ClipModel extends IdentityModel {
   notes: NoteModel[];
   /** Absolute source file path; present only for audio clips. */
   filePath?: string;
+  /** Audio clips only; a missing value reads as unwarped, `beats`, no markers. */
+  warping?: boolean;
+  warpMode?: WarpModeName;
+  warpMarkerCount?: number;
 }
 
 interface ClipSlotModel extends IdentityModel {
@@ -343,6 +350,8 @@ function audioLoop(name: string, lengthBeats: number, color: number, filePath: s
     muted: false,
     notes: [],
     filePath,
+    // A looping audio clip is always warped in Live (an SDK rule the fake keeps).
+    warping: true,
   };
 }
 
@@ -1323,11 +1332,22 @@ export class FakeLiveBridge implements LiveBridge {
     });
   }
 
-  async setClipProps(id: ClipId, props: { name?: string; color?: number }): Promise<ClipInfo> {
+  async setClipProps(id: ClipId, props: ClipPropsPatch): Promise<ClipInfo> {
+    // One undo step for the whole patch. This is the fake's assumption, not a proven Live
+    // fact: track property writes were NOT grouped in Live 12.4.25, and clip property
+    // setters are the same kind of synchronous SDK setter. The Live smoke checklist
+    // measures it; tests must not treat "one step" as a guarantee for several clip props.
     return this.#mutate(() => {
       const { clip, location, slotId, sceneIndex } = this.#resolveClipWithLocation(id);
+      if (Object.keys(props).length > 0) assertValidClipProps(props);
       if (props.name !== undefined) clip.name = props.name;
       if (props.color !== undefined) clip.color = props.color;
+      if (props.muted !== undefined) clip.muted = props.muted;
+      if (props.looping !== undefined) {
+        clip.looping = props.looping;
+        // SDK rule: enabling looping on an unwarped audio clip also enables warping.
+        if (props.looping && !clip.isMidi && clip.warping !== true) clip.warping = true;
+      }
       if (location === 'session') {
         if (slotId === undefined || sceneIndex === undefined) {
           throw badInput('A resolved Session clip is missing its slot or scene metadata.');
@@ -1670,7 +1690,15 @@ export class FakeLiveBridge implements LiveBridge {
       color: clip.color,
       muted: clip.muted,
     };
-    const withFile = clip.filePath === undefined ? base : { ...base, filePath: clip.filePath };
+    const withFile = clip.isMidi
+      ? base
+      : {
+          ...base,
+          warping: clip.warping ?? false,
+          warpMode: clip.warpMode ?? ('beats' as const),
+          warpMarkerCount: clip.warpMarkerCount ?? 0,
+          ...(clip.filePath === undefined ? {} : { filePath: clip.filePath }),
+        };
     if (location === 'session') {
       if (slot === undefined || sceneIndex === undefined) {
         throw badInput('A populated Session clip requires a clip-slot reference and scene index.');

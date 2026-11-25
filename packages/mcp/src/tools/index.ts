@@ -20,6 +20,8 @@ import { getNotesTool } from './clips/get-notes.tool.js';
 import { setNotesTool } from './clips/set-notes.tool.js';
 import { createMidiClipTool } from './clips/create-midi-clip.tool.js';
 import { deleteClipTool } from './clips/delete-clip.tool.js';
+import { getClipTool } from './clips/get-clip.tool.js';
+import { setClipPropsTool } from './clips/set-clip-props.tool.js';
 import { createArrangementMidiClipTool } from './arrangement/create-arrangement-midi-clip.tool.js';
 import { clearArrangementRangeTool } from './arrangement/clear-arrangement-range.tool.js';
 import { setTrackPropsTool } from './tracks/set-track-props.tool.js';
@@ -43,6 +45,7 @@ export function collectTools(): readonly ToolModule[] {
     findTrackTool,
     listClipsTool,
     getNotesTool,
+    getClipTool,
     listDevicesTool,
     getDeviceParamsTool,
     // writes
@@ -54,6 +57,7 @@ export function collectTools(): readonly ToolModule[] {
     createArrangementMidiClipTool,
     clearArrangementRangeTool,
     deleteClipTool,
+    setClipPropsTool,
     setParamTool,
     insertDeviceTool,
     renderTrackTool,

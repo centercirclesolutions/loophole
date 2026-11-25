@@ -15,6 +15,9 @@ import type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, SceneId, TrackI
 /** A track is one of these two concrete kinds in the SDK. */
 export type TrackKind = 'audio' | 'midi';
 
+/** The warp modes the SDK defines (its enum skips 5). */
+export type WarpModeName = 'beats' | 'tones' | 'texture' | 'repitch' | 'complex' | 'complex-pro';
+
 /** Where a clip lives: a Session-view clip slot or the Arrangement timeline. */
 export type ClipLocation = 'session' | 'arrangement';
 
@@ -222,6 +225,12 @@ interface ClipInfoBase {
   /** Live's numeric color value. */
   readonly color: number;
   readonly muted: boolean;
+  /** Whether the audio clip is warped (`AudioClip.warping`). Present only for audio clips. */
+  readonly warping?: boolean;
+  /** Warp mode of an audio clip (`AudioClip.warpMode`). Present only for audio clips. */
+  readonly warpMode?: WarpModeName;
+  /** Number of warp markers of an audio clip (`AudioClip.warpMarkers.length`). Audio only. */
+  readonly warpMarkerCount?: number;
   /**
    * Absolute path to the source audio file, present ONLY for audio clips (mirrors
    * `AudioClip.filePath`). Omitted for MIDI clips and empty slots
@@ -345,6 +354,20 @@ export interface TrackPropsPatch {
   readonly mute?: boolean;
   readonly solo?: boolean;
   readonly arm?: boolean;
+}
+
+/**
+ * Properties that {@link import("./live-bridge.js").LiveBridge.setClipProps} can write.
+ * Loop bounds, markers and position are read-only in the SDK. Every field is optional:
+ * only the keys present are applied. Enabling `looping` on an unwarped audio clip also
+ * enables warping (an SDK rule).
+ */
+export interface ClipPropsPatch {
+  readonly name?: string;
+  /** Live's numeric clip color, an integer 0..0xFFFFFF. */
+  readonly color?: number;
+  readonly muted?: boolean;
+  readonly looping?: boolean;
 }
 
 /**

@@ -37,6 +37,7 @@
 
 import type {
   ClipInfo,
+  ClipPropsPatch,
   CreateAudioClipArgs,
   CuePointInfo,
   DeviceInfo,
@@ -232,16 +233,19 @@ export interface LiveBridge {
   createMidiClip(slotId: ClipSlotId, lengthBeats: number): Promise<ClipInfo>;
 
   /**
-   * Apply a partial patch of writable clip properties (`name`, `color`) in one undo
-   * step. Only the keys present are written. Accepts a Session or Arrangement clip
+   * Apply a partial patch of writable clip properties (`name`, `color`, `muted`,
+   * `looping`). Only the keys present are written. Each is a synchronous SDK property
+   * setter; whether several of them share one undo step in Live is not verified (track
+   * property setters did not), so callers must not rely on grouping (the fake charges one step for the whole
+   * patch). Accepts a Session or Arrangement clip
    * id. Resolves to the post-write {@link ClipInfo}. Mirrors the sync `Clip.name =` /
    * `Clip.color =` setters. Backs Set Janitor recolor/rename and Session-to-Song clip
    * naming/coloring.
    *
    * @throws BridgeError `STALE_REFERENCE` if the clip is gone, `WRONG_TYPE` if the id
-   *   is not a clip.
+   *   is not a clip, `BAD_INPUT` if `color` is not an integer in 0..0xFFFFFF.
    */
-  setClipProps(clipId: ClipId, props: { name?: string; color?: number }): Promise<ClipInfo>;
+  setClipProps(clipId: ClipId, props: ClipPropsPatch): Promise<ClipInfo>;
 
   /**
    * Delete a track from the Set. Resolves when the track is gone. Mirrors

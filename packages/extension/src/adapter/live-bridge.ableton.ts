@@ -52,10 +52,12 @@ import {
   type Track,
 } from '@ableton-extensions/sdk';
 import {
+  assertValidClipProps,
   assertValidNote,
   badInput,
   type ClipId,
   type ClipInfo,
+  type ClipPropsPatch,
   type ClipSlotId,
   type CreateAudioClipArgs,
   type CuePointId,
@@ -462,12 +464,16 @@ export class AbletonLiveBridge implements LiveBridge {
     );
   }
 
-  async setClipProps(id: ClipId, props: { name?: string; color?: number }): Promise<ClipInfo> {
+  async setClipProps(id: ClipId, props: ClipPropsPatch): Promise<ClipInfo> {
+    if (Object.keys(props).length > 0) assertValidClipProps(props);
     await this.#write(() => {
       const resolved = this.#resolver.resolveClip(id);
-      // name and color are SYNC setters on Clip; assign whichever keys are present.
+      // name, color, muted and looping are SYNC setters on Clip; assign whichever keys are
+      // present. Enabling looping on an unwarped audio clip also enables warping (SDK rule).
       if (props.name !== undefined) resolved.clip.name = props.name;
       if (props.color !== undefined) resolved.clip.color = props.color;
+      if (props.muted !== undefined) resolved.clip.muted = props.muted;
+      if (props.looping !== undefined) resolved.clip.looping = props.looping;
       return Promise.resolve();
     });
     const resolved = this.#resolver.resolveClip(id);

@@ -19,6 +19,7 @@ export type {
   ClipEntryKind,
   ClipInfo,
   ClipLocation,
+  ClipPropsPatch,
   ClipSlotInfo,
   CreateAudioClipArgs,
   CreateMidiClipArgs,
@@ -44,6 +45,7 @@ export type {
   TrackPropsPatch,
   TrackQuery,
   TrackRef,
+  WarpModeName,
 } from './dtos.js';
 
 // Transform input/output types: the serializable shapes consumed and produced by
@@ -163,6 +165,9 @@ export { DEFAULT_CLIP_PALETTE, detectIssues, planFixes } from './transforms/jani
 // Command handlers: the thin read-map-write glue between the LiveBridge port and the
 // pure transforms above. They stay SDK-free, so the same handlers run against
 // FakeLiveBridge in tests and the real adapter in the extension host.
+
+// Clip properties.
+export { assertValidClipProps, MAX_CLIP_COLOR, runSetClipProps } from './handlers/clip-props.js';
 
 // Arrangement tools.
 export { runClearArrangementRange, runDeleteClip } from './handlers/arrangement.js';

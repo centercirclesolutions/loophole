@@ -327,6 +327,48 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
       { label: 'a missing clipId', args: {} },
     ],
   },
+  live_get_clip: {
+    valid: { clipId: CLIP_REFERENCE },
+    invalid: [
+      { label: 'a slot reference as the clip', args: { clipId: CLIP_SLOT_REFERENCE } },
+      { label: 'an unknown key (strict)', args: { clipId: CLIP_REFERENCE, extra: 1 } },
+    ],
+  },
+  live_set_clip_props: {
+    valid: { clipId: CLIP_REFERENCE, props: { name: 'Hook', color: 0xff0000, muted: true } },
+    invalid: [
+      {
+        label: 'an empty props object',
+        args: { clipId: CLIP_REFERENCE, props: {} },
+        expectedPath: ['props'],
+      },
+      {
+        label: 'a color above 0xFFFFFF',
+        args: { clipId: CLIP_REFERENCE, props: { color: 0x1000000 } },
+        expectedPath: ['props', 'color'],
+      },
+      {
+        label: 'a negative color',
+        args: { clipId: CLIP_REFERENCE, props: { color: -1 } },
+        expectedPath: ['props', 'color'],
+      },
+      {
+        label: 'a fractional color',
+        args: { clipId: CLIP_REFERENCE, props: { color: 1.5 } },
+        expectedPath: ['props', 'color'],
+      },
+      {
+        label: 'an empty name',
+        args: { clipId: CLIP_REFERENCE, props: { name: '' } },
+        expectedPath: ['props', 'name'],
+      },
+      { label: 'an unknown prop (strict)', args: { clipId: CLIP_REFERENCE, props: { gain: 1 } } },
+      {
+        label: 'a track reference as the clip',
+        args: { clipId: TRACK_REFERENCE, props: { muted: true } },
+      },
+    ],
+  },
   live_create_midi_clip: {
     valid: { slotId: CLIP_SLOT_REFERENCE, lengthBeats: 4 },
     invalid: [

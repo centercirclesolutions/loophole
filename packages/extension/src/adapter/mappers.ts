@@ -38,6 +38,7 @@ import {
   Simpler,
   type Track,
   type TrackMixer,
+  WarpMode,
 } from '@ableton-extensions/sdk';
 import {
   type ClipId,
@@ -59,6 +60,7 @@ import {
   type TrackInfo,
   type TrackKind,
   type TrackMixerInfo,
+  type WarpModeName,
 } from '@othmanadi/loophole-core';
 import type { V } from './resolver.js';
 
@@ -189,10 +191,45 @@ export function clipInfo(
       throw new Error('Session clip mapping requires both slotId and sceneIndex.');
     }
     const session = { ...base, location, slotId, sceneIndex };
-    return clip instanceof AudioClip ? { ...session, filePath: clip.filePath } : session;
+    return clip instanceof AudioClip ? { ...session, ...audioFields(clip) } : session;
   }
   const arrangement = { ...base, location };
-  return clip instanceof AudioClip ? { ...arrangement, filePath: clip.filePath } : arrangement;
+  return clip instanceof AudioClip ? { ...arrangement, ...audioFields(clip) } : arrangement;
+}
+
+/** The SDK's {@link WarpMode} enum as the port's names (the enum skips 5). */
+export function warpModeName(mode: WarpMode): WarpModeName {
+  switch (mode) {
+    case WarpMode.Beats:
+      return 'beats';
+    case WarpMode.Tones:
+      return 'tones';
+    case WarpMode.Texture:
+      return 'texture';
+    case WarpMode.Repitch:
+      return 'repitch';
+    case WarpMode.Complex:
+      return 'complex';
+    case WarpMode.ComplexPro:
+      return 'complex-pro';
+    default:
+      return 'beats';
+  }
+}
+
+/** The audio-only fields of a {@link ClipInfo}: file path and warp state (sync getters). */
+function audioFields(clip: AudioClip<V>): {
+  filePath: string;
+  warping: boolean;
+  warpMode: WarpModeName;
+  warpMarkerCount: number;
+} {
+  return {
+    filePath: clip.filePath,
+    warping: clip.warping,
+    warpMode: warpModeName(clip.warpMode),
+    warpMarkerCount: clip.warpMarkers.length,
+  };
 }
 
 /**
