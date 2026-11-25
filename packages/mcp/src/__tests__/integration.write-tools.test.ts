@@ -257,6 +257,44 @@ describe('write tools over MCP (response + state + one undo)', () => {
     assertNoForbiddenShapes(got);
   });
 
+  it('live_batch applies mixed ops as one undo step and rejects a bad batch untouched', async () => {
+    const base = live.transactionCount;
+    const res = await callTool(conn.client, 'live_batch', {
+      ops: [
+        { op: 'set_tempo', bpm: 101 },
+        { op: 'set_param', paramId: drumParameter, value: 10 },
+        { op: 'set_track_props', trackId: bassTrack, props: { mute: true } },
+      ],
+    });
+    expect(res.isError).toBeFalsy();
+    expect(res.structuredContent?.applied).toBe(3);
+    expect((res.structuredContent?.results as { op: string }[]).map((r) => r.op)).toEqual([
+      'set_tempo',
+      'set_param',
+      'set_track_props',
+    ]);
+    expect(live.transactionCount).toBe(base + 1);
+    expect(live.getSongOverview().tempo).toBe(101);
+    assertNoForbiddenShapes(res);
+
+    const bad = await callTool(conn.client, 'live_batch', {
+      ops: [
+        { op: 'set_tempo', bpm: 150 },
+        { op: 'set_param', paramId: drumParameter, value: 99999 },
+      ],
+    });
+    expect(bad.isError).toBe(true);
+    expect(JSON.stringify(bad)).toContain('Batch op 1');
+    expect(live.transactionCount).toBe(base + 1);
+    expect(live.getSongOverview().tempo).toBe(101);
+
+    const creator = await callTool(conn.client, 'live_batch', {
+      ops: [{ op: 'create_track', kind: 'midi' }],
+    });
+    expect(creator.isError).toBe(true);
+    expect(live.transactionCount).toBe(base + 1);
+  });
+
   it('live_render_track returns a WAV path and commits ZERO undo steps (the exception)', async () => {
     // Vocals is the audio track the seeded render accepts.
     const res = await callTool(conn.client, 'live_render_track', {

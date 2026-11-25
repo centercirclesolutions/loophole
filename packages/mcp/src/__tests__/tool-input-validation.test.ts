@@ -80,6 +80,20 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
       { label: 'an unknown key (strict)', args: { deviceId: DEVICE_REFERENCE, extra: true } },
     ],
   },
+  live_batch: {
+    valid: { ops: [{ op: 'set_tempo', bpm: 120 }] },
+    invalid: [
+      { label: 'an empty ops array', args: { ops: [] } },
+      { label: 'a missing ops key', args: {} },
+      { label: 'a creator op', args: { ops: [{ op: 'create_track', kind: 'midi' }] } },
+      { label: 'an op with an unknown key', args: { ops: [{ op: 'set_tempo', bpm: 120, x: 1 }] } },
+      { label: 'an out-of-range tempo in an op', args: { ops: [{ op: 'set_tempo', bpm: 5 }] } },
+      {
+        label: 'more than 64 ops',
+        args: { ops: Array.from({ length: 65 }, () => ({ op: 'set_tempo', bpm: 120 })) },
+      },
+    ],
+  },
   live_list_clips: {
     valid: { trackId: TRACK_REFERENCE },
     invalid: [

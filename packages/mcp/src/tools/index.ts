@@ -24,12 +24,13 @@ import { setParamTool } from './devices/set-param.tool.js';
 import { listDevicesTool } from './devices/list-devices.tool.js';
 import { getDeviceParamsTool } from './devices/get-device-params.tool.js';
 import { insertDeviceTool } from './devices/insert-device.tool.js';
+import { batchTool } from './batch/batch.tool.js';
 import { renderTrackTool } from './render/render-track.tool.js';
 
 export { registerTool } from './registry.js';
 
 /**
- * All 14 Loophole Bridge tools, in a stable order (reads first, then writes,
+ * All 15 Loophole Bridge tools, in a stable order (reads first, then writes,
  * grouped by domain). `buildServer` registers each one.
  */
 export function collectTools(): readonly ToolModule[] {
@@ -50,5 +51,6 @@ export function collectTools(): readonly ToolModule[] {
     setParamTool,
     insertDeviceTool,
     renderTrackTool,
+    batchTool,
   ];
 }

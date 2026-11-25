@@ -164,8 +164,11 @@ export { DEFAULT_CLIP_PALETTE, detectIssues, planFixes } from './transforms/jani
 // FakeLiveBridge in tests and the real adapter in the extension host.
 
 // Scale Lock.
+export { runBatch } from './handlers/batch.js';
+export type { BatchOp, BatchOpResult, BatchResult } from './handlers/batch.js';
 export {
   assertOneParamTarget,
+  valueForTarget,
   labelToValue,
   resolveParamValue,
   runSetParam,

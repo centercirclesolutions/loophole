@@ -165,4 +165,5 @@ export const EXPECTED_TOOL_NAMES = [
   'live_set_param',
   'live_insert_device',
   'live_render_track',
+  'live_batch',
 ] as const;

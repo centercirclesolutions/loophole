@@ -1,0 +1,117 @@
+/** runBatch against the FakeLiveBridge: one undo step, validate-first, rollback. */
+
+import { describe, expect, it } from 'vitest';
+
+import { isPlayableClip } from '../dtos.js';
+import { isBridgeErrorOfCode } from '../errors.js';
+import { FakeLiveBridge } from '../fake-live-bridge.js';
+import { runBatch, type BatchOp } from '../handlers/batch.js';
+import type { LiveBridge } from '../live-bridge.js';
+
+async function fixture() {
+  const bridge = FakeLiveBridge.seeded();
+  const tracks = bridge.listTracks();
+  const drums = tracks[0]!.id;
+  const bass = tracks[1]!;
+  const clip = bridge.listClips(drums).find(isPlayableClip)!;
+  const device = await bridge.insertDevice(bass.id, 'Auto Filter', 0);
+  const frequency = device.parameters.find((p) => p.name === 'Frequency')!.id;
+  const filterType = device.parameters.find((p) => p.name === 'Filter Type')!.id;
+  return { bridge, drums, bass: bass.id, clipId: clip.id, frequency, filterType };
+}
+
+describe('runBatch', () => {
+  it('applies five mixed ops as exactly one undo step', async () => {
+    const f = await fixture();
+    const before = f.bridge.transactionCount;
+    const ops: BatchOp[] = [
+      { op: 'set_tempo', bpm: 100 },
+      { op: 'set_track_props', trackId: f.bass, props: { mute: true } },
+      { op: 'set_param', paramId: f.frequency, value: 800 },
+      { op: 'set_param', paramId: f.filterType, label: 'Notch' },
+      { op: 'set_notes', clipId: f.clipId, notes: [{ pitch: 60, startTime: 0, duration: 1 }] },
+    ];
+    const result = await runBatch(f.bridge, ops);
+    expect(result.applied).toBe(5);
+    expect(result.results.map((r) => r.op)).toEqual(ops.map((o) => o.op));
+    expect(f.bridge.transactionCount).toBe(before + 1);
+    expect(f.bridge.getSongOverview().tempo).toBe(100);
+    expect((await f.bridge.getParam(f.frequency)).value).toBe(800);
+    expect((await f.bridge.getParam(f.filterType)).value).toBe(3);
+    expect(f.bridge.getNotes(f.clipId)).toHaveLength(1);
+  });
+
+  it('supports reset inside a batch', async () => {
+    const f = await fixture();
+    await f.bridge.setParam(f.frequency, 5000);
+    await runBatch(f.bridge, [{ op: 'set_param', paramId: f.frequency, reset: true }]);
+    expect((await f.bridge.getParam(f.frequency)).value).toBe(1200);
+  });
+
+  it('fails validation with zero undo steps and no state change', async () => {
+    const f = await fixture();
+    const before = f.bridge.transactionCount;
+    const tempo = f.bridge.getSongOverview().tempo;
+    await expect(
+      runBatch(f.bridge, [
+        { op: 'set_tempo', bpm: 90 },
+        { op: 'set_param', paramId: f.frequency, value: 999999 },
+      ]),
+    ).rejects.toSatisfy((e: unknown) => isBridgeErrorOfCode(e, 'BAD_INPUT'));
+    expect(f.bridge.transactionCount).toBe(before);
+    expect(f.bridge.getSongOverview().tempo).toBe(tempo);
+  });
+
+  it('names the failing op and lists labels for an unknown label', async () => {
+    const f = await fixture();
+    const error = await runBatch(f.bridge, [
+      { op: 'set_tempo', bpm: 90 },
+      { op: 'set_param', paramId: f.filterType, label: 'Wobble' },
+    ]).catch((e: unknown) => e);
+    expect(String((error as Error).message)).toContain('Batch op 1 (set_param)');
+  });
+
+  it('rejects bad tempo, empty props, bad notes and stale references before writing', async () => {
+    const f = await fixture();
+    const before = f.bridge.transactionCount;
+    const bad: BatchOp[] = [
+      { op: 'set_tempo', bpm: 5 },
+      { op: 'set_track_props', trackId: f.bass, props: {} },
+      {
+        op: 'set_notes',
+        clipId: f.clipId,
+        notes: [{ pitch: Number.NaN, startTime: 0, duration: 1 }],
+      },
+      { op: 'set_notes', clipId: f.bass as never, notes: [] },
+    ];
+    for (const op of bad) {
+      await expect(runBatch(f.bridge, [op])).rejects.toBeDefined();
+    }
+    await expect(runBatch(f.bridge, [])).rejects.toSatisfy((e: unknown) =>
+      isBridgeErrorOfCode(e, 'BAD_INPUT'),
+    );
+    expect(f.bridge.transactionCount).toBe(before);
+  });
+
+  it('rolls everything back when a write rejects inside the transaction', async () => {
+    const f = await fixture();
+    const before = f.bridge.transactionCount;
+    const tempo = f.bridge.getSongOverview().tempo;
+    // Validation passes, then the notes write fails at dispatch time.
+    const failing = new Proxy(f.bridge, {
+      get(target, key) {
+        if (key === 'setNotes') return () => Promise.reject(new Error('Live refused'));
+        const value = Reflect.get(target, key, target) as unknown;
+        return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
+      },
+    }) as LiveBridge;
+    await expect(
+      runBatch(failing, [
+        { op: 'set_tempo', bpm: 77 },
+        { op: 'set_notes', clipId: f.clipId, notes: [{ pitch: 60, startTime: 0, duration: 1 }] },
+      ]),
+    ).rejects.toThrow('Live refused');
+    expect(f.bridge.getSongOverview().tempo).toBe(tempo);
+    expect(f.bridge.transactionCount).toBe(before);
+  });
+});

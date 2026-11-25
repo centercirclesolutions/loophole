@@ -64,6 +64,27 @@ export function labelToValue(param: DeviceParamInfo, label: string): number {
   return param.min + index;
 }
 
+/**
+ * The number to write for `target`, given the parameter's current snapshot, checked
+ * against the parameter's own range. Pure: used by batch validation, which reads the
+ * snapshot first and must reject an out-of-range write before the transaction opens.
+ */
+export function valueForTarget(param: DeviceParamInfo, target: ParamTarget): number {
+  assertOneParamTarget(target);
+  const value =
+    target.value !== undefined
+      ? target.value
+      : target.label !== undefined
+        ? labelToValue(param, target.label)
+        : param.defaultValue;
+  if (!Number.isFinite(value) || value < param.min || value > param.max) {
+    throw badInput(
+      `Value ${String(value)} is outside the parameter range ${String(param.min)}..${String(param.max)}.`,
+    );
+  }
+  return value;
+}
+
 /** Resolve a {@link ParamTarget} to the number to write (reads the param when needed). */
 export async function resolveParamValue(
   bridge: LiveBridge,

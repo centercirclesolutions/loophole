@@ -2,9 +2,9 @@
  * Integration coverage for the tool catalogue over the MCP wire.
  *
  * A real `Client` lists the tools of a real `buildServer(FakeLiveBridge)` over an
- * in-memory transport, and we assert the published catalogue: exactly 14 tools,
+ * in-memory transport, and we assert the published catalogue: exactly 15 tools,
  * the right names, a valid JSON-Schema `inputSchema` per tool, and the annotation
- * hints (readOnly for the six reads, not for the eight writes; never destructive;
+ * hints (readOnly for the six reads, not for the nine writes; never destructive;
  * always closed-world). This catches tool-registration regressions and
  * input-schema drift, failures that unit tests alone can miss.
  */
@@ -33,9 +33,9 @@ describe('listTools over MCP', () => {
     await conn.close();
   });
 
-  it('returns exactly 14 tools with the right names in a stable order', async () => {
+  it('returns exactly 15 tools with the right names in a stable order', async () => {
     const { tools } = await conn.client.listTools();
-    expect(tools).toHaveLength(14);
+    expect(tools).toHaveLength(15);
     expect(tools.map((t) => t.name)).toEqual([...EXPECTED_TOOL_NAMES]);
   });
 
@@ -73,7 +73,7 @@ describe('listTools over MCP', () => {
     expect(new Set(setNotes?.inputSchema.required)).toEqual(new Set(['clipId', 'notes']));
   });
 
-  it('sets readOnlyHint on the six reads and clears it on the eight writes', async () => {
+  it('sets readOnlyHint on the six reads and clears it on the nine writes', async () => {
     const { tools } = await conn.client.listTools();
     for (const tool of tools) {
       const expectedReadOnly = READ_TOOLS.has(tool.name);
@@ -98,6 +98,7 @@ describe('listTools over MCP', () => {
       'live_set_track_props',
       'live_set_notes',
       'live_set_param',
+      'live_batch',
     ]) {
       expect(byName.get(name)?.annotations?.idempotentHint, `${name} idempotent`).toBe(true);
     }
