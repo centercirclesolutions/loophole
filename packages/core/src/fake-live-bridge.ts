@@ -221,6 +221,21 @@ const KNOWN_BUILTIN_DEVICES: ReadonlyMap<string, () => ParamModel[]> = new Map([
     ],
   ],
   [
+    // Fixture standing in for a 41-parameter plugin: 35
+    // continuous parameters and six twelve-item quantized ones.
+    'Plugin41',
+    () => [
+      ...Array.from({ length: 35 }, (_, i) => makeParam(`Parameter ${String(i + 1)}`, 0, 1, 0.5)),
+      ...Array.from({ length: 6 }, (_, i) =>
+        makeQuantizedParam(
+          `Selector ${String(i + 1)}`,
+          Array.from({ length: 12 }, (_, n) => `Choice ${String(n + 1)}`),
+          0,
+        ),
+      ),
+    ],
+  ],
+  [
     'Auto Filter',
     () => [
       makeParam('Frequency', 20, 20000, 1200),

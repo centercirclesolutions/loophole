@@ -85,16 +85,60 @@ describe('resources over MCP', () => {
     const data = resourceJson(res) as {
       trackId: string;
       clips: unknown[];
-      devices: { id: string; name: string; type: string; parameterCount: number }[];
-      params: { id: string; name: string; deviceId: string; deviceName: string }[];
+      devices: {
+        id: string;
+        name: string;
+        type: string;
+        parameterCount: number;
+        params: { id: string; name: string; valueItems?: unknown; deviceId?: unknown }[];
+      }[];
     };
     expect(data.trackId).toBe(vocalsTrack);
-    expect(data.params.length).toBe(2);
-    expect(data.params[0]?.id).toMatch(/^lhref_param_/);
-    expect(data.params[0]?.deviceName).toBe('EQ Eight');
-    expect(data.params[0]?.deviceId).toMatch(/^lhref_dev_/);
     expect(data.devices.map((d) => d.name)).toEqual(['EQ Eight', 'Compressor']);
+    expect(data.devices[0]?.id).toMatch(/^lhref_dev_/);
+    expect(data.devices.flatMap((d) => d.params)).toHaveLength(2);
+    expect(data.devices[0]?.params[0]?.id).toMatch(/^lhref_param_/);
+    // Device fields live on the device, not repeated on each parameter; labels are not here.
+    expect(data.devices.flatMap((d) => d.params).some((p) => 'deviceId' in p)).toBe(false);
+    expect(data.devices.flatMap((d) => d.params).some((p) => 'valueItems' in p)).toBe(false);
     assertNoForbiddenShapes(data);
+  });
+
+  it('keeps a track with two 41-parameter plugins valid JSON and under the cap', async () => {
+    await live.insertDevice(vocalsTrack, 'Plugin41', 0);
+    await live.insertDevice(vocalsTrack, 'Plugin41', 0);
+    const res = await conn.client.readResource({
+      uri: `ableton://track/${encodeURIComponent(vocalsTrack)}`,
+    });
+    const text = (res.contents[0] as { text?: string } | undefined)?.text ?? '';
+    expect(text.length).toBeLessThanOrEqual(25_000);
+    const data = JSON.parse(text) as {
+      truncated?: unknown;
+      devices: { name: string; params: unknown[] }[];
+    };
+    expect(data.truncated).toBeUndefined();
+    const plugins = data.devices.filter((d) => d.name === 'Plugin41');
+    expect(plugins).toHaveLength(2);
+    expect(plugins.map((d) => d.params.length)).toEqual([41, 41]);
+    expect(text).not.toContain('valueItems');
+  });
+
+  it('truncates a huge track structurally: valid JSON, counted drops, names the tool', async () => {
+    for (let i = 0; i < 10; i += 1) await live.insertDevice(vocalsTrack, 'Plugin41', 0);
+    const res = await conn.client.readResource({
+      uri: `ableton://track/${encodeURIComponent(vocalsTrack)}`,
+    });
+    const text = (res.contents[0] as { text?: string } | undefined)?.text ?? '';
+    expect(text.length).toBeLessThanOrEqual(25_000);
+    const data = JSON.parse(text) as {
+      truncated: { droppedParams: number; note: string };
+      devices: { parameterCount: number; params: unknown[] }[];
+    };
+    const shown = data.devices.reduce((sum, d) => sum + d.params.length, 0);
+    const total = data.devices.reduce((sum, d) => sum + d.parameterCount, 0);
+    expect(data.truncated.droppedParams).toBeGreaterThan(0);
+    expect(shown + data.truncated.droppedParams).toBe(total);
+    expect(data.truncated.note).toContain('live_get_device_params');
   });
 
   it('reads ableton://clip/{reference}/notes with an opaque reference in one URI component', async () => {

@@ -10,7 +10,7 @@
  * | URI                              | Backed by                                   |
  * |----------------------------------|---------------------------------------------|
  * | `ableton://song`                 | `getSongOverview()`                         |
- * | `ableton://track/{reference}`       | `listClips(reference)` + `listDeviceParams` |
+ * | `ableton://track/{reference}`       | `listClips`, `listDevices`, `listDeviceParams` |
  * | `ableton://clip/{reference}/notes`  | `getNotes(reference)`                       |
  *
  * The reference is exactly one URI component. It is a type-tagged opaque value
@@ -29,6 +29,7 @@ import {
   type TrackReference,
 } from '@othmanadi/loophole-core';
 
+import { CHARACTER_LIMIT } from '../config/config.js';
 import { truncate } from '../result/truncate.js';
 
 const LIVE_METADATA_TRUST =
@@ -45,6 +46,86 @@ function jsonResource(uri: URL, data: unknown): ReadResourceResult {
       },
     ],
   };
+}
+
+/** A parameter as shown in the track resource: no device fields, no valueItems. */
+interface TrackResourceParam {
+  readonly id: string;
+  readonly name: string;
+  readonly value: number;
+  readonly min: number;
+  readonly max: number;
+  readonly isQuantized: boolean;
+  readonly defaultValue: number;
+}
+
+/**
+ * Serialise the track resource so it is always valid JSON within the character cap.
+ *
+ * Parameters are grouped under their device, so the device fields appear once, and
+ * `valueItems` are left out (live_get_device_params returns them). If the result is
+ * still over the cap, whole parameters (from the end) and then whole clips are
+ * dropped, never a slice of the text, and a `truncated` object says how many and
+ * which tool returns the rest.
+ */
+function trackResourceText(
+  head: { metadataTrust: string; trackId: string },
+  clips: readonly unknown[],
+  devices: readonly {
+    id: string;
+    name: string;
+    type: string;
+    parameterCount: number;
+    params: readonly TrackResourceParam[];
+  }[],
+): string {
+  const totalParams = devices.reduce((sum, device) => sum + device.params.length, 0);
+  const build = (keepClips: number, keepParams: number): string => {
+    let remaining = keepParams;
+    const shown = devices.map((device) => {
+      const params = device.params.slice(0, remaining);
+      remaining -= params.length;
+      return { ...device, params };
+    });
+    const droppedParams = totalParams - keepParams;
+    const droppedClips = clips.length - keepClips;
+    const truncated =
+      droppedParams === 0 && droppedClips === 0
+        ? {}
+        : {
+            truncated: {
+              droppedParams,
+              droppedClips,
+              note:
+                'Output exceeded the character limit. Dropped items are omitted whole. ' +
+                "Use live_get_device_params with a deviceId for a device's parameters, " +
+                'and live_list_clips with this trackId for clips.',
+            },
+          };
+    return JSON.stringify({
+      ...head,
+      ...truncated,
+      clips: clips.slice(0, keepClips),
+      devices: shown,
+    });
+  };
+  // Largest count in [0, max] for which `fits(count)` holds (fits is monotonic).
+  const largest = (max: number, fits: (count: number) => boolean): number => {
+    let lo = 0;
+    let hi = max;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (fits(mid)) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+  const fits = (text: string): boolean => text.length <= CHARACTER_LIMIT;
+  if (fits(build(clips.length, totalParams))) return build(clips.length, totalParams);
+  const keepParams = largest(totalParams, (count) => fits(build(clips.length, count)));
+  if (fits(build(clips.length, keepParams))) return build(clips.length, keepParams);
+  const keepClips = largest(clips.length, (count) => fits(build(count, 0)));
+  return build(keepClips, 0);
 }
 
 /** Read one template variable without accepting repeated URI components. */
@@ -114,15 +195,34 @@ export function registerResources(server: McpServer, bridge: LiveBridge): void {
     async (uri, variables): Promise<ReadResourceResult> => {
       const trackReference = resourceReference(variables.reference, 'track') as TrackReference;
       // listDeviceParams is async (a parameter's live value comes from the one async
-      // SDK getter); listClips stays sync. await the params before shaping the JSON.
-      const data = {
-        metadataTrust: LIVE_METADATA_TRUST,
-        trackId: trackReference,
-        clips: bridge.listClips(trackReference),
-        devices: bridge.listDevices(trackReference),
-        params: await bridge.listDeviceParams(trackReference),
-      };
-      return jsonResource(uri, data);
+      // SDK getter); listClips and listDevices stay sync. Await the params first.
+      const [devices, params] = [
+        bridge.listDevices(trackReference),
+        await bridge.listDeviceParams(trackReference),
+      ];
+      const grouped = devices.map((device) => ({
+        id: device.id,
+        name: device.name,
+        type: device.type,
+        parameterCount: device.parameterCount,
+        params: params
+          .filter((param) => param.deviceId === device.id)
+          .map((param): TrackResourceParam => ({
+            id: param.id,
+            name: param.name,
+            value: param.value,
+            min: param.min,
+            max: param.max,
+            isQuantized: param.isQuantized,
+            defaultValue: param.defaultValue,
+          })),
+      }));
+      const text = trackResourceText(
+        { metadataTrust: LIVE_METADATA_TRUST, trackId: trackReference },
+        bridge.listClips(trackReference),
+        grouped,
+      );
+      return { contents: [{ uri: uri.href, mimeType: 'application/json', text }] };
     },
   );
 
