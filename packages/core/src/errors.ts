@@ -47,8 +47,17 @@ const DEFAULT_HINTS: Record<BridgeErrorCode, string> = {
  * The single error type the bridge raises. Carries the {@link BridgeErrorCode}, a
  * recovery hint, and an optional offending reference / cause for diagnostics.
  */
+/**
+ * Cross-copy brand. The extension bundle holds two copies of this module (the mcp package
+ * inlines core, and the extension imports core directly), so `instanceof` fails when the
+ * adapter throws and safeHandle checks. `Symbol.for` is shared across copies. Seen in Live
+ * 12.4.25 on 2026-11-25: a stale cue point reference surfaced as an internal failure.
+ */
+const BRIDGE_ERROR_BRAND = Symbol.for('loophole.BridgeError');
+
 export class BridgeError extends Error {
   override readonly name = 'BridgeError';
+  readonly [BRIDGE_ERROR_BRAND] = true;
   readonly code: BridgeErrorCode;
   /** Actionable hint for the caller (and, downstream, for the model). */
   readonly hint: string;
@@ -71,7 +80,13 @@ export class BridgeError extends Error {
 
 /** Type guard: is `value` a {@link BridgeError}? */
 export function isBridgeError(value: unknown): value is BridgeError {
-  return value instanceof BridgeError;
+  return (
+    value instanceof BridgeError ||
+    (typeof value === 'object' &&
+      value !== null &&
+      (value as Record<symbol, unknown>)[BRIDGE_ERROR_BRAND] === true &&
+      typeof (value as { code?: unknown }).code === 'string')
+  );
 }
 
 /** Narrow to a {@link BridgeError} with a specific {@link BridgeErrorCode}. */
