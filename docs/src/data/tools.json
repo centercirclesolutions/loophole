@@ -454,7 +454,7 @@
   {
     "name": "live_create_cue_point",
     "title": "Create cue point",
-    "description": "Create an Arrangement cue point at beat. Without a name it is one undo step. With a name it is TWO undo steps (create, then rename), because the SDK cannot do both in one transaction, and one undo removes only the name. A cue point cannot be moved afterwards. Returns the cue point reference, its beat and its name.",
+    "description": "Create an Arrangement cue point at beat. Without a name it is one undo step. With a name it is TWO undo steps (create, then rename; proven in Live 12.4.25), because the SDK cannot do both in one transaction, and one undo removes only the name. A cue point cannot be moved afterwards. Returns the cue point reference, its beat and its name.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1240,7 +1240,7 @@
   {
     "name": "live_set_clip_props",
     "title": "Set clip properties",
-    "description": "Set a clip reference's name, color, muted flag and / or looping flag (Session or Arrangement clip). Provide at least one property; only the given keys are written. Loop start, loop end, markers and position cannot be changed after creation. Turning looping on for an unwarped audio clip also turns warping on (the result shows warping). Whether Live keeps the color exactly or snaps it to its clip palette is not verified: read the returned color. Live records some property writes (track properties) as separate undo steps and the grouping of several clip properties is not verified, so do not expect one undo to revert a multi-property call. Returns the post-write clip state.",
+    "description": "Set a clip reference's name, color, muted flag and / or looping flag (Session or Arrangement clip). Provide at least one property; only the given keys are written. Loop start, loop end, markers and position cannot be changed after creation. Turning looping on for an unwarped audio clip also turns warping on (the result shows warping). Whether Live keeps the color exactly or snaps it to its clip palette is not verified: read the returned color. One call is ONE undo step however many properties it writes (name, muted and looping reverted with a single undo; proven in Live 12.4.25). Track properties are different: see live_set_track_props. Returns the post-write clip state.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1295,7 +1295,7 @@
   {
     "name": "live_set_mixer",
     "title": "Set mixer",
-    "description": "Set volume, panning and / or send levels of one track reference (regular, return or main). Values are Live internal units; read each range with live_get_mixer. Every value and send index is validated before any write, so a bad value or a send index that does not exist changes nothing. Each field is a parameter write; two parameter writes in one live_batch were one undo step in Live, but a volume, pan and send patch in one call has not been measured, so one undo may not revert the whole call. Returns the post-write mixer of that track.",
+    "description": "Set volume, panning and / or send levels of one track reference (regular, return or main). Values are Live internal units; read each range with live_get_mixer. Every value and send index is validated before any write, so a bad value or a send index that does not exist changes nothing. One call is ONE undo step however many values it writes (volume, pan and two sends reverted with a single undo; proven in Live 12.4.25). Returns the post-write mixer of that track.",
     "inputSchema": {
       "type": "object",
       "properties": {

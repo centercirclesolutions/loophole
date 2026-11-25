@@ -18,7 +18,7 @@ export const createCuePointTool = defineTool({
   title: 'Create cue point',
   description:
     'Create an Arrangement cue point at beat. Without a name it is one undo step. With a name it is TWO undo ' +
-    'steps (create, then rename), because the SDK cannot do both in one transaction, and one undo removes ' +
+    'steps (create, then rename; proven in Live 12.4.25), because the SDK cannot do both in one transaction, and one undo removes ' +
     'only the name. A cue point cannot be moved afterwards. Returns the cue point reference, its beat and ' +
     'its name.',
   inputSchema,

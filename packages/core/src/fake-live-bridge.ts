@@ -1409,10 +1409,11 @@ export class FakeLiveBridge implements LiveBridge {
       if (patch.volume !== undefined) track.mixer.volume.value = patch.volume;
       if (patch.panning !== undefined) track.mixer.panning.value = patch.panning;
       for (const send of patch.sends ?? []) track.mixer.sends[send.index]!.value = send.value;
+      // Proven in Live 12.4.25: volume, pan and two sends in one call were ONE undo step.
       this.#chargeProperties(
-        (patch.volume !== undefined ? 1 : 0) +
-          (patch.panning !== undefined ? 1 : 0) +
-          (patch.sends?.length ?? 0),
+        patch.volume !== undefined || patch.panning !== undefined || (patch.sends?.length ?? 0) > 0
+          ? 1
+          : 0,
       );
       return this.#mixerInfo(track, role);
     }, 0);
@@ -1573,14 +1574,14 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   async setClipProps(id: ClipId, props: ClipPropsPatch): Promise<ClipInfo> {
-    // One undo step per property, like track properties: track name plus mute was two
-    // steps in Live 12.4.25 and clip property setters are the same kind of synchronous
-    // SDK setter. The Live smoke checklist measures it.
+    // Proven in Live 12.4.25: one call writing name, muted and looping was ONE undo step
+    // (unlike track properties, which are one step each). So a call charges one step for
+    // all the properties it writes, and none when it writes nothing.
     return this.#mutate(() => {
       const { clip, location, slotId, sceneIndex } = this.#resolveClipWithLocation(id);
       if (Object.keys(props).length > 0) assertValidClipProps(props);
       this.#chargeProperties(
-        [props.name, props.color, props.muted, props.looping].filter((v) => v !== undefined).length,
+        [props.name, props.color, props.muted, props.looping].some((v) => v !== undefined) ? 1 : 0,
       );
       if (props.name !== undefined) clip.name = props.name;
       if (props.color !== undefined) clip.color = props.color;
@@ -1879,12 +1880,12 @@ export class FakeLiveBridge implements LiveBridge {
    * Promise-returning mutators even though the fake resolves synchronously.
    */
   /**
-   * Charge one undo step per synchronous property write, standalone or inside a
-   * transaction. Only a track's name plus mute (two steps inside one withinTransaction)
-   * is proven in Live, so every synchronous setter (track, clip, scene, cue point, tempo,
-   * mixer values) is charged the same pessimistic way. Only DeviceParameter writes via
-   * live_batch set_param are proven grouped, and those stay grouped. A mutation that
-   * calls this passes 0 standalone steps to {@link FakeLiveBridge.#mutate}.
+   * Charge undo steps for synchronous property writes, standalone or inside a
+   * transaction. Proven in Live 12.4.25: track properties cost one step each (name plus
+   * mute was two), a clip property call is one step, a mixer call is one step, and a
+   * named cue point create is two. Scene name, cue point rename and tempo are single
+   * properties, so one step each. Callers pass the step count for the call. A mutation
+   * that calls this passes 0 standalone steps to {@link FakeLiveBridge.#mutate}.
    */
   #chargeProperties(written: number): void {
     this.#undoSteps += written;

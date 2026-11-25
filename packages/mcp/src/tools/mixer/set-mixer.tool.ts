@@ -53,10 +53,9 @@ export const setMixerTool = defineTool({
   description:
     'Set volume, panning and / or send levels of one track reference (regular, return or main). Values are Live ' +
     'internal units; read each range with live_get_mixer. Every value and send index is validated before any ' +
-    'write, so a bad value or a send index that does not exist changes nothing. Each field is a parameter ' +
-    'write; two parameter writes in one live_batch were one undo step in Live, but a volume, pan and send ' +
-    'patch in one call has not been measured, so one undo may not revert the whole call. Returns the ' +
-    'post-write mixer of that track.',
+    'write, so a bad value or a send index that does not exist changes nothing. One call is ONE undo step ' +
+    'however many values it writes (volume, pan and two sends reverted with a single undo; proven in Live ' +
+    '12.4.25). Returns the post-write mixer of that track.',
   inputSchema,
   annotations: {
     readOnlyHint: false,

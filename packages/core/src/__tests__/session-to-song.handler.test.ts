@@ -118,13 +118,13 @@ describe('runSessionToSong: recreates the Session as an Arrangement', () => {
     expect(bridge.getSongOverview().cuePointCount).toBe(3);
   });
 
-  it('records clear, creation, and dependent population as three phases plus one step per property write', async () => {
+  it('records clear, creation, and dependent population as three phases plus one step per clip property call and per cue point name', async () => {
     const bridge = FakeLiveBridge.seededSession();
     expect(bridge.transactionCount).toBe(0);
     await runSessionToSong(bridge, { sectionMap: sectionMap(bridge), timeSig: FOUR_FOUR });
-    // Three transaction phases, plus the fake's pessimistic one step per synchronous
-    // property write: 40 placed clips with a name and a color (80) and 3 cue point names.
-    expect(bridge.transactionCount).toBe(3 + 40 * 2 + 3);
+    // Three transaction phases, plus one step per clip property call (name and color in one
+    // call is one step, proven in Live 12.4.25) for 40 placed clips and 3 cue point names.
+    expect(bridge.transactionCount).toBe(3 + 40 + 3);
   });
 
   it('clears the touched tracks target range before writing (no stale leftovers)', async () => {
@@ -142,8 +142,8 @@ describe('runSessionToSong: recreates the Session as an Arrangement', () => {
     expect(keys.map((c) => c.startTime)).toEqual(
       Array.from({ length: 24 }, (_, index) => index * 4),
     );
-    // The build adds its three phases and 83 property writes after the manual create.
-    expect(bridge.transactionCount).toBe(1 + 3 + 40 * 2 + 3);
+    // The build adds its three phases and 43 property steps after the manual create.
+    expect(bridge.transactionCount).toBe(1 + 3 + 40 + 3);
   });
 
   it('a section color overrides the placed clip colors in that section', async () => {

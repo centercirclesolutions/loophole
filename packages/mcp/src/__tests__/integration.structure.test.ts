@@ -209,8 +209,8 @@ describe('song structure tools over MCP', () => {
     const last = (res.structuredContent?.results as Record<string, unknown>[])[4];
     expect(last).toMatchObject({ op: 'delete_clip', deletedClipId: keysClips[1]!.id });
     expect(String(last?.slotId)).toMatch(/^lhref_slot_/);
-    // One step per synchronous property write (mixer volume, clip name, scene name, cue
-    // point name) plus the delete_clip group; a pessimistic fake count, not a Live measure.
+    // One step each for the mixer call, the clip call, the scene name and the cue point
+    // name, plus the delete_clip group; the in-transaction total is the fake's model.
     expect(live.transactionCount).toBe(base + 5);
     expect(live.listScenes()[1]?.name).toBe('Verse B');
     assertNoForbiddenShapes(res);

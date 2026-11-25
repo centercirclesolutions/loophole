@@ -47,9 +47,9 @@ export const setClipPropsTool = defineTool({
     'Provide at least one property; only the given keys are written. Loop start, loop end, markers and ' +
     'position cannot be changed after creation. Turning looping on for an unwarped audio clip also turns ' +
     'warping on (the result shows warping). Whether Live keeps the color exactly or snaps it to its clip ' +
-    'palette is not verified: read the returned color. Live records some property writes (track ' +
-    'properties) as separate undo steps and the grouping of several clip properties is not verified, so ' +
-    'do not expect one undo to revert a multi-property call. Returns the post-write clip state.',
+    'palette is not verified: read the returned color. One call is ONE undo step ' +
+    'however many properties it writes (name, muted and looping reverted with a single undo; proven in Live ' +
+    '12.4.25). Track properties are different: see live_set_track_props. Returns the post-write clip state.',
   inputSchema,
   annotations: {
     readOnlyHint: false,

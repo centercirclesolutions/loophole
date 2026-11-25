@@ -423,6 +423,42 @@ describe('FakeLiveBridge: transaction and rollback contract', () => {
     expect(bridge.transactionCount).toBe(3);
   });
 
+  describe('undo steps per call, as measured in Live 12.4.25', () => {
+    it('a clip property call is one step however many properties it writes', async () => {
+      const bridge = FakeLiveBridge.seeded();
+      await bridge.setClipProps(clipAt(bridge, 0, 0), { name: 'A', muted: true, looping: false });
+      expect(bridge.transactionCount).toBe(1);
+    });
+
+    it('a mixer call is one step however many values it writes', async () => {
+      const bridge = FakeLiveBridge.seededSession();
+      const track = bridge.listTracks()[0]!;
+      const mixer = await bridge.getTrackMixer(track.id);
+      await bridge.setMixer(track.id, {
+        volume: 0.5,
+        panning: 0.1,
+        sends: mixer.sends.slice(0, 2).map((_send, index) => ({ index, value: 0.2 })),
+      });
+      expect(bridge.transactionCount).toBe(1);
+    });
+
+    it('a scene rename, a cue point rename and a tempo change are one step each', async () => {
+      const bridge = FakeLiveBridge.seededSession();
+      await bridge.setSceneName(bridge.listScenes()[0]!.id, 'S');
+      const cue = await bridge.createCuePoint(4);
+      expect(bridge.transactionCount).toBe(2);
+      await bridge.setCuePointName(cue.id, 'C');
+      await bridge.setTempo(130);
+      expect(bridge.transactionCount).toBe(4);
+    });
+
+    it('a named cue point create is two steps', async () => {
+      const bridge = FakeLiveBridge.seededSession();
+      await bridge.createCuePoint(4, 'Named');
+      expect(bridge.transactionCount).toBe(2);
+    });
+  });
+
   describe('track property writes are not grouped (proven in Live 12.4.25)', () => {
     it('charges one undo step per property written, even in a single call', async () => {
       const bridge = FakeLiveBridge.seeded();

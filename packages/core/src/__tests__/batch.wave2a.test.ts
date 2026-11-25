@@ -52,7 +52,7 @@ async function fixture() {
 }
 
 describe('runBatch wave 2a ops', () => {
-  it('applies a mixed batch of the new ops, one undo step per property plus one for the group', async () => {
+  it('applies a mixed batch of the new ops, charging one undo step per single-property or per-call write', async () => {
     const f = await fixture();
     const before = f.bridge.transactionCount;
     const ops: BatchOp[] = [
@@ -65,11 +65,12 @@ describe('runBatch wave 2a ops', () => {
     const result = await runBatch(f.bridge, ops);
     expect(result.applied).toBe(5);
     expect(result.results.map((r) => r.op)).toEqual(ops.map((o) => o.op));
-    // Only track name plus mute (two steps) is proven in Live, so the fake charges one step
-    // per synchronous property write: two mixer values, two clip props, the scene name and
-    // the cue point name are six steps. delete_clip is a structural write and gives the
-    // transaction its one step. This is a pessimistic count, not a Live measurement.
-    expect(f.bridge.transactionCount).toBe(before + 2 + 2 + 1 + 1 + 1);
+    // Proven in Live 12.4.25 for standalone calls: a mixer call is one step and a clip
+    // property call is one step. The scene name and the cue point name are single
+    // properties, one step each, and delete_clip is a structural write that gives the
+    // transaction its one step. The in-transaction total is the fake's model, not a Live
+    // measurement.
+    expect(f.bridge.transactionCount).toBe(before + 1 + 1 + 1 + 1 + 1);
     const mixer = await f.bridge.getTrackMixer(f.keys);
     expect([mixer.volume.value, mixer.panning.value]).toEqual([0.5, -0.5]);
     expect(f.bridge.getClip(f.clipA)).toMatchObject({ name: 'Hook', muted: true });
