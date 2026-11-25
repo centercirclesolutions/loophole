@@ -127,35 +127,46 @@ describe('runBatch', () => {
     expect(log.slice(1).sort()).toEqual(['setParam', 'setTempo']);
   });
 
-  it('names the failing op and lists labels for an unknown label', async () => {
+  it('names the failing op and lists labels in the hint for an unknown label', async () => {
     const f = await fixture();
     const error = await runBatch(f.bridge, [
       { op: 'set_tempo', bpm: 90 },
       { op: 'set_param', paramId: f.filterType, label: 'Wobble' },
     ]).catch((e: unknown) => e);
     expect(String((error as Error).message)).toContain('Batch op index 1 (zero-based, set_param)');
+    expect((error as { hint: string }).hint).toContain('Lowpass');
   });
 
-  it('rejects bad tempo, empty props, bad notes and stale references before writing', async () => {
+  it('rejects bad tempo, empty props, bad notes and bad references before writing', async () => {
     const f = await fixture();
-    const before = f.bridge.transactionCount;
-    const bad: BatchOp[] = [
-      { op: 'set_tempo', bpm: 5 },
-      { op: 'set_track_props', trackId: f.bass, props: {} },
-      {
-        op: 'set_notes',
-        clipId: f.clipId,
-        notes: [{ pitch: Number.NaN, startTime: 0, duration: 1 }],
-      },
-      { op: 'set_notes', clipId: f.bass as never, notes: [] },
+    const staleClip = f.bridge.listClips(f.drums).filter(isPlayableClip)[0]!.id;
+    await f.bridge.deleteClip(staleClip);
+    const bad: [BatchOp, string][] = [
+      [{ op: 'set_tempo', bpm: 5 }, 'BAD_INPUT'],
+      [{ op: 'set_track_props', trackId: f.bass, props: {} }, 'BAD_INPUT'],
+      [
+        {
+          op: 'set_notes',
+          clipId: f.clipId,
+          notes: [{ pitch: Number.NaN, startTime: 0, duration: 1 }],
+        },
+        'BAD_INPUT',
+      ],
+      // A track id where a clip id belongs.
+      [{ op: 'set_notes', clipId: f.bass as never, notes: [] }, 'WRONG_TYPE'],
+      // A clip that was deleted after its id was handed out.
+      [{ op: 'set_notes', clipId: staleClip, notes: [] }, 'STALE_REFERENCE'],
     ];
-    for (const op of bad) {
-      await expect(runBatch(f.bridge, [op])).rejects.toBeDefined();
+    const undoBefore = f.bridge.transactionCount;
+    for (const [op, code] of bad) {
+      await expect(runBatch(f.bridge, [op])).rejects.toSatisfy((e: unknown) =>
+        isBridgeErrorOfCode(e, code as 'BAD_INPUT'),
+      );
     }
     await expect(runBatch(f.bridge, [])).rejects.toSatisfy((e: unknown) =>
       isBridgeErrorOfCode(e, 'BAD_INPUT'),
     );
-    expect(f.bridge.transactionCount).toBe(before);
+    expect(f.bridge.transactionCount).toBe(undoBefore);
   });
 
   it('fake rollback: tempo and undo count are restored when a write rejects (a fake behaviour, not a Live guarantee)', async () => {

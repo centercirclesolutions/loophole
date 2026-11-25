@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 import { isBridgeErrorOfCode } from '../errors.js';
 import { FakeLiveBridge } from '../fake-live-bridge.js';
-import { runSetParam } from '../handlers/set-param.js';
+import type { DeviceParamInfo } from '../dtos.js';
+import { labelToValue, runSetParam } from '../handlers/set-param.js';
 import type { ParamId } from '../ids.js';
 
 async function autoFilter(): Promise<{
@@ -119,5 +120,22 @@ describe('runSetParam', () => {
       const { bridge, mode } = await fixtures();
       expect((await runSetParam(bridge, mode, { value: 1 })).value).toBe(1);
     });
+  });
+
+  it('says a quantized parameter without labels is missing labels, not "not quantized"', () => {
+    const param = {
+      id: 'p' as ParamId,
+      name: 'Odd',
+      value: 0,
+      min: 0,
+      max: 3,
+      isQuantized: true,
+      defaultValue: 0,
+      valueItems: [],
+    } as DeviceParamInfo;
+    expect(() => labelToValue(param, 'x')).toThrow('reports no labels');
+    expect(() => labelToValue({ ...param, isQuantized: false }, 'x')).toThrow(
+      'not a labelled (quantized) parameter',
+    );
   });
 });

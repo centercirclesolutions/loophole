@@ -51,7 +51,13 @@ function labelKey(label: string): string {
  */
 export function labelToValue(param: DeviceParamInfo, label: string): number {
   const items = param.valueItems;
-  if (!param.isQuantized || items === undefined || items.length === 0) {
+  if (param.isQuantized && (items === undefined || items.length === 0)) {
+    throw badInput(
+      `Parameter "${param.name}" is quantized but reports no labels.`,
+      `Set it with a number between ${String(param.min)} and ${String(param.max)} using value.`,
+    );
+  }
+  if (!param.isQuantized || items === undefined) {
     throw badInput(
       `Parameter "${param.name}" is not a labelled (quantized) parameter.`,
       `Set it with a number between ${String(param.min)} and ${String(param.max)} using value.`,
