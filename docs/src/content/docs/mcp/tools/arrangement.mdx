@@ -1,0 +1,20 @@
+---
+title: Arrangement tools
+description: Create MIDI clips on the Arrangement timeline, clear a range, and delete clips.
+---
+
+import ToolCategory from '../../../../components/ToolCategory.astro';
+
+Tools for the Arrangement timeline. `live_create_arrangement_midi_clip` makes an empty
+MIDI clip at a beat; filling it with notes is a second call (`live_set_notes`) and a
+second undo step. `live_clear_arrangement_range` and `live_delete_clip` are destructive.
+How Live treats a new clip that overlaps an existing one, and a clip that spans a whole
+cleared range, is not verified yet.
+
+<ToolCategory
+  names={[
+    'live_create_arrangement_midi_clip',
+    'live_clear_arrangement_range',
+    'live_delete_clip',
+  ]}
+/>

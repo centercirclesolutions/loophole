@@ -48,7 +48,7 @@ describe('listTools over MCP', () => {
     await conn.close();
   });
 
-  it('returns exactly 15 tools with the right names in a stable order', async () => {
+  it('returns exactly 35 tools with the right names in a stable order', async () => {
     const { tools } = await conn.client.listTools();
     expect(tools).toHaveLength(35);
     expect(tools.map((t) => t.name)).toEqual([...EXPECTED_TOOL_NAMES]);

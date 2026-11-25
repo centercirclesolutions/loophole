@@ -1,0 +1,25 @@
+---
+title: Scene and cue point tools
+description: List, create, duplicate, rename and delete scenes and cue points.
+---
+
+import ToolCategory from '../../../../components/ToolCategory.astro';
+
+Scene `i` holds clip slot `i` of every regular track, so creating or deleting a scene
+adds or removes a slot on every track. Existing clip references keep pointing at the same
+clips after an insert; references inside a deleted scene go stale. A named cue point is
+created in two steps, which is two undo steps.
+
+<ToolCategory
+  names={[
+    'live_list_scenes',
+    'live_create_scene',
+    'live_duplicate_scene',
+    'live_rename_scene',
+    'live_delete_scene',
+    'live_list_cue_points',
+    'live_create_cue_point',
+    'live_rename_cue_point',
+    'live_delete_cue_point',
+  ]}
+/>

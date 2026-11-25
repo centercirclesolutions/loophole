@@ -1,0 +1,16 @@
+---
+title: Mixer tools
+description: Read and write volume, panning and sends, including return and main tracks.
+---
+
+import ToolCategory from '../../../../components/ToolCategory.astro';
+
+`live_get_mixer` reads volume, panning and sends of one track, or of every regular,
+return and main track. Send `i` feeds return track `i`, which is how Live orders them but
+is not stated by the SDK. Values are Live internal units, not dB. `live_set_mixer` writes
+any of the three after checking every value and send index, so a bad patch changes
+nothing. Tools that need a regular track (clips, Arrangement, render, delete) reject a
+return or main reference with `WRONG_TYPE`; devices, parameters and track properties
+accept them.
+
+<ToolCategory names={['live_get_mixer', 'live_set_mixer']} />

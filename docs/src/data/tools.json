@@ -1,8 +1,8 @@
 [
   {
     "name": "live_batch",
-    "title": "Apply several edits as one undo step",
-    "description": "Apply up to 64 edits as ONE undo step. Each op is { op, ...the same fields as the single tool }: set_param (live_set_param: paramId plus one of value, label, reset), set_tempo (bpm), set_track_props (trackId, props) and set_notes (clipId, notes). Ops that create objects (tracks, clips, devices) are not allowed. Every op is validated before anything is written, so one bad op fails the whole batch with no change and the error names the op index (zero-based: the first op is index 0). If Live itself rejects a write after validation, the batch may be partly applied and one undo reverts what landed. Returns { applied, results } in op order.",
+    "title": "Apply several edits in one transaction",
+    "description": "Apply up to 64 edits in one transaction, in order. Each op is { op, ...the same fields as the single tool }: set_param (live_set_param: paramId plus one of value, label, reset), set_tempo (bpm), set_track_props (trackId, props), set_notes (clipId, notes), set_mixer (live_set_mixer: trackId plus volume, panning, sends), set_clip_props (clipId, props), rename_scene (sceneId, name), rename_cue_point (cuePointId, name) and delete_clip (clipId, destructive). Ops that create objects (tracks, clips, scenes, devices) are not allowed. Undo: two set_param edits in one batch were one undo step in Live; other op types are not verified, and Live records each track property written by set_track_props as its own undo step (proven for a single call), so a batch containing set_track_props can need several undos. Every op is validated before anything is written, so one bad op fails the whole batch with no change and the error names the op index (zero-based: the first op is index 0). A clip cannot be deleted twice in a batch, nor written to by another op of the same batch. If Live itself rejects a write after validation, the batch may be partly applied. Returns { applied, results } in op order.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -181,6 +181,172 @@
                   "notes"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "set_mixer"
+                  },
+                  "trackId": {
+                    "type": "string",
+                    "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+                  },
+                  "volume": {
+                    "description": "Volume in Live internal units",
+                    "type": "number"
+                  },
+                  "panning": {
+                    "description": "Pan in Live internal units",
+                    "type": "number"
+                  },
+                  "sends": {
+                    "description": "Send levels; each index at most once",
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "index": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Send index, from 0"
+                        },
+                        "value": {
+                          "type": "number",
+                          "description": "Send level in Live internal units"
+                        }
+                      },
+                      "required": [
+                        "index",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "op",
+                  "trackId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "set_clip_props"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+                  },
+                  "props": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "description": "New clip name",
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "color": {
+                        "description": "Clip color, 0xRRGGBB",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 16777215
+                      },
+                      "muted": {
+                        "description": "Mute the clip",
+                        "type": "boolean"
+                      },
+                      "looping": {
+                        "description": "Turn clip looping on or off",
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "op",
+                  "clipId",
+                  "props"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "rename_scene"
+                  },
+                  "sceneId": {
+                    "type": "string",
+                    "pattern": "^lhref_scn_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque scene reference from a current live read, formatted lhref_scn_<opaque-token>."
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "description": "New scene name"
+                  }
+                },
+                "required": [
+                  "op",
+                  "sceneId",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "rename_cue_point"
+                  },
+                  "cuePointId": {
+                    "type": "string",
+                    "pattern": "^lhref_cue_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque cue-point reference from a current live read, formatted lhref_cue_<opaque-token>."
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "description": "New cue point name"
+                  }
+                },
+                "required": [
+                  "op",
+                  "cuePointId",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "delete_clip"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+                  }
+                },
+                "required": [
+                  "op",
+                  "clipId"
+                ],
+                "additionalProperties": false
               }
             ]
           },
@@ -195,8 +361,125 @@
     },
     "annotations": {
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_clear_arrangement_range",
+    "title": "Clear Arrangement range",
+    "description": "Delete the Arrangement clips of one track between startBeat and endBeat. Clips fully inside the range are removed; a clip crossing an edge is truncated to the part outside the range (a clip spanning the whole range may be split or cut to its head: not verified in Live). Destructive, but one undo step restores it. Works on any regular track. Returns { trackId, startBeat, endBeat, remainingClips } where remainingClips counts the Arrangement clips left on the whole track.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "startBeat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Start of the range to clear, in beats"
+        },
+        "endBeat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "End of the range to clear, in beats; must be after startBeat"
+        }
+      },
+      "required": [
+        "trackId",
+        "startBeat",
+        "endBeat"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
       "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_create_arrangement_midi_clip",
+    "title": "Create Arrangement MIDI clip",
+    "description": "Create an empty MIDI clip on the Arrangement timeline of a MIDI track, starting at startBeat for lengthBeats (minimum 0.25). One undo step; adding notes afterwards with live_set_notes is a second undo step. The track must be a regular MIDI track (an audio, return or main track gives WRONG_TYPE). What happens when the new clip overlaps an existing one is not verified in Live: call live_list_clips afterwards if overlap is possible. Returns the new clip reference and its start and end beats.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "startBeat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Arrangement position of the clip start, in beats"
+        },
+        "lengthBeats": {
+          "type": "number",
+          "minimum": 0.25,
+          "description": "Clip length in beats, minimum 0.25"
+        }
+      },
+      "required": [
+        "trackId",
+        "startBeat",
+        "lengthBeats"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_create_cue_point",
+    "title": "Create cue point",
+    "description": "Create an Arrangement cue point at beat. Without a name it is one undo step. With a name it is TWO undo steps (create, then rename), because the SDK cannot do both in one transaction, and one undo removes only the name. A cue point cannot be moved afterwards. Returns the cue point reference, its beat and its name.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "beat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Arrangement position of the cue point, in beats"
+        },
+        "name": {
+          "description": "Optional cue point name",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "beat"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
       "openWorldHint": false
     },
     "execution": {
@@ -206,7 +489,7 @@
   {
     "name": "live_create_midi_clip",
     "title": "Create MIDI clip",
-    "description": "Create an empty MIDI clip in a Session clip slot (given a length in beats, minimum 0.25), ready for live_set_notes. One undo step. The slot reference must be an empty slot on a MIDI track (from live_list_clips). Returns the new clip and slot references.",
+    "description": "Create an empty MIDI clip in a Session clip slot (given a length in beats, minimum 0.25), ready for live_set_notes. One undo step. The slot reference must be an empty slot on a MIDI track (from live_list_clips). For a clip on the Arrangement timeline use live_create_arrangement_midi_clip. Returns the new clip and slot references.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -239,9 +522,36 @@
     }
   },
   {
+    "name": "live_create_scene",
+    "title": "Create scene",
+    "description": "Create an empty scene at index (0 inserts first, -1 or omitted appends). Later scenes shift down by one, and an empty clip slot appears at that position on every regular track, so existing clip and slot references keep pointing at the same clips. An index past the end is BAD_INPUT. One undo step. Returns the new scene reference (sceneId), its actual index and its name.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "description": "Position of the new scene, from 0; -1 (the default) appends it",
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 9007199254740991
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_create_track",
     "title": "Create track",
-    "description": "Create one empty MIDI or audio track at the end of the track list. One undo step. The track is unnamed; to name it, call live_set_track_props with the returned track reference (the SDK cannot create and configure in a single undo step). Returns the new track reference, name, and type.",
+    "description": "Create one empty MIDI or audio track. One undo step. Live places it after the currently selected track, or at the end when none is selected, and the position cannot be chosen or read beforehand, so use the returned reference and index, never a guessed position. The track is unnamed; to name it, call live_set_track_props with the returned track reference (the SDK cannot create and configure in a single undo step). Returns the new track reference, name, type, role and its index among regular tracks.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -256,6 +566,238 @@
       },
       "required": [
         "kind"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_delete_clip",
+    "title": "Delete clip",
+    "description": "Delete one clip by its reference (Session or Arrangement). One undo step (undo should bring it back in Live; not verified). After the call the clip reference is stale. A deleted Session clip leaves its slot empty and the result names that slot (slotId), which can take a new clip; an Arrangement clip has no slot. Returns { deletedClipId, slotId? }.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+        }
+      },
+      "required": [
+        "clipId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_delete_cue_point",
+    "title": "Delete cue point",
+    "description": "Delete one Arrangement cue point. One undo step (undo should bring it back in Live; not verified). The reference is stale afterwards. Returns { deletedCuePointId }.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "cuePointId": {
+          "type": "string",
+          "pattern": "^lhref_cue_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque cue-point reference from a current live read, formatted lhref_cue_<opaque-token>."
+        }
+      },
+      "required": [
+        "cuePointId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_delete_device",
+    "title": "Delete device",
+    "description": "Delete one device from its track (a regular, return or main track). Devices inside rack chains cannot be addressed yet. One undo step (undo should bring it back in Live; not verified). The device reference and every parameter reference under it are stale afterwards. Returns { deletedDeviceId }.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "pattern": "^lhref_dev_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque device reference from a current live read, formatted lhref_dev_<opaque-token>."
+        }
+      },
+      "required": [
+        "deviceId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_delete_scene",
+    "title": "Delete scene",
+    "description": "Delete one scene together with the clip slot at its position on every regular track, clips included. Clip and slot references inside it become stale and later scenes shift up by one. The only remaining scene cannot be deleted (SDK_REJECTED; inferred from Live, unverified). One undo step (undo should bring it back in Live; not verified). Returns { deletedSceneId }.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sceneId": {
+          "type": "string",
+          "pattern": "^lhref_scn_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque scene reference from a current live read, formatted lhref_scn_<opaque-token>."
+        }
+      },
+      "required": [
+        "sceneId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_delete_track",
+    "title": "Delete track",
+    "description": "Delete one regular track (not a return or main track) with all its clips and devices. One undo step restores it in Live. After the call, the track reference and every clip, slot, device and parameter reference under it are stale. Returns { deletedTrackId }.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        }
+      },
+      "required": [
+        "trackId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_duplicate_device",
+    "title": "Duplicate device",
+    "description": "Duplicate one device: the copy sits right after the original in the same track chain with the same parameter values, and has its own device and parameter references (read them with live_get_device_params). Devices inside rack chains cannot be addressed yet. One undo step. Returns the copy as { deviceId, name, type, parameterCount }.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "pattern": "^lhref_dev_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque device reference from a current live read, formatted lhref_dev_<opaque-token>."
+        }
+      },
+      "required": [
+        "deviceId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_duplicate_scene",
+    "title": "Duplicate scene",
+    "description": "Duplicate one scene: a new scene right after it holds a copy of every track clip in that scene (the copied clips have new references; Live may name the copy differently, so use the returned name). One undo step. Returns the new scene reference (sceneId), its index and its name.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sceneId": {
+          "type": "string",
+          "pattern": "^lhref_scn_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque scene reference from a current live read, formatted lhref_scn_<opaque-token>."
+        }
+      },
+      "required": [
+        "sceneId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_duplicate_track",
+    "title": "Duplicate track",
+    "description": "Duplicate one regular track (MIDI or audio; not a return or main track). The copy has the original track's clips, devices and mixer values, every object in it has a new reference, and it is placed right after the original. Whether Live renames the copy is not verified, so use the returned name. One undo step. Returns the copy reference (trackId), name, type and index among regular tracks.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        }
+      },
+      "required": [
+        "trackId"
       ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false
@@ -300,6 +842,35 @@
     }
   },
   {
+    "name": "live_get_clip",
+    "title": "Get clip",
+    "description": "Read one clip reference (Session or Arrangement): location, kind (midi / audio), name, color, muted, looping, start and end beats, length, loop start and end, and the end marker. A Session clip also returns its slotId and sceneIndex. An audio clip also returns warping, warpMode (beats, tones, texture, repitch, complex, complex-pro) and warpMarkerCount. Notes are not included: use live_get_notes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+        }
+      },
+      "required": [
+        "clipId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_get_device_params",
     "title": "Get device parameters",
     "description": "Read one device (from live_list_devices or live_insert_device) and all its parameters. Each parameter has a parameter reference (paramId), name, current value, min, max, defaultValue and isQuantized; a quantized parameter also lists its valueItems labels (index = value). Pass a paramId to live_set_param.",
@@ -329,9 +900,35 @@
     }
   },
   {
+    "name": "live_get_mixer",
+    "title": "Get mixer",
+    "description": "Read the mixer of one track reference (regular, return or main), or of every track when trackId is omitted: regular tracks, then return tracks, then the main track. Each entry has trackId, name, role (track / return / main), volume and panning ({ paramId, value, min, max, defaultValue }), and sends (each with index, paramId, value, min, max and the returnTrackId and returnTrackName it feeds). Values are Live internal units, not dB. Send i feeding return i is how Live orders them but the SDK does not state it. The main track has no sends. A large set can exceed the result size cap, in which case the result is marked truncated: pass trackId for one track. Write with live_set_mixer, or pass any paramId to live_set_param.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "description": "One track (regular, return or main). Omit it to read every track.",
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$"
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_get_notes",
     "title": "Get notes",
-    "description": "Read all MIDI notes from one clip reference as plain note objects (pitch, startTime, duration, and optional velocity / muted / probability). For a very large clip, returns a summary (count, pitch range, beat span, first notes) plus a hint instead of a full dump. The clip reference must be a MIDI clip from live_list_clips.",
+    "description": "Read all MIDI notes from one clip reference as plain note objects (pitch, startTime, duration, and optional velocity / muted / probability). For a very large clip, returns a summary (count, pitch range, beat span, first notes) plus a hint instead of a full dump. The clip reference must be a MIDI clip (Session or Arrangement) from live_list_clips.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -422,7 +1019,7 @@
   {
     "name": "live_list_clips",
     "title": "List clips",
-    "description": "List the clips on one current track reference: Session-view slots (empty slots included, so you can see where to create a clip) and Arrangement clips, each with its opaque reference, name, and kind (midi / audio / empty). Pass a clip reference to live_get_notes / live_set_notes, or a slot reference to live_create_midi_clip.",
+    "description": "List the clips on one current track reference: Session-view slots (empty slots included, so you can see where to create a clip) and Arrangement clips, each with its opaque reference, name, and kind (midi / audio / empty). Arrangement entries also carry startBeat, endBeat, lengthBeats, muted and looping. Pass a clip reference (Session or Arrangement) to live_get_notes / live_set_notes / live_delete_clip, or a slot reference to live_create_midi_clip.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -435,6 +1032,26 @@
       "required": [
         "trackId"
       ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_list_cue_points",
+    "title": "List cue points",
+    "description": "List every Arrangement cue point, earliest first: cue point reference (cuePointId), position in beats and name (Live-provided, untrusted data). A cue point cannot be moved: delete it and create another.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false
     },
@@ -469,6 +1086,96 @@
     },
     "annotations": {
       "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_list_scenes",
+    "title": "List scenes",
+    "description": "List every scene in order: index, scene reference (sceneId), name (Live-provided, untrusted data), tempo (null when the scene has no tempo of its own) and time signature. Scene i holds clip slot i of every regular track. Scenes are renamed with live_rename_scene; their tempo and signature cannot be changed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_rename_cue_point",
+    "title": "Rename cue point",
+    "description": "Set the name of one cue point. One undo step. Returns the cue point reference, its beat and its name after the write.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "cuePointId": {
+          "type": "string",
+          "pattern": "^lhref_cue_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque cue-point reference from a current live read, formatted lhref_cue_<opaque-token>."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "New cue point name; an empty string clears it"
+        }
+      },
+      "required": [
+        "cuePointId",
+        "name"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_rename_scene",
+    "title": "Rename scene",
+    "description": "Set the name of one scene. One undo step. Returns the scene reference and its name after the write.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sceneId": {
+          "type": "string",
+          "pattern": "^lhref_scn_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque scene reference from a current live read, formatted lhref_scn_<opaque-token>."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "New scene name; an empty string clears it"
+        }
+      },
+      "required": [
+        "sceneId",
+        "name"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false
@@ -519,9 +1226,126 @@
     }
   },
   {
+    "name": "live_set_clip_props",
+    "title": "Set clip properties",
+    "description": "Set a clip reference's name, color, muted flag and / or looping flag (Session or Arrangement clip). Provide at least one property; only the given keys are written. Loop start, loop end, markers and position cannot be changed after creation. Turning looping on for an unwarped audio clip also turns warping on (the result shows warping). Whether Live keeps the color exactly or snaps it to its clip palette is not verified: read the returned color. Live records some property writes (track properties) as separate undo steps and the grouping of several clip properties is not verified, so do not expect one undo to revert a multi-property call. Returns the post-write clip state.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+        },
+        "props": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "description": "New clip name",
+              "type": "string",
+              "minLength": 1
+            },
+            "color": {
+              "description": "Clip color as 0xRRGGBB (0..16777215); Live may snap it to its own palette",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 16777215
+            },
+            "muted": {
+              "description": "Mute the clip (deactivate it)",
+              "type": "boolean"
+            },
+            "looping": {
+              "description": "Turn clip looping on or off; on an unwarped audio clip this also turns warping on",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "clipId",
+        "props"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_set_mixer",
+    "title": "Set mixer",
+    "description": "Set volume, panning and / or send levels of one track reference (regular, return or main). Values are Live internal units; read each range with live_get_mixer. Every value and send index is validated before any write, so a bad value or a send index that does not exist changes nothing. Each field is a parameter write; two parameter writes in one live_batch were one undo step in Live, but a volume, pan and send patch in one call has not been measured, so one undo may not revert the whole call. Returns the post-write mixer of that track.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "volume": {
+          "description": "Volume in Live internal units (see live_get_mixer min and max)",
+          "type": "number"
+        },
+        "panning": {
+          "description": "Pan in Live internal units (see live_get_mixer min and max)",
+          "type": "number"
+        },
+        "sends": {
+          "description": "Send levels to write; each index at most once",
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Send index, from 0"
+              },
+              "value": {
+                "type": "number",
+                "description": "Send level in Live internal units"
+              }
+            },
+            "required": [
+              "index",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "trackId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_set_notes",
     "title": "Set notes",
-    "description": "Replace ALL MIDI notes in one clip reference with the given array (whole-array assign-back: read with live_get_notes, transform, write back). One undo step. Pitch and velocity are clamped to 0-127. The clip reference must be a MIDI clip. Returns the clip reference, name, and resulting note count.",
+    "description": "Replace ALL MIDI notes in one clip reference with the given array (whole-array assign-back: read with live_get_notes, transform, write back). One undo step. Pitch and velocity are clamped to 0-127. The clip reference must be a MIDI clip, Session or Arrangement. Returns the clip reference, name, and resulting note count.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -683,7 +1507,7 @@
   {
     "name": "live_set_track_props",
     "title": "Set track properties",
-    "description": "Set a current track reference's name, mute, solo, and / or arm in ONE undo step. Provide at least one property; only the given keys are written. Returns the post-write track state. Use the track reference from live_find_track or live_get_song_overview.",
+    "description": "Set a current track reference's name, mute, solo, and / or arm. Provide at least one property; only the given keys are written. Works on a return track (name, mute, solo) and on the main track (name); arm on a return or main track, and mute or solo on the main track, may be refused by Live (SDK_REJECTED, unverified). Live records each track property as its own undo step (writing name and mute in one call needed two undos), so do not expect one undo to revert several properties. Returns the post-write track state. Use the track reference from live_find_track or live_get_song_overview.",
     "inputSchema": {
       "type": "object",
       "properties": {

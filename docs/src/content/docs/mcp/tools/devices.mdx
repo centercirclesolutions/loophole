@@ -11,6 +11,16 @@ returns its parameters with current opaque references, so the model can immediat
 addressable in this beta. A parameter value must fall within the parameter's own
 min and max, which the tool reports and enforces.
 
+`live_duplicate_device` copies a device right after the original and `live_delete_device`
+removes one. Devices inside rack chains cannot be addressed yet.
+
 <ToolCategory
-  names={['live_list_devices', 'live_get_device_params', 'live_insert_device', 'live_set_param']}
+  names={[
+    'live_list_devices',
+    'live_get_device_params',
+    'live_insert_device',
+    'live_duplicate_device',
+    'live_delete_device',
+    'live_set_param',
+  ]}
 />
