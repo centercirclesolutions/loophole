@@ -19,7 +19,7 @@ export const getClipTool = defineTool({
     'Read one clip reference (Session or Arrangement): location, kind (midi / audio), name, color, muted, ' +
     'looping, start and end beats, length, loop start and end, and the end marker. A Session clip also ' +
     'returns its slotId and sceneIndex. An audio clip also returns warping, warpMode (beats, tones, texture, ' +
-    'repitch, complex, complex-pro) and warpMarkerCount. Notes are not included: use live_get_notes.',
+    'repitch, complex, complex-pro, or unknown for a mode this server does not recognise) and warpMarkerCount. Notes are not included: use live_get_notes.',
   inputSchema,
   annotations: {
     readOnlyHint: true,

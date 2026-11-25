@@ -63,6 +63,7 @@ import {
   type MixerSendInfo,
   type TrackMixerInfo,
   type TrackRole,
+  nameWarpMode,
   type WarpModeName,
 } from '@othmanadi/loophole-core';
 import type { V } from './resolver.js';
@@ -208,22 +209,14 @@ export function clipInfo(
 
 /** The SDK's {@link WarpMode} enum as the port's names (the enum skips 5). */
 export function warpModeName(mode: WarpMode): WarpModeName {
-  switch (mode) {
-    case WarpMode.Beats:
-      return 'beats';
-    case WarpMode.Tones:
-      return 'tones';
-    case WarpMode.Texture:
-      return 'texture';
-    case WarpMode.Repitch:
-      return 'repitch';
-    case WarpMode.Complex:
-      return 'complex';
-    case WarpMode.ComplexPro:
-      return 'complex-pro';
-    default:
-      return 'beats';
-  }
+  return nameWarpMode(mode, [
+    [WarpMode.Beats, 'beats'],
+    [WarpMode.Tones, 'tones'],
+    [WarpMode.Texture, 'texture'],
+    [WarpMode.Repitch, 'repitch'],
+    [WarpMode.Complex, 'complex'],
+    [WarpMode.ComplexPro, 'complex-pro'],
+  ]);
 }
 
 /** The audio-only fields of a {@link ClipInfo}: file path and warp state (sync getters). */

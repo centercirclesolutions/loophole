@@ -90,6 +90,8 @@ import {
   type TrackPropsPatch,
   type TrackRef,
   type TrackRole,
+  mapSendsToReturns,
+  sortCuePointsByTime,
   wrongType,
 } from '@othmanadi/loophole-core';
 import {
@@ -380,11 +382,11 @@ export class AbletonLiveBridge implements LiveBridge {
   }
 
   listCuePoints(): readonly CuePointInfo[] {
-    return this.#resolver.song.cuePoints
-      .map((cuePoint, index) =>
+    return sortCuePointsByTime(
+      this.#resolver.song.cuePoints.map((cuePoint, index) =>
         cuePointInfo(this.#references.issueCuePoint(cuePoint, index), cuePoint.time, cuePoint.name),
-      )
-      .sort((a, b) => a.time - b.time);
+      ),
+    );
   }
 
   async getTrackMixer(id: TrackId): Promise<TrackMixerInfo> {
@@ -404,22 +406,30 @@ export class AbletonLiveBridge implements LiveBridge {
   }
 
   /**
-   * One track's mixer with its references. `sends[i]` is taken to feed `returnTracks[i]`
-   * (Live's convention, inferred; a Live check confirms it).
+   * One track's mixer with its references. Which return each send feeds comes from the
+   * core rule `mapSendsToReturns` (sends follow the return order, a return track's own
+   * slot may or may not be listed; a layout it cannot tell stays unlabelled). Inferred,
+   * a Live check confirms it.
    */
   #mixerOf(track: Track<V>, role: TrackRole, index: number, key: number): Promise<TrackMixerInfo> {
     const refs = this.#references;
     const returns = this.#resolver.song.returnTracks;
+    const feeds = mapSendsToReturns({
+      role,
+      sendCount: track.mixer.sends.length,
+      returnCount: returns.length,
+      ...(role === 'return' ? { ownReturnIndex: index } : {}),
+    });
     return trackMixerInfo(track, role, {
       trackId: refs.issueTrack(track, index, role),
       volume: refs.issueMixerVolume(track.mixer.volume, key),
       panning: refs.issueMixerPanning(track.mixer.panning, key),
       sends: track.mixer.sends.map((send, sendIndex) => refs.issueMixerSend(send, key, sendIndex)),
-      returns: track.mixer.sends.map((_, sendIndex) => {
-        const target = returns[sendIndex];
-        return target === undefined
+      returns: feeds.map((returnIndex) => {
+        const target = returnIndex === null ? undefined : returns[returnIndex];
+        return returnIndex === null || target === undefined
           ? null
-          : { id: refs.issueTrack(target, sendIndex, 'return'), name: target.name };
+          : { id: refs.issueTrack(target, returnIndex, 'return'), name: target.name };
       }),
     });
   }

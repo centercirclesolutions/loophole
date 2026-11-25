@@ -119,6 +119,13 @@ export {
 } from './errors.js';
 export type { BridgeErrorCode } from './errors.js';
 
+export {
+  mapSendsToReturns,
+  nameWarpMode,
+  sortCuePointsByTime,
+  type SendLayout,
+} from './transforms/live-order.js';
+
 // Pure domain transforms.
 export {
   assertValidNote,

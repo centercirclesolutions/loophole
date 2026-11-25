@@ -69,6 +69,7 @@ import {
   type SessionReference,
   type SessionReferenceKind,
 } from './references.js';
+import { mapSendsToReturns, sortCuePointsByTime } from './transforms/live-order.js';
 import { assertValidNote, clampPitch, clampVelocity } from './transforms/notes.js';
 
 // --- internal mutable model (never leaks out of this file) ---
@@ -1320,9 +1321,9 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   listCuePoints(): readonly CuePointInfo[] {
-    return [...this.#song.cuePoints]
-      .sort((a, b) => a.time - b.time)
-      .map((cuePoint) => this.#cuePointInfo(cuePoint));
+    return sortCuePointsByTime(this.#song.cuePoints).map((cuePoint) =>
+      this.#cuePointInfo(cuePoint),
+    );
   }
 
   async getTrackMixer(id: TrackId): Promise<TrackMixerInfo> {
@@ -1719,10 +1720,9 @@ export class FakeLiveBridge implements LiveBridge {
         }
         const created: CuePointModel = { time: beat, name: name ?? '' };
         this.#identity(created);
+        // Kept in creation order on purpose: ordering by time is listCuePoints' job (the
+        // adapter reads Live's cue points the same way), so a test cannot pass without it.
         this.#song.cuePoints.push(created);
-        // Keep cue points ordered by time, the way Live presents locators; the returned
-        // id reflects the post-insert index.
-        this.#song.cuePoints.sort((a, b) => a.time - b.time);
         return this.#cuePointInfo(created);
       },
       name === undefined ? 1 : 2,
@@ -1916,8 +1916,17 @@ export class FakeLiveBridge implements LiveBridge {
 
   /** A track's full mixer as the DTO, with each send naming the return it feeds. */
   #mixerInfo(track: TrackModel, role: TrackRole): TrackMixerInfo {
+    const returns = this.#song.returnTracks;
+    const feeds = mapSendsToReturns({
+      role,
+      sendCount: track.mixer.sends.length,
+      returnCount: returns.length,
+      ownReturnIndex: returns.indexOf(track),
+    });
     const sends: MixerSendInfo[] = track.mixer.sends.map((send, sendIndex) => {
-      const target = this.#song.returnTracks[sendIndex];
+      const returnIndex = feeds[sendIndex];
+      const target =
+        returnIndex === null || returnIndex === undefined ? undefined : returns[returnIndex];
       return {
         ...this.#paramInfo(send),
         sendIndex,

@@ -24,8 +24,12 @@ export type TrackKind = 'audio' | 'midi';
  */
 export type TrackRole = 'track' | 'return' | 'main';
 
-/** The warp modes the SDK defines (its enum skips 5). */
-export type WarpModeName = 'beats' | 'tones' | 'texture' | 'repitch' | 'complex' | 'complex-pro';
+/**
+ * The warp modes the SDK defines (its enum skips 5), or `'unknown'` for a value the port
+ * does not recognise.
+ */
+export type WarpModeName =
+  'beats' | 'tones' | 'texture' | 'repitch' | 'complex' | 'complex-pro' | 'unknown';
 
 /** Where a clip lives: a Session-view clip slot or the Arrangement timeline. */
 export type ClipLocation = 'session' | 'arrangement';
