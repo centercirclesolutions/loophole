@@ -255,4 +255,67 @@ describe('identity-based recovery', () => {
     expect(named).toMatchObject({ time: 4, name: 'Verse' });
     expect(song.cuePoints[0]?.name).toBe('Verse');
   });
+
+  describe('stale references on writes', () => {
+    // The host wraps whatever a transaction callback throws in a generic Error, and a dead
+    // object throws on any property access, the way Live does for a deleted handle.
+    function cueSong() {
+      const song = {
+        tracks: [],
+        scenes: [],
+        cuePoints: [],
+        createCuePoint: async (time) => {
+          const created = { ...object(51n), time, name: '' };
+          song.cuePoints.push(created);
+          return created;
+        },
+        deleteCuePoint: async (cue) => {
+          const at = song.cuePoints.indexOf(cue);
+          if (at < 0) throw new Error('object has been deleted');
+          song.cuePoints.splice(at, 1);
+        },
+      };
+      const bridgeContext = {
+        application: { song },
+        withinTransaction: (operation) => {
+          try {
+            return operation();
+          } catch (error) {
+            throw new Error('transaction callback failed', { cause: error });
+          }
+        },
+        resources: { renderPreFxAudio: async () => '' },
+      };
+      return {
+        song,
+        bridge: new AbletonLiveBridge(bridgeContext, new ReferenceService(bridgeContext)),
+      };
+    }
+
+    it('delete_cue_point with a deleted reference is STALE_REFERENCE, not an internal error', async () => {
+      const { bridge } = cueSong();
+      const cue = await bridge.createCuePoint(8);
+      await bridge.deleteCuePoint(cue.id);
+      await expect(bridge.deleteCuePoint(cue.id)).rejects.toMatchObject({
+        code: 'STALE_REFERENCE',
+      });
+      await expect(bridge.setCuePointName(cue.id, 'x')).rejects.toMatchObject({
+        code: 'STALE_REFERENCE',
+      });
+    });
+
+    it('a dead cue point whose handle throws, still listed by the host, is STALE_REFERENCE', async () => {
+      const { song, bridge } = cueSong();
+      const cue = await bridge.createCuePoint(8);
+      const dead = song.cuePoints[0];
+      Object.defineProperty(dead, 'handle', {
+        get() {
+          throw new Error('object has been deleted');
+        },
+      });
+      await expect(bridge.deleteCuePoint(cue.id)).rejects.toMatchObject({
+        code: 'STALE_REFERENCE',
+      });
+    });
+  });
 });

@@ -90,6 +90,7 @@ import {
   type TrackPropsPatch,
   type TrackRef,
   type TrackRole,
+  isBridgeError,
   mapSendsToReturns,
   sortCuePointsByTime,
   wrongType,
@@ -204,7 +205,24 @@ export class AbletonLiveBridge implements LiveBridge {
    * runs synchronously up to its first `await`, and `body()` is that first slice), so it
    * is batched into the outer transaction's one undo step.
    */
-  async #write<T>(body: () => Promise<T>): Promise<T> {
+  async #write<T>(body: () => Promise<T>, resolve?: () => unknown): Promise<T> {
+    if (resolve === undefined) return this.#writeNow(body);
+    // Resolve the target references BEFORE the queue slot and the host transaction, so a
+    // stale reference is a STALE_REFERENCE here and never an error raised inside the
+    // host's callback (which the host may wrap in a generic error).
+    resolve();
+    try {
+      return await this.#writeNow(body);
+    } catch (error) {
+      if (isBridgeError(error)) throw error;
+      // A host error: if the target is gone by now (deleted while queued, or the SDK threw
+      // on a dead handle) the caller's mistake is a stale reference, not an internal failure.
+      resolve();
+      throw error;
+    }
+  }
+
+  async #writeNow<T>(body: () => Promise<T>): Promise<T> {
     if (this.#txDepth > 0) {
       return body();
     }
@@ -451,15 +469,18 @@ export class AbletonLiveBridge implements LiveBridge {
   }
 
   async setTrackProps(id: TrackId, props: TrackPropsPatch): Promise<TrackInfo> {
-    await this.#write(() => {
-      const { track } = this.#resolver.resolveAnyTrack(id);
-      // All four are SYNC setters; assign whichever keys are present (never await).
-      if (props.name !== undefined) track.name = props.name;
-      if (props.mute !== undefined) track.mute = props.mute;
-      if (props.solo !== undefined) track.solo = props.solo;
-      if (props.arm !== undefined) track.arm = props.arm;
-      return Promise.resolve();
-    });
+    await this.#write(
+      () => {
+        const { track } = this.#resolver.resolveAnyTrack(id);
+        // All four are SYNC setters; assign whichever keys are present (never await).
+        if (props.name !== undefined) track.name = props.name;
+        if (props.mute !== undefined) track.mute = props.mute;
+        if (props.solo !== undefined) track.solo = props.solo;
+        if (props.arm !== undefined) track.arm = props.arm;
+        return Promise.resolve();
+      },
+      () => this.#resolver.resolveAnyTrack(id),
+    );
     const { track, role } = this.#resolver.resolveAnyTrack(id);
     const mixer = await mixerInfo(track.mixer);
     return trackInfo(track, id, mixer, role);
@@ -530,10 +551,13 @@ export class AbletonLiveBridge implements LiveBridge {
 
   async duplicateTrack(id: TrackId): Promise<TrackInfo> {
     // Regular tracks only; the copy sits right after the original.
-    const created = await this.#write<Track<V>>(() => {
-      const { track } = this.#resolver.resolveTrack(id);
-      return this.#resolver.song.duplicateTrack(track);
-    });
+    const created = await this.#write<Track<V>>(
+      () => {
+        const { track } = this.#resolver.resolveTrack(id);
+        return this.#resolver.song.duplicateTrack(track);
+      },
+      () => this.#resolver.resolveTrack(id),
+    );
     const index = this.#resolver.song.tracks.findIndex(
       (track) => track === created && track.handle.id === created.handle.id,
     );
@@ -549,28 +573,37 @@ export class AbletonLiveBridge implements LiveBridge {
   }
 
   async duplicateScene(id: SceneId): Promise<SceneInfo> {
-    const created = await this.#write<Scene<V>>(() => {
-      const scene = this.#references.resolveScene(id) as Scene<V>;
-      return this.#resolver.song.duplicateScene(scene);
-    });
+    const created = await this.#write<Scene<V>>(
+      () => {
+        const scene = this.#references.resolveScene(id) as Scene<V>;
+        return this.#resolver.song.duplicateScene(scene);
+      },
+      () => this.#references.resolveScene(id),
+    );
     return this.#sceneOf(created);
   }
 
   async deleteScene(id: SceneId): Promise<void> {
     // No local guard for the last scene: Live decides whether it may be deleted.
-    await this.#write(() => {
-      const scene = this.#references.resolveScene(id) as Scene<V>;
-      return this.#resolver.song.deleteScene(scene);
-    });
+    await this.#write(
+      () => {
+        const scene = this.#references.resolveScene(id) as Scene<V>;
+        return this.#resolver.song.deleteScene(scene);
+      },
+      () => this.#references.resolveScene(id),
+    );
   }
 
   async setSceneName(id: SceneId, name: string): Promise<SceneInfo> {
-    await this.#write(() => {
-      const scene = this.#references.resolveScene(id) as Scene<V>;
-      // Scene.name is a SYNC setter.
-      scene.name = name;
-      return Promise.resolve();
-    });
+    await this.#write(
+      () => {
+        const scene = this.#references.resolveScene(id) as Scene<V>;
+        // Scene.name is a SYNC setter.
+        scene.name = name;
+        return Promise.resolve();
+      },
+      () => this.#references.resolveScene(id),
+    );
     return this.#sceneOf(this.#references.resolveScene(id) as Scene<V>);
   }
 
@@ -584,17 +617,23 @@ export class AbletonLiveBridge implements LiveBridge {
   }
 
   async deleteCuePoint(id: CuePointId): Promise<void> {
-    await this.#write(() => {
-      const cuePoint = this.#references.resolveCuePoint(id) as CuePoint<V>;
-      return this.#resolver.song.deleteCuePoint(cuePoint);
-    });
+    await this.#write(
+      () => {
+        const cuePoint = this.#references.resolveCuePoint(id) as CuePoint<V>;
+        return this.#resolver.song.deleteCuePoint(cuePoint);
+      },
+      () => this.#references.resolveCuePoint(id),
+    );
   }
 
   async deleteDevice(id: DeviceId): Promise<void> {
-    await this.#write(() => {
-      const { track, device } = this.#resolver.resolveDevice(id);
-      return track.deleteDevice(device);
-    });
+    await this.#write(
+      () => {
+        const { track, device } = this.#resolver.resolveDevice(id);
+        return track.deleteDevice(device);
+      },
+      () => this.#resolver.resolveDevice(id),
+    );
   }
 
   async duplicateDevice(id: DeviceId): Promise<DeviceSummary> {
@@ -646,37 +685,46 @@ export class AbletonLiveBridge implements LiveBridge {
 
   async setClipProps(id: ClipId, props: ClipPropsPatch): Promise<ClipInfo> {
     if (Object.keys(props).length > 0) assertValidClipProps(props);
-    await this.#write(() => {
-      const resolved = this.#resolver.resolveClip(id);
-      // name, color, muted and looping are SYNC setters on Clip; assign whichever keys are
-      // present. Enabling looping on an unwarped audio clip also enables warping (SDK rule).
-      if (props.name !== undefined) resolved.clip.name = props.name;
-      if (props.color !== undefined) resolved.clip.color = props.color;
-      if (props.muted !== undefined) resolved.clip.muted = props.muted;
-      if (props.looping !== undefined) resolved.clip.looping = props.looping;
-      return Promise.resolve();
-    });
+    await this.#write(
+      () => {
+        const resolved = this.#resolver.resolveClip(id);
+        // name, color, muted and looping are SYNC setters on Clip; assign whichever keys are
+        // present. Enabling looping on an unwarped audio clip also enables warping (SDK rule).
+        if (props.name !== undefined) resolved.clip.name = props.name;
+        if (props.color !== undefined) resolved.clip.color = props.color;
+        if (props.muted !== undefined) resolved.clip.muted = props.muted;
+        if (props.looping !== undefined) resolved.clip.looping = props.looping;
+        return Promise.resolve();
+      },
+      () => this.#resolver.resolveClip(id),
+    );
     const resolved = this.#resolver.resolveClip(id);
     return clipInfo(resolved.clip, id, resolved.location, resolved.slotId, resolved.sceneIndex);
   }
 
   async deleteTrack(id: TrackId): Promise<void> {
-    await this.#write(() => {
-      const { track } = this.#resolver.resolveTrack(id);
-      return this.#resolver.song.deleteTrack(track);
-    });
+    await this.#write(
+      () => {
+        const { track } = this.#resolver.resolveTrack(id);
+        return this.#resolver.song.deleteTrack(track);
+      },
+      () => this.#resolver.resolveTrack(id),
+    );
   }
 
   async deleteClip(id: ClipId): Promise<void> {
-    await this.#write(() => {
-      const target = this.#resolver.resolveClipForDelete(id);
-      if (target.kind === 'session') {
-        // ClipSlot.deleteClip(): empties the slot (the slot remains, reports empty).
-        return target.slot.deleteClip();
-      }
-      // Arrangement clip: Track.deleteClip(clip).
-      return target.track.deleteClip(target.clip);
-    });
+    await this.#write(
+      () => {
+        const target = this.#resolver.resolveClipForDelete(id);
+        if (target.kind === 'session') {
+          // ClipSlot.deleteClip(): empties the slot (the slot remains, reports empty).
+          return target.slot.deleteClip();
+        }
+        // Arrangement clip: Track.deleteClip(clip).
+        return target.track.deleteClip(target.clip);
+      },
+      () => this.#resolver.resolveClipForDelete(id),
+    );
   }
 
   async createArrangementMidiClip(
@@ -762,11 +810,14 @@ export class AbletonLiveBridge implements LiveBridge {
 
   async setCuePointName(id: CuePointId, name: string): Promise<CuePointInfo> {
     const cuePoints = this.#resolver.song.cuePoints;
-    await this.#write(() => {
-      const cuePoint = this.#references.resolveCuePoint(id) as (typeof cuePoints)[number];
-      cuePoint.name = name;
-      return Promise.resolve();
-    });
+    await this.#write(
+      () => {
+        const cuePoint = this.#references.resolveCuePoint(id) as (typeof cuePoints)[number];
+        cuePoint.name = name;
+        return Promise.resolve();
+      },
+      () => this.#references.resolveCuePoint(id),
+    );
     const cuePoint = this.#references.resolveCuePoint(id) as (typeof cuePoints)[number];
     return cuePointInfo(id, cuePoint.time, cuePoint.name);
   }
