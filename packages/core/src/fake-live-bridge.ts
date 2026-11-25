@@ -69,6 +69,7 @@ import {
   type SessionReference,
   type SessionReferenceKind,
 } from './references.js';
+import { sceneInfoFromSdk } from './sdk-numbers.js';
 import { mapSendsToReturns, sortCuePointsByTime } from './transforms/live-order.js';
 import { assertValidNote, clampPitch, clampVelocity } from './transforms/notes.js';
 
@@ -2064,15 +2065,16 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   #sceneInfo(scene: SceneModel): SceneInfo {
-    return {
-      id: this.#referenceFor('scene', scene),
-      name: scene.name,
-      // The SDK getter is typed `number`, so the fake never reports null: a scene without
-      // a tempo of its own reports the Set tempo, one possible Live answer (unverified).
-      tempo: scene.tempo ?? this.#song.tempo,
-      signatureNumerator: scene.signatureNumerator,
-      signatureDenominator: scene.signatureDenominator,
-    };
+    // Shaped like the SDK getters in Live 12.4.25: tempo is -1 for a scene with no tempo of
+    // its own, and the signature members are BigInt (-1n when unset). The core converter is
+    // the same one the real adapter uses.
+    return sceneInfoFromSdk(
+      this.#referenceFor('scene', scene),
+      scene.name,
+      scene.tempo ?? -1,
+      BigInt(scene.signatureNumerator),
+      BigInt(scene.signatureDenominator),
+    );
   }
 
   #cuePointInfo(cuePoint: CuePointModel): CuePointInfo {

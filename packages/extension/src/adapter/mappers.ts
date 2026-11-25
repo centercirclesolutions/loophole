@@ -64,6 +64,8 @@ import {
   type TrackMixerInfo,
   type TrackRole,
   nameWarpMode,
+  sceneInfoFromSdk,
+  sdkNumber,
   type WarpModeName,
 } from '@othmanadi/loophole-core';
 import type { V } from './resolver.js';
@@ -193,7 +195,7 @@ export function clipInfo(
     loopStart: clip.loopStart,
     loopEnd: clip.loopEnd,
     endMarker: clip.endMarker,
-    color: clip.color,
+    color: sdkNumber(clip.color),
     muted: clip.muted,
   };
   if (location === 'session') {
@@ -365,18 +367,19 @@ export async function mixerInfo(mixer: TrackMixer<V>): Promise<MixerInfo> {
 // --- scenes / cue points ---
 
 /**
- * Map a live {@link Scene} to a {@link SceneInfo}. All getters are sync. `Scene.tempo` is
- * typed `number` and the SDK has no way to tell a scene's own tempo from a fallback, so the
- * number is passed through as is (what Live returns for a scene without a tempo is unverified).
+ * Map a live {@link Scene} to a {@link SceneInfo}. All getters are sync. Proven in Live
+ * 12.4.25: `tempo` is -1 for a scene without a tempo of its own, and the signature members
+ * arrive as BigInt (-1n when unset) although the typings say `number`. The conversion lives
+ * in core ({@link sceneInfoFromSdk}) so the fake exercises the same code.
  */
 export function sceneInfo(scene: Scene<V>, id: SceneId): SceneInfo {
-  return {
+  return sceneInfoFromSdk(
     id,
-    name: scene.name,
-    tempo: scene.tempo,
-    signatureNumerator: scene.signatureNumerator,
-    signatureDenominator: scene.signatureDenominator,
-  };
+    scene.name,
+    scene.tempo,
+    scene.signatureNumerator,
+    scene.signatureDenominator,
+  );
 }
 
 /**

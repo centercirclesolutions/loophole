@@ -92,7 +92,8 @@ function resolveSections(
   });
 }
 
-function sceneTimeSig(numerator: number, denominator: number): TimeSig | undefined {
+function sceneTimeSig(numerator: number | null, denominator: number | null): TimeSig | undefined {
+  if (numerator === null || denominator === null) return undefined;
   return numerator === 4 && denominator === 4 ? undefined : { num: numerator, den: denominator };
 }
 

@@ -73,14 +73,39 @@ describe('song structure tools over MCP', () => {
       [2, 'Chorus'],
     ]);
     expect(scenes[0]).toMatchObject({
-      // The SDK types Scene.tempo as a number, so the fake reports the Set tempo, never null.
-      tempo: live.getSongOverview().tempo,
+      // Live reports -1 for a scene without a tempo of its own; core maps it to null.
+      tempo: null,
       signatureNumerator: 4,
       signatureDenominator: 4,
     });
     expect(String(scenes[0]?.sceneId)).toMatch(/^lhref_scn_/);
     expect(live.transactionCount).toBe(0);
     assertNoForbiddenShapes(res);
+    // The transport must not have dropped a value as non-JSON (Live returns BigInt signatures).
+    const meta = res.structuredContent?._meta as
+      { loopholeResult?: { reasons?: string[] } } | undefined;
+    expect(meta?.loopholeResult?.reasons ?? []).not.toContain('non_json_value');
+  });
+
+  it('a bridge that leaks the raw SDK BigInt is caught by the scan and the transport', async () => {
+    const leaky = FakeLiveBridge.seededSession();
+    const real = leaky.listScenes();
+    leaky.listScenes = () =>
+      real.map((scene) => ({
+        ...scene,
+        signatureNumerator: -1n as unknown as number,
+        signatureDenominator: -1n as unknown as number,
+      }));
+    const c = await connect(leaky);
+    try {
+      const res = await callTool(c.client, 'live_list_scenes', {});
+      const meta = res.structuredContent?._meta as
+        { loopholeResult?: { reasons?: string[] } } | undefined;
+      expect(meta?.loopholeResult?.reasons).toContain('non_json_value');
+      expect(() => assertNoForbiddenShapes({ signatureNumerator: -1n })).toThrow(/bigint/i);
+    } finally {
+      await c.close();
+    }
   });
 
   it('live_create_scene inserts at an index, defaults to the end, and rejects one past the end', async () => {

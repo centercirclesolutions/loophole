@@ -93,6 +93,7 @@ import {
   mapSendsToReturns,
   sortCuePointsByTime,
   wrongType,
+  sdkNumber,
 } from '@othmanadi/loophole-core';
 import {
   clipInfo,
@@ -217,10 +218,10 @@ export class AbletonLiveBridge implements LiveBridge {
     const tracks = song.tracks;
     return {
       tempo: song.tempo,
-      rootNote: song.rootNote,
+      rootNote: sdkNumber(song.rootNote),
       scaleName: song.scaleName,
       scaleMode: song.scaleMode,
-      scaleIntervals: [...song.scaleIntervals],
+      scaleIntervals: [...song.scaleIntervals].map((interval) => sdkNumber(interval)),
       gridQuantization: gridLabel(song.gridQuantization),
       gridIsTriplet: song.gridIsTriplet,
       trackCount: tracks.length,

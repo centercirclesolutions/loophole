@@ -11,6 +11,7 @@
  */
 
 // The seam: port + fake.
+export { sdkNumber, sceneInfoFromSdk } from './sdk-numbers.js';
 export type { LiveBridge } from './live-bridge.js';
 export { FakeLiveBridge } from './fake-live-bridge.js';
 

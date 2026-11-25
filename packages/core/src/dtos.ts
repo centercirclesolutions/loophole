@@ -349,14 +349,12 @@ export interface DeviceSummary {
 export interface SceneInfo {
   readonly id: SceneId;
   readonly name: string;
-  /**
-   * The number the SDK reports for the scene. A scene without a tempo of its own may still
-   * report a number (the Set tempo or a placeholder; unverified), so it is not proof of an
-   * override.
-   */
-  readonly tempo: number;
-  readonly signatureNumerator: number;
-  readonly signatureDenominator: number;
+  /** The scene's own tempo in BPM, or null when it has none (Live reports -1; proven in Live 12.4.25). */
+  readonly tempo: number | null;
+  /** The scene's own time signature numerator, or null when it has none (Live reports -1n). */
+  readonly signatureNumerator: number | null;
+  /** The scene's own time signature denominator, or null when it has none (Live reports -1n). */
+  readonly signatureDenominator: number | null;
 }
 
 /** An Arrangement cue point (marker). */
