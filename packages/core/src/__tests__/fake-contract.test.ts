@@ -578,3 +578,35 @@ function captured(fn: () => unknown): unknown {
     return error;
   }
 }
+
+describe('FakeLiveBridge.transaction depth matches the adapter', () => {
+  it('a mutation started after an await inside the callback escapes the transaction', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const before = bridge.transactionCount;
+    // The callback is synchronous (as required) but its promise chain awaits before the
+    // second write. In Live that write is outside withinTransaction and gets its own undo
+    // step; the fake must show the same: transaction (1) + escaped write (1) = 2.
+    await bridge.transaction(() => bridge.setTempo(101).then(() => bridge.setTempo(102)));
+    expect(bridge.transactionCount).toBe(before + 2);
+  });
+
+  it('writes initiated synchronously in the callback collapse into one undo step', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const before = bridge.transactionCount;
+    await bridge.transaction(() => Promise.all([bridge.setTempo(101), bridge.setTempo(102)]));
+    expect(bridge.transactionCount).toBe(before + 1);
+  });
+
+  it('still rolls back everything when the group rejects', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const tempo = bridge.getSongOverview().tempo;
+    const before = bridge.transactionCount;
+    await expect(
+      bridge.transaction(() =>
+        Promise.all([bridge.setTempo(101), Promise.reject(new Error('refused'))]),
+      ),
+    ).rejects.toThrow('refused');
+    expect(bridge.getSongOverview().tempo).toBe(tempo);
+    expect(bridge.transactionCount).toBe(before);
+  });
+});

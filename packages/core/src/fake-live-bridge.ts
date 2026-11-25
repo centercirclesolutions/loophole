@@ -1498,6 +1498,11 @@ export class FakeLiveBridge implements LiveBridge {
     this.#transactionSnapshot = snapshot;
     this.#txDepth += 1;
 
+    // Like the adapter, the depth is raised only while the SYNCHRONOUS callback runs and
+    // lowered as soon as it returns. A mutation initiated after an await inside the
+    // callback therefore runs at depth 0 and counts as its own undo step, which is what
+    // happens in Live (it escapes `withinTransaction`). The snapshot is kept until the
+    // returned promise settles so a rejection still rolls everything back.
     let result: Promise<T>;
     try {
       const returned = fn();
@@ -1514,21 +1519,20 @@ export class FakeLiveBridge implements LiveBridge {
       // one call = one undo. The aborted transaction commits no undo step.
       this.#song = cloneSong(snapshot);
       this.#transactionSnapshot = null;
-      this.#txDepth -= 1;
       throw error;
+    } finally {
+      this.#txDepth -= 1;
     }
 
     try {
       const value = await result;
       this.#transactionSnapshot = null;
-      this.#txDepth -= 1;
       // The whole group is ONE user-facing undo step.
       this.#undoSteps += 1;
       return value;
     } catch (error) {
       this.#song = cloneSong(snapshot);
       this.#transactionSnapshot = null;
-      this.#txDepth -= 1;
       throw error;
     }
   }
