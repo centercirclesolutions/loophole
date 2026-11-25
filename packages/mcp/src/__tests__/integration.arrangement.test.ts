@@ -64,6 +64,31 @@ describe('Arrangement tools over MCP', () => {
     expect(live.transactionCount).toBe(2);
   });
 
+  it('refuses a clip overlapping an existing one, then accepts it after the range is cleared', async () => {
+    const first = await callTool(conn.client, 'live_create_arrangement_midi_clip', {
+      trackId: drums,
+      startBeat: 8,
+      lengthBeats: 4,
+    });
+    expect(first.isError).toBeFalsy();
+    const before = live.transactionCount;
+    const overlap = await callTool(conn.client, 'live_create_arrangement_midi_clip', {
+      trackId: drums,
+      startBeat: 10,
+      lengthBeats: 4,
+    });
+    expect(resultCode(overlap)).toBe('BAD_INPUT');
+    expect(JSON.stringify(overlap)).toContain('live_clear_arrangement_range');
+    expect(live.transactionCount).toBe(before);
+    // A clip that only touches is fine.
+    const touching = await callTool(conn.client, 'live_create_arrangement_midi_clip', {
+      trackId: drums,
+      startBeat: 12,
+      lengthBeats: 4,
+    });
+    expect(touching.isError).toBeFalsy();
+  });
+
   it('lists the new clip as an Arrangement entry with length, muted and looping', async () => {
     await callTool(conn.client, 'live_create_arrangement_midi_clip', {
       trackId: drums,

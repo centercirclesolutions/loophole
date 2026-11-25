@@ -8,6 +8,8 @@
 
 import { z } from 'zod';
 
+import { runCreateArrangementMidiClip } from '@othmanadi/loophole-core';
+
 import { defineTool } from '../registry.js';
 import { ok } from '../../result/ok.js';
 import { BeatPosition, TrackReference } from '../../schemas/primitives.js';
@@ -27,8 +29,9 @@ export const createArrangementMidiClipTool = defineTool({
     'Create an empty MIDI clip on the Arrangement timeline of a MIDI track, starting at startBeat for ' +
     'lengthBeats (minimum 0.25). One undo step; adding notes afterwards with live_set_notes is a second ' +
     'undo step. The track must be a regular MIDI track (an audio, return or main track gives WRONG_TYPE). ' +
-    'What happens when the new clip overlaps an existing one is not verified in Live: call live_list_clips ' +
-    'afterwards if overlap is possible. Returns the new clip reference and its start and end beats.',
+    'A clip that would overlap an existing Arrangement clip on the track is refused (BAD_INPUT, nothing ' +
+    'written) because what Live does with an overlap is not verified: clear the range first with ' +
+    'live_clear_arrangement_range, or choose a free position. A clip that only touches another is allowed. Returns the new clip reference and its start and end beats.',
   inputSchema,
   annotations: {
     readOnlyHint: false,
@@ -38,7 +41,8 @@ export const createArrangementMidiClipTool = defineTool({
     openWorldHint: false,
   },
   handle: async (args, bridge) => {
-    const clip = await bridge.createArrangementMidiClip(
+    const clip = await runCreateArrangementMidiClip(
+      bridge,
       args.trackId,
       args.startBeat,
       args.lengthBeats,

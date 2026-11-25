@@ -4,6 +4,8 @@
  * left after a clear, and which Session slot a deleted clip leaves behind.
  */
 
+import type { ArrangementClipInfo, ClipInfo } from '../dtos.js';
+import { badInput } from '../errors.js';
 import type { ClipId, ClipSlotId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 
@@ -21,6 +23,45 @@ export interface DeleteClipResult {
   readonly deletedClipId: ClipId;
   /** The slot a deleted Session clip leaves empty; absent for an Arrangement clip. */
   readonly slotId?: ClipSlotId;
+}
+
+/**
+ * Create an empty Arrangement MIDI clip, refusing a clip that would overlap an existing
+ * Arrangement clip on the track. What Live does with an overlap (replace the overlapped
+ * region, split, or refuse) is unverified, and a silent overwrite would be destructive, so
+ * the check is made here against the clip list and the caller must clear the range first
+ * (live_clear_arrangement_range). Clips that only touch (one ends where the next starts)
+ * do not overlap. The check runs before any write is queued.
+ */
+export async function runCreateArrangementMidiClip(
+  bridge: LiveBridge,
+  trackId: TrackId,
+  startBeat: number,
+  lengthBeats: number,
+): Promise<ClipInfo> {
+  // Let the bridge report a wrong-type track (audio, return, main) itself: the overlap
+  // check below only applies to MIDI tracks, and WRONG_TYPE must not turn into BAD_INPUT.
+  const info = bridge.listTracks().find((entry) => entry.id === trackId);
+  if (info === undefined || info.kind !== 'midi') {
+    return bridge.createArrangementMidiClip(trackId, startBeat, lengthBeats);
+  }
+  const endBeat = startBeat + lengthBeats;
+  const overlapping = bridge
+    .listClips(trackId)
+    .filter(
+      (entry): entry is ArrangementClipInfo =>
+        entry.location === 'arrangement' && entry.startTime < endBeat && startBeat < entry.endTime,
+    );
+  if (overlapping.length > 0) {
+    const spans = overlapping
+      .map((entry) => `${String(entry.startTime)}..${String(entry.endTime)}`)
+      .join(', ');
+    throw badInput(
+      `A clip from beat ${String(startBeat)} to ${String(endBeat)} would overlap ${String(overlapping.length)} existing Arrangement clip(s) on this track (${spans}).`,
+      'Clear the range first with live_clear_arrangement_range, or pick a free position.',
+    );
+  }
+  return bridge.createArrangementMidiClip(trackId, startBeat, lengthBeats);
 }
 
 /**

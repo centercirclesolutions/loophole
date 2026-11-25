@@ -187,7 +187,11 @@ export type { MixerRanges } from './handlers/mixer.js';
 export { assertValidClipProps, MAX_CLIP_COLOR, runSetClipProps } from './handlers/clip-props.js';
 
 // Arrangement tools.
-export { runClearArrangementRange, runDeleteClip } from './handlers/arrangement.js';
+export {
+  runClearArrangementRange,
+  runCreateArrangementMidiClip,
+  runDeleteClip,
+} from './handlers/arrangement.js';
 export type { ClearRangeResult, DeleteClipResult } from './handlers/arrangement.js';
 
 // Scale Lock.
