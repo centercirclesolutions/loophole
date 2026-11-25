@@ -387,8 +387,9 @@ export interface LiveBridge {
 
   /**
    * Clear the Arrangement timeline of a track over a beat range, deleting clips fully
-   * inside it and TRUNCATING clips that overlap a boundary (matching
-   * `Track.clearClipsInRange(startTime, endTime)`). Resolves when done. Backs
+   * inside it, TRUNCATING a clip that overlaps one boundary and
+   * SPLITTING a clip that spans the whole range (head keeps its reference, tail is a new
+   * clip; proven in Live 12.4.25), matching `Track.clearClipsInRange(startTime, endTime)`. Resolves when done. Backs
    * Session-to-Song cleaning the target range before it writes the new arrangement.
    *
    * @throws BridgeError `STALE_REFERENCE` if the track is gone, `WRONG_TYPE` if the id

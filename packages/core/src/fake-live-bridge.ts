@@ -2160,10 +2160,9 @@ function alignScenesAndSlots(song: SongModel): void {
  * keeps unchanged are returned by reference, truncated clips are new objects.
  *
  * A clip that spans the whole range (starts before `start` and ends after `end`) is
- * truncated to the portion before `start`; the SDK would split it into two, but the
- * fake's only caller (Session-to-Song clearing a target range before it writes) does
- * not depend on the split, so this keeps the model simple and the truncate-not-delete
- * contract intact.
+ * SPLIT, as Live 12.4.25 does (proven: clearing 4..8 of a 0..16 clip left 0..4 with the
+ * old reference and 8..16 as a new clip with a new reference). The head keeps the clip's
+ * identity; the tail is a copy with a fresh identity.
  */
 function clearRange(clips: readonly ClipModel[], start: number, end: number): ClipModel[] {
   const out: ClipModel[] = [];
@@ -2179,7 +2178,28 @@ function clearRange(clips: readonly ClipModel[], start: number, end: number): Cl
     if (fullyInside) {
       continue;
     }
-    // Overlaps a boundary: truncate to the surviving region.
+    if (clipStart < start && clipEnd > end) {
+      // Spans the whole range: split. The head is the original clip (same identity), the
+      // tail a new clip starting at `end`.
+      out.push({
+        ...clip,
+        duration: start - clipStart,
+        loopEnd: start,
+        endMarker: start,
+      });
+      const { identity: _identity, ...rest } = clip;
+      out.push({
+        ...rest,
+        notes: structuredClone(clip.notes),
+        startTime: end,
+        duration: clipEnd - end,
+        loopStart: end,
+        loopEnd: clipEnd,
+        endMarker: clipEnd,
+      });
+      continue;
+    }
+    // Overlaps one boundary: truncate to the surviving region.
     let newStart = clipStart;
     let newEnd = clipEnd;
     if (clipStart < start) {

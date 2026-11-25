@@ -476,15 +476,19 @@ describe('retained independent bridge contracts', () => {
     expect(left).toHaveLength(1);
     expect(left[0]).toMatchObject({ startTime: 8, duration: 4, endTime: 12 });
   });
-  it('cuts a clip that spans the whole range to its head (an unverified Live outcome)', async () => {
+  it('splits a clip that spans the whole range (proven in Live 12.4.25)', async () => {
     const bridge = FakeLiveBridge.seeded();
     const track = trackAt(bridge, 1);
     await bridge.clearClipsInRange(track, 0, 8);
-    await bridge.createArrangementMidiClip(track, 0, 16);
+    const original = (await bridge.createArrangementMidiClip(track, 0, 16)) as { id: ClipId };
     await bridge.clearClipsInRange(track, 4, 8);
     const left = bridge.listClips(track).filter((clip) => clip.location === 'arrangement');
-    expect(left).toHaveLength(1);
-    expect(left[0]).toMatchObject({ startTime: 0, duration: 4, endTime: 4 });
+    expect(left).toHaveLength(2);
+    // The head keeps the original reference; the tail is a new clip with a new reference.
+    expect(left[0]).toMatchObject({ id: original.id, startTime: 0, duration: 4, endTime: 4 });
+    expect(left[1]).toMatchObject({ startTime: 8, duration: 8, endTime: 16 });
+    expect(left[1]?.id).not.toBe(original.id);
+    expect(() => bridge.getClip(original.id)).not.toThrow();
   });
   it('leaves a clip fully outside the range untouched', async () => {
     const bridge = FakeLiveBridge.seeded();

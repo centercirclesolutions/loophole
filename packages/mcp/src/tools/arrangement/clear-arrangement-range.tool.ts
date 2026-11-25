@@ -30,8 +30,9 @@ export const clearArrangementRangeTool = defineTool({
   title: 'Clear Arrangement range',
   description:
     'Delete the Arrangement clips of one track between startBeat and endBeat. Clips fully inside the range ' +
-    'are removed; a clip crossing an edge is truncated to the part outside the range (a clip spanning the ' +
-    'whole range may be split or cut to its head: not verified in Live). Destructive: undo should bring ' +
+    'are removed; a clip crossing one edge is truncated to the part outside the range, and a clip spanning the ' +
+    'whole range is split in two: the part before startBeat keeps its reference, the part after endBeat is ' +
+    'a new clip with a new reference (proven in Live 12.4.25). Destructive: undo should bring ' +
     'the clips back in Live (not verified). Works on any regular track. Returns { trackId, startBeat, endBeat, remainingClips } where ' +
     'remainingClips counts the Arrangement clips left on the whole track.',
   inputSchema,

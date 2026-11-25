@@ -90,6 +90,15 @@ describe('runClearArrangementRange', () => {
     expect(result).toMatchObject({ trackId: bass, startBeat: 16, endBeat: 28 });
   });
 
+  it('counts both halves of a clip that spans the range (a split, proven in Live 12.4.25)', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const bass = track(bridge, 'Bass');
+    await runClearArrangementRange(bridge, bass, 0, 8);
+    await bridge.createArrangementMidiClip(bass, 0, 16);
+    const result = await runClearArrangementRange(bridge, bass, 4, 8);
+    expect(result.remainingClips).toBe(2);
+  });
+
   it('counts after the write, not before it', async () => {
     const bridge = FakeLiveBridge.seeded();
     const bass = track(bridge, 'Bass');
