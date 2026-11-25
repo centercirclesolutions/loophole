@@ -2,7 +2,7 @@
  * Integration coverage for the tool catalogue over the MCP wire.
  *
  * A real `Client` lists the tools of a real `buildServer(FakeLiveBridge)` over an
- * in-memory transport, and we assert the published catalogue: exactly 22 tools,
+ * in-memory transport, and we assert the published catalogue: exactly 35 tools,
  * the right names, a valid JSON-Schema `inputSchema` per tool, and the annotation
  * hints (readOnly for the reads only; destructive only for the delete and clear tools;
  * always closed-world). This catches tool-registration regressions and
@@ -15,7 +15,14 @@ import { FakeLiveBridge } from '@othmanadi/loophole-core';
 import { connect, EXPECTED_TOOL_NAMES, type Connected } from './harness.js';
 
 /** The tools that delete or clear something; every other tool must not be destructive. */
-const DESTRUCTIVE_TOOLS = new Set(['live_clear_arrangement_range', 'live_delete_clip']);
+const DESTRUCTIVE_TOOLS = new Set([
+  'live_clear_arrangement_range',
+  'live_delete_clip',
+  'live_delete_track',
+  'live_delete_scene',
+  'live_delete_cue_point',
+  'live_delete_device',
+]);
 
 const READ_TOOLS = new Set([
   'live_get_song_overview',
@@ -26,6 +33,8 @@ const READ_TOOLS = new Set([
   'live_list_devices',
   'live_get_device_params',
   'live_get_mixer',
+  'live_list_scenes',
+  'live_list_cue_points',
 ]);
 
 describe('listTools over MCP', () => {
@@ -40,7 +49,7 @@ describe('listTools over MCP', () => {
 
   it('returns exactly 15 tools with the right names in a stable order', async () => {
     const { tools } = await conn.client.listTools();
-    expect(tools).toHaveLength(22);
+    expect(tools).toHaveLength(35);
     expect(tools.map((t) => t.name)).toEqual([...EXPECTED_TOOL_NAMES]);
   });
 
@@ -109,16 +118,27 @@ describe('listTools over MCP', () => {
       'live_batch',
       'live_clear_arrangement_range',
       'live_set_clip_props',
+      'live_rename_scene',
+      'live_rename_cue_point',
     ]) {
       expect(byName.get(name)?.annotations?.idempotentHint, `${name} idempotent`).toBe(true);
     }
-    // Create/insert: each call adds another object.
+    // Create, duplicate, insert and delete: each call changes the Set again (or fails stale).
     for (const name of [
       'live_create_track',
       'live_create_midi_clip',
       'live_create_arrangement_midi_clip',
       'live_delete_clip',
       'live_insert_device',
+      'live_duplicate_track',
+      'live_create_scene',
+      'live_duplicate_scene',
+      'live_create_cue_point',
+      'live_duplicate_device',
+      'live_delete_track',
+      'live_delete_scene',
+      'live_delete_cue_point',
+      'live_delete_device',
     ]) {
       expect(byName.get(name)?.annotations?.idempotentHint, `${name} not idempotent`).toBe(false);
     }

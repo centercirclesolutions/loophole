@@ -19,7 +19,7 @@ export const deleteClipTool = defineTool({
   name: 'live_delete_clip',
   title: 'Delete clip',
   description:
-    'Delete one clip by its reference (Session or Arrangement). One undo step restores it. After the call the ' +
+    'Delete one clip by its reference (Session or Arrangement). One undo step (undo should bring it back in Live; not verified). After the call the ' +
     'clip reference is stale. A deleted Session clip leaves its slot empty and the result names that slot ' +
     '(slotId), which can take a new clip; an Arrangement clip has no slot. Returns { deletedClipId, slotId? }.',
   inputSchema,

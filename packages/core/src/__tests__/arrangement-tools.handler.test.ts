@@ -20,12 +20,12 @@ function arrangementCount(bridge: FakeLiveBridge, id: TrackId): number {
 describe('runClearArrangementRange', () => {
   it('reports the Arrangement clips left on the track, not the whole clip list', async () => {
     const bridge = FakeLiveBridge.seeded();
-    const bass = track(bridge, 'Bass'); // one session clip, one arrangement clip at 0..8
+    const bass = track(bridge, 'Bass'); // a session clip plus an empty slot, one arrangement clip at 0..8
     await bridge.createArrangementMidiClip(bass, 16, 4);
     await bridge.createArrangementMidiClip(bass, 24, 4);
-    expect(bridge.listClips(bass).length).toBe(4); // 1 session + 3 arrangement
+    expect(bridge.listClips(bass).length).toBe(5); // 2 session slots + 3 arrangement
     const result = await runClearArrangementRange(bridge, bass, 16, 28);
-    // Mutation guard: counting listClips().length (4) or session entries would give 2 or 4.
+    // Mutation guard: counting listClips().length (5) or session entries would give 2 or 5.
     expect(result.remainingClips).toBe(1);
     expect(result.remainingClips).toBe(arrangementCount(bridge, bass));
     expect(result).toMatchObject({ trackId: bass, startBeat: 16, endBeat: 28 });

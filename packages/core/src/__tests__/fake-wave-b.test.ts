@@ -298,8 +298,8 @@ describe('cue points, transactions, and fixtures', () => {
         session.clearClipsInRange(trackAt(session, 0), 0, 64),
         session.createArrangementMidiClip(trackAt(session, 0), 0, 16),
         session.createArrangementMidiClip(trackAt(session, 0), 16, 16),
-        session.createCuePoint(0, 'Intro'),
-        session.createCuePoint(16, 'Verse'),
+        session.createCuePoint(0),
+        session.createCuePoint(16),
       ]),
     );
     expect(session.transactionCount).toBe(1);
@@ -487,10 +487,22 @@ describe('retained independent bridge contracts', () => {
     await bridge.createCuePoint(32, 'Outro');
     expect((await bridge.createCuePoint(8, 'Intro')).id).toMatch(/^lhref_cue_/);
   });
-  it('createCuePoint commits exactly one undo step', async () => {
+  it('an unnamed createCuePoint commits one undo step and a named one commits two', async () => {
     const bridge = FakeLiveBridge.seeded();
-    await bridge.createCuePoint(4, 'A');
+    await bridge.createCuePoint(4);
     expect(bridge.transactionCount).toBe(1);
+    const named = await bridge.createCuePoint(8, 'A');
+    expect(named.name).toBe('A');
+    // Create, then rename: the SDK cannot do both in one transaction.
+    expect(bridge.transactionCount).toBe(3);
+  });
+  it('a named createCuePoint cannot join a transaction, like the adapter', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    await expect(
+      bridge.transaction(() => Promise.all([bridge.createCuePoint(0, 'Intro')])),
+    ).rejects.toSatisfy((e: unknown) => isBridgeErrorOfCode(e, 'BAD_INPUT'));
+    expect(bridge.transactionCount).toBe(0);
+    expect(bridge.listCuePoints()).toEqual([]);
   });
   it('a Session-to-Song-style build (clear + creates + cue points) is one undo', async () => {
     const bridge = FakeLiveBridge.seededSession();
@@ -498,7 +510,7 @@ describe('retained independent bridge contracts', () => {
       Promise.all([
         bridge.clearClipsInRange(trackAt(bridge, 0), 0, 64),
         bridge.createArrangementMidiClip(trackAt(bridge, 0), 0, 16),
-        bridge.createCuePoint(0, 'Intro'),
+        bridge.createCuePoint(0),
       ]),
     );
     expect(bridge.transactionCount).toBe(1);

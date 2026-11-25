@@ -169,6 +169,16 @@ export { DEFAULT_CLIP_PALETTE, detectIssues, planFixes } from './transforms/jani
 // pure transforms above. They stay SDK-free, so the same handlers run against
 // FakeLiveBridge in tests and the real adapter in the extension host.
 
+// Song structure.
+export {
+  assertValidSceneIndex,
+  runCreateScene,
+  runCreateTrack,
+  runDuplicateScene,
+  runDuplicateTrack,
+} from './handlers/structure.js';
+export type { Placed } from './handlers/structure.js';
+
 // Mixer.
 export { mixerRangesOf, validateMixerPatch } from './handlers/mixer.js';
 export type { MixerRanges } from './handlers/mixer.js';

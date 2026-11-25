@@ -135,6 +135,8 @@ const OPAQUE_REFERENCE_PATTERN = /^lhref_(trk|scn|cue|slot|clip|dev|param)_[A-Za
 
 /** Validate all object-reference fields while leaving numeric domain metadata intact. */
 function assertOpaqueReference(value: unknown, path: string): void {
+  // An absent reference (an empty slot's clipId) is null: it carries no handle.
+  if (value === null) return;
   if (typeof value !== 'string') {
     if (typeof value === 'number' || typeof value === 'bigint') {
       throw new Error(`Forbidden numeric id/reference at ${path} (= ${String(value)})`);
@@ -159,11 +161,22 @@ export const EXPECTED_TOOL_NAMES = [
   'live_list_devices',
   'live_get_device_params',
   'live_get_mixer',
+  'live_list_scenes',
+  'live_list_cue_points',
   'live_set_tempo',
   'live_set_track_props',
   'live_set_mixer',
   'live_set_notes',
   'live_create_track',
+  'live_duplicate_track',
+  'live_delete_track',
+  'live_create_scene',
+  'live_duplicate_scene',
+  'live_rename_scene',
+  'live_delete_scene',
+  'live_create_cue_point',
+  'live_rename_cue_point',
+  'live_delete_cue_point',
   'live_create_midi_clip',
   'live_create_arrangement_midi_clip',
   'live_clear_arrangement_range',
@@ -171,6 +184,8 @@ export const EXPECTED_TOOL_NAMES = [
   'live_set_clip_props',
   'live_set_param',
   'live_insert_device',
+  'live_duplicate_device',
+  'live_delete_device',
   'live_render_track',
   'live_batch',
 ] as const;

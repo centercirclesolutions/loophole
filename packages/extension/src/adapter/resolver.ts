@@ -152,7 +152,18 @@ export class Resolver {
     return clip;
   }
 
-  resolveDevice(id: DeviceId): { device: Device<V>; trackIndex: number; deviceIndex: number } {
+  /**
+   * Resolve a device to itself and its container. Today the container is always a track
+   * (regular, return or main); devices inside rack chains are not addressable until the
+   * chain reference kind lands, at which point this is where `device.parent` or a
+   * recursive scan would pick the chain. `trackIndex` is the track's locator key.
+   */
+  resolveDevice(id: DeviceId): {
+    device: Device<V>;
+    track: Track<V>;
+    trackIndex: number;
+    deviceIndex: number;
+  } {
     const device = this.#references.resolveDevice(id) as Device<V>;
     const groups: { track: Track<V>; key: number }[] = [
       ...this.song.tracks.map((track, index) => ({ track, key: index })),
@@ -164,7 +175,7 @@ export class Resolver {
     ];
     for (const { track, key } of groups) {
       const deviceIndex = this.#indexOf(track.devices, device);
-      if (deviceIndex >= 0) return { device, trackIndex: key, deviceIndex };
+      if (deviceIndex >= 0) return { device, track, trackIndex: key, deviceIndex };
     }
     throw staleReference(id);
   }

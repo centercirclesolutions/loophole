@@ -37,6 +37,8 @@ const CLIP_REFERENCE = 'lhref_clip_0123456789abcdef';
 const CLIP_SLOT_REFERENCE = 'lhref_slot_0123456789abcdef';
 const DEVICE_REFERENCE = 'lhref_dev_0123456789abcdef';
 const PARAMETER_REFERENCE = 'lhref_param_0123456789abcdef';
+const SCENE_REFERENCE = 'lhref_scn_0123456789abcdef';
+const CUE_REFERENCE = 'lhref_cue_0123456789abcdef';
 
 /**
  * One case per tool, keyed by tool name. Every tool in `collectTools()` must have
@@ -402,6 +404,97 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
         expectedPath: ['volume'],
       },
       { label: 'an unknown key (strict)', args: { trackId: TRACK_REFERENCE, gain: 1 } },
+    ],
+  },
+  live_duplicate_track: {
+    valid: { trackId: TRACK_REFERENCE },
+    invalid: [
+      { label: 'a clip reference as the track', args: { trackId: CLIP_REFERENCE } },
+      { label: 'a missing trackId', args: {} },
+    ],
+  },
+  live_delete_track: {
+    valid: { trackId: TRACK_REFERENCE },
+    invalid: [
+      { label: 'a scene reference as the track', args: { trackId: SCENE_REFERENCE } },
+      { label: 'an unknown key (strict)', args: { trackId: TRACK_REFERENCE, force: true } },
+    ],
+  },
+  live_list_scenes: {
+    valid: {},
+    invalid: [{ label: 'an unknown key (strict)', args: { limit: 1 } }],
+  },
+  live_create_scene: {
+    valid: { index: 1 },
+    invalid: [
+      { label: 'an index below -1', args: { index: -2 }, expectedPath: ['index'] },
+      { label: 'a fractional index', args: { index: 0.5 }, expectedPath: ['index'] },
+      { label: 'a non-numeric index', args: { index: 'end' }, expectedPath: ['index'] },
+    ],
+  },
+  live_duplicate_scene: {
+    valid: { sceneId: SCENE_REFERENCE },
+    invalid: [{ label: 'a track reference as the scene', args: { sceneId: TRACK_REFERENCE } }],
+  },
+  live_delete_scene: {
+    valid: { sceneId: SCENE_REFERENCE },
+    invalid: [{ label: 'a track reference as the scene', args: { sceneId: TRACK_REFERENCE } }],
+  },
+  live_rename_scene: {
+    valid: { sceneId: SCENE_REFERENCE, name: 'Drop' },
+    invalid: [
+      { label: 'a missing name', args: { sceneId: SCENE_REFERENCE } },
+      {
+        label: 'a numeric name',
+        args: { sceneId: SCENE_REFERENCE, name: 3 },
+        expectedPath: ['name'],
+      },
+      {
+        label: 'a name over 256 characters',
+        args: { sceneId: SCENE_REFERENCE, name: 'x'.repeat(257) },
+        expectedPath: ['name'],
+      },
+    ],
+  },
+  live_list_cue_points: {
+    valid: {},
+    invalid: [{ label: 'an unknown key (strict)', args: { from: 0 } }],
+  },
+  live_create_cue_point: {
+    valid: { beat: 16, name: 'Verse' },
+    invalid: [
+      { label: 'a negative beat', args: { beat: -1 }, expectedPath: ['beat'] },
+      { label: 'an empty name', args: { beat: 0, name: '' }, expectedPath: ['name'] },
+      { label: 'a missing beat', args: { name: 'Verse' } },
+    ],
+  },
+  live_rename_cue_point: {
+    valid: { cuePointId: CUE_REFERENCE, name: 'Chorus' },
+    invalid: [
+      {
+        label: 'a scene reference as the cue point',
+        args: { cuePointId: SCENE_REFERENCE, name: 'x' },
+      },
+      { label: 'a missing name', args: { cuePointId: CUE_REFERENCE } },
+    ],
+  },
+  live_delete_cue_point: {
+    valid: { cuePointId: CUE_REFERENCE },
+    invalid: [
+      { label: 'a scene reference as the cue point', args: { cuePointId: SCENE_REFERENCE } },
+    ],
+  },
+  live_delete_device: {
+    valid: { deviceId: DEVICE_REFERENCE },
+    invalid: [
+      { label: 'a parameter reference as the device', args: { deviceId: PARAMETER_REFERENCE } },
+    ],
+  },
+  live_duplicate_device: {
+    valid: { deviceId: DEVICE_REFERENCE },
+    invalid: [
+      { label: 'a track reference as the device', args: { deviceId: TRACK_REFERENCE } },
+      { label: 'an unknown key (strict)', args: { deviceId: DEVICE_REFERENCE, index: 0 } },
     ],
   },
   live_create_midi_clip: {

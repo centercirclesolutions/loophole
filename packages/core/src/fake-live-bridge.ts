@@ -61,7 +61,8 @@ import type {
 import { badInput, sdkRejected, staleReference, wrongType } from './errors.js';
 import { assertValidClipProps } from './handlers/clip-props.js';
 import { mixerRangesOf, validateMixerPatch } from './handlers/mixer.js';
-import type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, TrackId } from './ids.js';
+import { assertValidSceneIndex } from './handlers/structure.js';
+import type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, SceneId, TrackId } from './ids.js';
 import type { LiveBridge } from './live-bridge.js';
 import {
   SessionReferenceRegistry,
@@ -468,6 +469,8 @@ export class FakeLiveBridge implements LiveBridge {
   #txDepth = 0;
   /** Count of committed undoable steps (one per standalone mutation or per transaction). */
   #undoSteps = 0;
+  /** The track a test selected; a new track goes after it (Live's rule), else it is appended. */
+  #selectedTrack: TrackModel | null = null;
   /**
    * Writes made at transaction depth > 0, split by whether Live groups them. Grouped
    * writes (parameters, clips, structure) share the transaction's one step; track
@@ -478,6 +481,7 @@ export class FakeLiveBridge implements LiveBridge {
 
   constructor(song?: SongModel, options?: { readonly referenceCapacity?: number }) {
     this.#song = song ?? FakeLiveBridge.#seedModel();
+    alignScenesAndSlots(this.#song);
     this.#references = new SessionReferenceRegistry<{ readonly identity: number }>({
       maxEntries: options?.referenceCapacity ?? 4096,
     });
@@ -620,6 +624,16 @@ export class FakeLiveBridge implements LiveBridge {
       cuePoints: [],
     };
     return new FakeLiveBridge(song);
+  }
+
+  /**
+   * Test hook standing in for the user's track selection, which the SDK can neither read
+   * nor clear. While a regular track is selected, {@link FakeLiveBridge.createTrack}
+   * inserts the new track right after it, as Live does; with no selection it appends.
+   * Pass `null` to clear. {@link FakeLiveBridge.duplicateTrack} ignores the selection.
+   */
+  selectTrack(id: TrackId | null): void {
+    this.#selectedTrack = id === null ? null : this.#resolveTrack(id).track;
   }
 
   /** Opaque reference of the first fixture track's mixer-volume parameter. */
@@ -1168,6 +1182,21 @@ export class FakeLiveBridge implements LiveBridge {
     return null;
   }
 
+  #findScene(identity: number): SceneModel | null {
+    return this.#song.scenes.find((scene) => scene.identity === identity) ?? null;
+  }
+
+  /** Resolve a scene reference to its index in the scene list. */
+  #resolveSceneIndex(id: SceneId): number {
+    const scene = this.#resolveReference(
+      id,
+      'scene',
+      (identity) => this.#findScene(identity),
+      'scene',
+    );
+    return this.#song.scenes.indexOf(scene);
+  }
+
   #findCuePoint(identity: number): CuePointModel | null {
     return this.#song.cuePoints.find((cuePoint) => cuePoint.identity === identity) ?? null;
   }
@@ -1290,6 +1319,12 @@ export class FakeLiveBridge implements LiveBridge {
     return this.#song.scenes.map((scene) => this.#sceneInfo(scene));
   }
 
+  listCuePoints(): readonly CuePointInfo[] {
+    return [...this.#song.cuePoints]
+      .sort((a, b) => a.time - b.time)
+      .map((cuePoint) => this.#cuePointInfo(cuePoint));
+  }
+
   async getTrackMixer(id: TrackId): Promise<TrackMixerInfo> {
     const { track, role } = this.#resolveAnyTrack(id);
     return this.#mixerInfo(track, role);
@@ -1379,15 +1414,116 @@ export class FakeLiveBridge implements LiveBridge {
   async createTrack(kind: TrackKind): Promise<TrackInfo> {
     return this.#mutate(() => {
       const name = kind === 'midi' ? 'MIDI' : 'Audio';
-      this.#song.tracks.push(
-        FakeLiveBridge.#emptyTrack(kind, name, this.#song.returnTracks.length),
+      const created = FakeLiveBridge.#emptyTrack(
+        kind,
+        name,
+        this.#song.returnTracks.length,
+        this.#song.scenes.length,
       );
-      const track = this.#song.tracks.at(-1);
-      if (track === undefined) {
-        // Unreachable: we just pushed it. Guards noUncheckedIndexedAccess.
-        throw sdkRejected('Track creation did not yield a track.');
+      // Live inserts after the last selected track, else appends. Nothing in the SDK can
+      // read or clear the selection, so a client must use the returned reference.
+      const selected =
+        this.#selectedTrack === null ? -1 : this.#song.tracks.indexOf(this.#selectedTrack);
+      if (selected < 0) this.#song.tracks.push(created);
+      else this.#song.tracks.splice(selected + 1, 0, created);
+      return this.#trackInfo(created, 'track');
+    });
+  }
+
+  async duplicateTrack(id: TrackId): Promise<TrackInfo> {
+    return this.#mutate(() => {
+      const { index, track } = this.#resolveTrack(id);
+      const copy = copyWithFreshIdentity(track);
+      this.#song.tracks.splice(index + 1, 0, copy);
+      return this.#trackInfo(copy, 'track');
+    });
+  }
+
+  async createScene(index: number): Promise<SceneInfo> {
+    return this.#mutate(() => {
+      assertValidSceneIndex(index, this.#song.scenes.length);
+      const at = index === -1 ? this.#song.scenes.length : index;
+      const scene: SceneModel = {
+        name: '',
+        tempo: null,
+        signatureNumerator: 4,
+        signatureDenominator: 4,
+      };
+      this.#song.scenes.splice(at, 0, scene);
+      // Scenes and clip slots move together: every regular track gets an empty slot here.
+      for (const track of this.#song.tracks) track.clipSlots.splice(at, 0, { clip: null });
+      return this.#sceneInfo(scene);
+    });
+  }
+
+  async duplicateScene(id: SceneId): Promise<SceneInfo> {
+    return this.#mutate(() => {
+      const at = this.#resolveSceneIndex(id);
+      const original = this.#song.scenes[at]!;
+      const scene = copyWithFreshIdentity(original);
+      this.#song.scenes.splice(at + 1, 0, scene);
+      for (const track of this.#song.tracks) {
+        const source = track.clipSlots[at]!;
+        track.clipSlots.splice(at + 1, 0, copyWithFreshIdentity(source));
       }
-      return this.#trackInfo(track, 'track');
+      return this.#sceneInfo(scene);
+    });
+  }
+
+  async deleteScene(id: SceneId): Promise<void> {
+    return this.#mutate(() => {
+      const at = this.#resolveSceneIndex(id);
+      if (this.#song.scenes.length === 1) {
+        throw sdkRejected(
+          'The last remaining scene cannot be deleted.',
+          'A Live Set always keeps at least one scene.',
+        );
+      }
+      this.#song.scenes.splice(at, 1);
+      for (const track of this.#song.tracks) track.clipSlots.splice(at, 1);
+    });
+  }
+
+  async setSceneName(id: SceneId, name: string): Promise<SceneInfo> {
+    return this.#mutate(() => {
+      const scene = this.#resolveReference(
+        id,
+        'scene',
+        (identity) => this.#findScene(identity),
+        'scene',
+      );
+      scene.name = name;
+      return this.#sceneInfo(scene);
+    });
+  }
+
+  async deleteCuePoint(id: CuePointId): Promise<void> {
+    return this.#mutate(() => {
+      const cuePoint = this.#resolveCuePoint(id);
+      this.#song.cuePoints.splice(this.#song.cuePoints.indexOf(cuePoint), 1);
+    });
+  }
+
+  async deleteDevice(id: DeviceId): Promise<void> {
+    return this.#mutate(() => {
+      const { device } = this.#resolveDevice(id);
+      const owner = this.#allTracks().find(({ track }) => track.devices.includes(device))!;
+      owner.track.devices.splice(owner.track.devices.indexOf(device), 1);
+    });
+  }
+
+  async duplicateDevice(id: DeviceId): Promise<DeviceSummary> {
+    return this.#mutate(() => {
+      const { device } = this.#resolveDevice(id);
+      const owner = this.#allTracks().find(({ track }) => track.devices.includes(device))!;
+      const copy = copyWithFreshIdentity(device);
+      owner.track.devices.splice(owner.track.devices.indexOf(device) + 1, 0, copy);
+      return {
+        id: this.#referenceFor('device', copy),
+        name: copy.name,
+        type: deviceTypeOf(copy),
+        parameterCount: copy.parameters.length,
+      };
     });
   }
 
@@ -1560,18 +1696,29 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   async createCuePoint(beat: number, name?: string): Promise<CuePointInfo> {
-    return this.#mutate(() => {
-      if (!Number.isFinite(beat) || beat < 0) {
-        throw badInput(`Cue point beat ${String(beat)} must be a non-negative number.`);
-      }
-      const created: CuePointModel = { time: beat, name: name ?? '' };
-      this.#identity(created);
-      this.#song.cuePoints.push(created);
-      // Keep cue points ordered by time, the way Live presents locators; the returned
-      // id reflects the post-insert index.
-      this.#song.cuePoints.sort((a, b) => a.time - b.time);
-      return this.#cuePointInfo(created);
-    });
+    // A name is a second SDK write (create, then rename), so it is two undo steps, and it
+    // cannot join an outer transaction because the rename needs the creator's result.
+    if (name !== undefined && this.#txDepth > 0) {
+      throw badInput(
+        'A cue point name depends on the asynchronous creator result and cannot share this transaction.',
+        'Create the cue point first, then set its name in a second transaction.',
+      );
+    }
+    return this.#mutate(
+      () => {
+        if (!Number.isFinite(beat) || beat < 0) {
+          throw badInput(`Cue point beat ${String(beat)} must be a non-negative number.`);
+        }
+        const created: CuePointModel = { time: beat, name: name ?? '' };
+        this.#identity(created);
+        this.#song.cuePoints.push(created);
+        // Keep cue points ordered by time, the way Live presents locators; the returned
+        // id reflects the post-insert index.
+        this.#song.cuePoints.sort((a, b) => a.time - b.time);
+        return this.#cuePointInfo(created);
+      },
+      name === undefined ? 1 : 2,
+    );
   }
 
   async setCuePointName(id: CuePointId, name: string): Promise<CuePointInfo> {
@@ -1903,18 +2050,68 @@ export class FakeLiveBridge implements LiveBridge {
     };
   }
 
-  static #emptyTrack(kind: TrackKind, name: string, sendCount: number): TrackModel {
+  static #emptyTrack(
+    kind: TrackKind,
+    name: string,
+    sendCount: number,
+    sceneCount: number,
+  ): TrackModel {
     return {
       kind,
       name,
       mute: false,
       solo: false,
       arm: false,
-      clipSlots: [{ clip: null }],
+      clipSlots: Array.from({ length: Math.max(1, sceneCount) }, () => ({ clip: null })),
       arrangementClips: [],
       devices: [],
       mixer: makeMixer(0.85, 0.5, sendCount),
     };
+  }
+}
+
+/**
+ * A deep copy of a model object whose every nested object has a fresh private identity,
+ * so a duplicate gets its own references and a stale reference to the original never
+ * resolves to the copy.
+ */
+function copyWithFreshIdentity<T>(model: T): T {
+  const copy = structuredClone(model);
+  const strip = (value: unknown): void => {
+    if (typeof value !== 'object' || value === null) return;
+    if (Array.isArray(value)) {
+      value.forEach(strip);
+      return;
+    }
+    const record = value as Record<string, unknown>;
+    delete record.identity;
+    Object.values(record).forEach(strip);
+  };
+  strip(copy);
+  return copy;
+}
+
+/**
+ * Make scenes and clip slots agree: a Live Set has one clip slot per scene on every
+ * regular track. A fixture that lists fewer slots than scenes gets empty slots, and one
+ * that lists more slots than scenes gets numbered scenes, so scene operations can keep
+ * the two in step.
+ */
+function alignScenesAndSlots(song: SongModel): void {
+  const target = Math.max(
+    song.scenes.length,
+    ...song.tracks.map((track) => track.clipSlots.length),
+  );
+  while (song.scenes.length < target) {
+    song.scenes.push({
+      name: `Scene ${String(song.scenes.length + 1)}`,
+      tempo: null,
+      signatureNumerator: 4,
+      signatureDenominator: 4,
+    });
+  }
+  for (const track of song.tracks) {
+    while (track.clipSlots.length < target) track.clipSlots.push({ clip: null });
   }
 }
 

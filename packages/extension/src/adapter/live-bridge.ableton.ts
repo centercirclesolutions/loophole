@@ -47,13 +47,16 @@
 
 import {
   type ExtensionContext,
+  type CuePoint,
   GridQuantization,
   MidiTrack,
+  type Scene,
   type Track,
 } from '@ableton-extensions/sdk';
 import {
   assertValidClipProps,
   assertValidNote,
+  assertValidSceneIndex,
   validateMixerPatch,
   badInput,
   type ClipId,
@@ -73,6 +76,7 @@ import {
   type PopulatedClipInfo,
   type RenderResult,
   type DeviceSummary,
+  type SceneId,
   type SceneInfo,
   sdkRejected,
   type SetNotesResult,
@@ -375,6 +379,14 @@ export class AbletonLiveBridge implements LiveBridge {
     );
   }
 
+  listCuePoints(): readonly CuePointInfo[] {
+    return this.#resolver.song.cuePoints
+      .map((cuePoint, index) =>
+        cuePointInfo(this.#references.issueCuePoint(cuePoint, index), cuePoint.time, cuePoint.name),
+      )
+      .sort((a, b) => a.time - b.time);
+  }
+
   async getTrackMixer(id: TrackId): Promise<TrackMixerInfo> {
     // ASYNC read (no undo step): every live value comes from DeviceParameter.getValue(),
     // the one async getter. Works for a regular, return or main track. Gain Stage Doctor
@@ -500,6 +512,96 @@ export class AbletonLiveBridge implements LiveBridge {
     const track = created;
     const mixer = await mixerInfo(track.mixer);
     return trackInfo(track, this.#references.issueTrack(track, index), mixer, 'track');
+  }
+
+  async duplicateTrack(id: TrackId): Promise<TrackInfo> {
+    // Regular tracks only; the copy sits right after the original.
+    const created = await this.#write<Track<V>>(() => {
+      const { track } = this.#resolver.resolveTrack(id);
+      return this.#resolver.song.duplicateTrack(track);
+    });
+    const index = this.#resolver.song.tracks.findIndex(
+      (track) => track === created && track.handle.id === created.handle.id,
+    );
+    if (index < 0) throw sdkRejected('Track duplication did not yield a track.');
+    const mixer = await mixerInfo(created.mixer);
+    return trackInfo(created, this.#references.issueTrack(created, index), mixer, 'track');
+  }
+
+  async createScene(index: number): Promise<SceneInfo> {
+    assertValidSceneIndex(index, this.#resolver.song.scenes.length);
+    const created = await this.#write<Scene<V>>(() => this.#resolver.song.createScene(index));
+    return this.#sceneOf(created);
+  }
+
+  async duplicateScene(id: SceneId): Promise<SceneInfo> {
+    const created = await this.#write<Scene<V>>(() => {
+      const scene = this.#references.resolveScene(id) as Scene<V>;
+      return this.#resolver.song.duplicateScene(scene);
+    });
+    return this.#sceneOf(created);
+  }
+
+  async deleteScene(id: SceneId): Promise<void> {
+    // No local guard for the last scene: Live decides whether it may be deleted.
+    await this.#write(() => {
+      const scene = this.#references.resolveScene(id) as Scene<V>;
+      return this.#resolver.song.deleteScene(scene);
+    });
+  }
+
+  async setSceneName(id: SceneId, name: string): Promise<SceneInfo> {
+    await this.#write(() => {
+      const scene = this.#references.resolveScene(id) as Scene<V>;
+      // Scene.name is a SYNC setter.
+      scene.name = name;
+      return Promise.resolve();
+    });
+    return this.#sceneOf(this.#references.resolveScene(id) as Scene<V>);
+  }
+
+  /** A scene as a DTO, with its reference issued from its current position. */
+  #sceneOf(scene: Scene<V>): SceneInfo {
+    const index = this.#resolver.song.scenes.findIndex(
+      (candidate) => candidate === scene && candidate.handle.id === scene.handle.id,
+    );
+    if (index < 0) throw sdkRejected('The scene is no longer in the Set.');
+    return sceneInfo(scene, this.#references.issueScene(scene, index));
+  }
+
+  async deleteCuePoint(id: CuePointId): Promise<void> {
+    await this.#write(() => {
+      const cuePoint = this.#references.resolveCuePoint(id) as CuePoint<V>;
+      return this.#resolver.song.deleteCuePoint(cuePoint);
+    });
+  }
+
+  async deleteDevice(id: DeviceId): Promise<void> {
+    await this.#write(() => {
+      const { track, device } = this.#resolver.resolveDevice(id);
+      return track.deleteDevice(device);
+    });
+  }
+
+  async duplicateDevice(id: DeviceId): Promise<DeviceSummary> {
+    const { created, key, track } = await this.#write(() => {
+      const resolved = this.#resolver.resolveDevice(id);
+      return resolved.track.duplicateDevice(resolved.device).then((copy) => ({
+        created: copy,
+        key: resolved.trackIndex,
+        track: resolved.track,
+      }));
+    });
+    const index = track.devices.findIndex(
+      (device) => device === created && device.handle.id === created.handle.id,
+    );
+    if (index < 0) throw sdkRejected('Device duplication did not yield a device.');
+    return {
+      id: this.#references.issueDevice(created, key, index),
+      name: created.name,
+      type: deviceType(created),
+      parameterCount: created.parameters.length,
+    };
   }
 
   async createMidiClip(id: ClipSlotId, lengthBeats: number): Promise<ClipInfo> {

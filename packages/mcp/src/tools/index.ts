@@ -31,6 +31,19 @@ import { getDeviceParamsTool } from './devices/get-device-params.tool.js';
 import { insertDeviceTool } from './devices/insert-device.tool.js';
 import { getMixerTool } from './mixer/get-mixer.tool.js';
 import { setMixerTool } from './mixer/set-mixer.tool.js';
+import { duplicateTrackTool } from './structure/duplicate-track.tool.js';
+import { deleteTrackTool } from './structure/delete-track.tool.js';
+import { listScenesTool } from './structure/list-scenes.tool.js';
+import { createSceneTool } from './structure/create-scene.tool.js';
+import { duplicateSceneTool } from './structure/duplicate-scene.tool.js';
+import { deleteSceneTool } from './structure/delete-scene.tool.js';
+import { renameSceneTool } from './structure/rename-scene.tool.js';
+import { listCuePointsTool } from './structure/list-cue-points.tool.js';
+import { createCuePointTool } from './structure/create-cue-point.tool.js';
+import { renameCuePointTool } from './structure/rename-cue-point.tool.js';
+import { deleteCuePointTool } from './structure/delete-cue-point.tool.js';
+import { deleteDeviceTool } from './structure/delete-device.tool.js';
+import { duplicateDeviceTool } from './structure/duplicate-device.tool.js';
 import { batchTool } from './batch/batch.tool.js';
 import { renderTrackTool } from './render/render-track.tool.js';
 
@@ -51,12 +64,23 @@ export function collectTools(): readonly ToolModule[] {
     listDevicesTool,
     getDeviceParamsTool,
     getMixerTool,
+    listScenesTool,
+    listCuePointsTool,
     // writes
     setTempoTool,
     setTrackPropsTool,
     setMixerTool,
     setNotesTool,
     createTrackTool,
+    duplicateTrackTool,
+    deleteTrackTool,
+    createSceneTool,
+    duplicateSceneTool,
+    renameSceneTool,
+    deleteSceneTool,
+    createCuePointTool,
+    renameCuePointTool,
+    deleteCuePointTool,
     createMidiClipTool,
     createArrangementMidiClipTool,
     clearArrangementRangeTool,
@@ -64,6 +88,8 @@ export function collectTools(): readonly ToolModule[] {
     setClipPropsTool,
     setParamTool,
     insertDeviceTool,
+    duplicateDeviceTool,
+    deleteDeviceTool,
     renderTrackTool,
     batchTool,
   ];

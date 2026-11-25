@@ -33,6 +33,9 @@
  *     {@link LiveBridge.transaction}, mirroring the SDK's `withinTransaction`.
  *  4. Referencing a deleted or unknown id throws a `BridgeError` with code
  *     `STALE_REFERENCE`; referencing the wrong object kind throws `WRONG_TYPE`.
+ *  5. A track reference has a role (regular, return or main). Methods that take a
+ *     `TrackId` accept any role unless they say "regular track": clip, Arrangement,
+ *     render, delete and duplicate methods throw `WRONG_TYPE` for a return or main track.
  */
 
 import type {
@@ -57,7 +60,7 @@ import type {
   TrackMixerInfo,
   TrackPropsPatch,
 } from './dtos.js';
-import type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, TrackId } from './ids.js';
+import type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, SceneId, TrackId } from './ids.js';
 
 export interface LiveBridge {
   // --- reads: synchronous handle-backed getters, return a snapshot ---
@@ -164,6 +167,13 @@ export interface LiveBridge {
   listScenes(): readonly SceneInfo[];
 
   /**
+   * Every Arrangement cue point, sorted by time. Pure read, no undo step. Backs
+   * `live_list_cue_points`; the references resolve for {@link LiveBridge.setCuePointName}
+   * and {@link LiveBridge.deleteCuePoint}.
+   */
+  listCuePoints(): readonly CuePointInfo[];
+
+  /**
    * The mixer of any track (regular, return or main): volume, panning and every send,
    * each as an addressable {@link DeviceParamInfo} with `min` / `max` / `defaultValue` /
    * `value`, plus the track's role. Each send also names the return track it feeds
@@ -229,7 +239,10 @@ export interface LiveBridge {
   setMixer(trackId: TrackId, patch: MixerPatch): Promise<TrackMixerInfo>;
 
   /**
-   * Create one new, empty MIDI or audio track at the end of the track list.
+   * Create one new, empty MIDI or audio track. Live inserts it after the last selected
+   * track, or appends it when none is selected, and the SDK cannot read or clear the
+   * selection, so the position is not controllable: the returned reference is the only
+   * reliable handle (the fake appends unless a test selects a track).
    * Resolves to the new {@link TrackInfo}. Naming is a separate call (the SDK cannot
    * create-then-configure in one transaction): use {@link LiveBridge.setTrackProps}.
    * Backs `live_create_track`. Mirrors `Song.createMidiTrack()` /
@@ -265,6 +278,61 @@ export interface LiveBridge {
    *   is not a clip, `BAD_INPUT` if `color` is not an integer in 0..0xFFFFFF.
    */
   setClipProps(clipId: ClipId, props: ClipPropsPatch): Promise<ClipInfo>;
+
+  /**
+   * Duplicate a regular track: clips, devices and mixer values are copied, and every
+   * object in the copy has a fresh reference. The copy sits right after the original.
+   * Mirrors `Song.duplicateTrack`. Whether Live renames the copy is unverified.
+   *
+   * @throws BridgeError `STALE_REFERENCE` / `WRONG_TYPE` (a return or main track is
+   *   `WRONG_TYPE`).
+   */
+  duplicateTrack(trackId: TrackId): Promise<TrackInfo>;
+
+  /**
+   * Create a scene. `index` is the position it takes (existing scenes from there shift
+   * down); `-1` appends. A new, empty clip slot appears at the same position in every
+   * regular track, so existing slot and clip references keep pointing at the same
+   * clips. Mirrors `Song.createScene(index)`.
+   *
+   * @throws BridgeError `BAD_INPUT` if `index` is not an integer in `-1..sceneCount`.
+   */
+  createScene(index: number): Promise<SceneInfo>;
+
+  /**
+   * Duplicate a scene: a new scene right after it, with a copy of every track's clip in
+   * that scene (fresh references). Mirrors `Song.duplicateScene`.
+   *
+   * @throws BridgeError `STALE_REFERENCE` / `WRONG_TYPE` for a bad scene id.
+   */
+  duplicateScene(sceneId: SceneId): Promise<SceneInfo>;
+
+  /**
+   * Delete a scene and the clip slot at its position in every regular track. Clip and
+   * slot references inside it become stale. Deleting the only remaining scene is
+   * `SDK_REJECTED` (Live always keeps one; inferred). Mirrors `Song.deleteScene`.
+   */
+  deleteScene(sceneId: SceneId): Promise<void>;
+
+  /** Rename a scene (a synchronous SDK setter). Resolves to the post-write scene. */
+  setSceneName(sceneId: SceneId, name: string): Promise<SceneInfo>;
+
+  /** Delete a cue point. Its reference becomes stale. Mirrors `Song.deleteCuePoint`. */
+  deleteCuePoint(cuePointId: CuePointId): Promise<void>;
+
+  /**
+   * Delete a device from its track (return and main tracks included). Parameter and
+   * device references under it become stale. Devices inside rack chains are not
+   * addressable yet. Mirrors `Track.deleteDevice`.
+   */
+  deleteDevice(deviceId: DeviceId): Promise<void>;
+
+  /**
+   * Duplicate a device: the copy sits right after the original in the same track, with
+   * its parameter values copied and fresh references. Resolves to the copy's summary.
+   * Mirrors `Track.duplicateDevice`.
+   */
+  duplicateDevice(deviceId: DeviceId): Promise<DeviceSummary>;
 
   /**
    * Delete a track from the Set. Resolves when the track is gone. Mirrors
@@ -332,7 +400,9 @@ export interface LiveBridge {
   /**
    * Create an Arrangement cue point at `beat`. `name` is a compatibility convenience
    * for standalone callers; Session-to-Song creates unnamed cue points and names them
-   * in its dependent second phase.
+   * in its dependent second phase. With a `name` this is TWO undo steps (the SDK cannot
+   * create and rename in one transaction) and it cannot run inside {@link
+   * LiveBridge.transaction}.
    */
   createCuePoint(beat: number, name?: string): Promise<CuePointInfo>;
 
