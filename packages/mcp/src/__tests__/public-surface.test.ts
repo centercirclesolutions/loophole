@@ -21,14 +21,14 @@ describe('public package surface (index.ts)', () => {
     expect(VERSION.length).toBeGreaterThan(0);
   });
 
-  it('buildServer from the barrel produces a server that connects and lists 15 tools', async () => {
+  it('buildServer from the barrel produces a server that connects and lists 18 tools', async () => {
     const server = buildServer(FakeLiveBridge.seeded());
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: 'surface-test', version: '0.0.0' });
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     try {
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(15);
+      expect(tools).toHaveLength(18);
     } finally {
       await client.close();
       await server.close();

@@ -2,7 +2,7 @@
  * Reusable recipe prompts for common Ableton workflows.
  *
  * A small set of MCP Prompts ships the cookbook operations as reusable,
- * parameterized scaffolds. They are TEMPLATES that compose the 15 tools, not new
+ * parameterized scaffolds. They are TEMPLATES that compose the tools, not new
  * capability, and there is NO Sampling: the server never asks the client to run a
  * model on its behalf.
  *

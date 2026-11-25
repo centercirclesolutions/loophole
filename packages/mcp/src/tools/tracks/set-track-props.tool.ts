@@ -1,8 +1,8 @@
 /**
  * Tool 6 — `live_set_track_props` (write).
  *
- * Rename / mute / solo / arm a track, batching all provided properties into ONE
- * undo step. Only the keys present are written. At least one property must be
+ * Rename / mute / solo / arm a track. Only the keys present are written. Live records
+ * each track property write as its own undo step (proven: name plus mute took two undos). At least one property must be
  * given (an empty patch is a clean `BAD_INPUT` via `.refine`).
  */
 
@@ -33,9 +33,10 @@ export const setTrackPropsTool = defineTool({
   name: 'live_set_track_props',
   title: 'Set track properties',
   description:
-    "Set a current track reference's name, mute, solo, and / or arm in ONE undo step. Provide at least one " +
-    'property; only the given keys are written. Returns the post-write track state. Use the ' +
-    'track reference from live_find_track or live_get_song_overview.',
+    "Set a current track reference's name, mute, solo, and / or arm. Provide at least one property; only " +
+    'the given keys are written. Live records each track property as its own undo step (writing name and ' +
+    'mute in one call needed two undos), so do not expect one undo to revert several properties. Returns the ' +
+    'post-write track state. Use the track reference from live_find_track or live_get_song_overview.',
   inputSchema,
   annotations: {
     readOnlyHint: false,

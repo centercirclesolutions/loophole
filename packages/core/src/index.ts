@@ -30,6 +30,7 @@ export type {
   GridInfo,
   MixerInfo,
   NoteDTO,
+  PopulatedClipInfo,
   RenderResult,
   ScaleInfo,
   SceneInfo,
@@ -162,6 +163,10 @@ export { DEFAULT_CLIP_PALETTE, detectIssues, planFixes } from './transforms/jani
 // Command handlers: the thin read-map-write glue between the LiveBridge port and the
 // pure transforms above. They stay SDK-free, so the same handlers run against
 // FakeLiveBridge in tests and the real adapter in the extension host.
+
+// Arrangement tools.
+export { runClearArrangementRange, runDeleteClip } from './handlers/arrangement.js';
+export type { ClearRangeResult, DeleteClipResult } from './handlers/arrangement.js';
 
 // Scale Lock.
 export { runBatch } from './handlers/batch.js';

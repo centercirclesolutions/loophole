@@ -417,16 +417,68 @@ describe('FakeLiveBridge: transaction and rollback contract', () => {
     expect(bridge.transactionCount).toBe(3);
   });
 
+  describe('track property writes are not grouped (proven in Live 12.4.25)', () => {
+    it('charges one undo step per property written, even in a single call', async () => {
+      const bridge = FakeLiveBridge.seeded();
+      await bridge.setTrackProps(trackAt(bridge, 0), { name: 'Kit', mute: true });
+      expect(bridge.transactionCount).toBe(2);
+      await bridge.setTrackProps(trackAt(bridge, 0), {
+        name: 'A',
+        mute: false,
+        solo: true,
+        arm: true,
+      });
+      expect(bridge.transactionCount).toBe(6);
+    });
+
+    it('still charges per property inside a transaction, which adds a step only when it holds a grouped write', async () => {
+      const bridge = FakeLiveBridge.seeded();
+      await bridge.transaction(() =>
+        Promise.all([
+          bridge.setTrackProps(trackAt(bridge, 0), { name: 'Kit', mute: true }),
+          bridge.setTrackProps(trackAt(bridge, 1), { solo: true }),
+        ]),
+      );
+      // Three property writes, no grouped write: three steps and no step for the group.
+      expect(bridge.transactionCount).toBe(3);
+      await bridge.transaction(() =>
+        Promise.all([
+          bridge.setTempo(130),
+          bridge.setTrackProps(trackAt(bridge, 0), { name: 'Kit2' }),
+        ]),
+      );
+      // One grouped step for the tempo plus one for the rename.
+      expect(bridge.transactionCount).toBe(5);
+    });
+
+    it('charges nothing for a rejected property write or a rolled-back group', async () => {
+      const bridge = FakeLiveBridge.seeded();
+      const gone = trackAt(bridge, 2);
+      await bridge.deleteTrack(gone);
+      const before = bridge.transactionCount;
+      await expect(bridge.setTrackProps(gone, { name: 'x', mute: true })).rejects.toThrow();
+      expect(bridge.transactionCount).toBe(before);
+      await expect(
+        bridge.transaction(() =>
+          Promise.all([
+            bridge.setTrackProps(trackAt(bridge, 0), { name: 'Kit', mute: true }),
+            bridge.setTempo(Number.NaN),
+          ]),
+        ),
+      ).rejects.toThrow();
+      expect(bridge.transactionCount).toBe(before);
+    });
+  });
+
   it('batches mutations into one undo step', async () => {
     const bridge = FakeLiveBridge.seeded();
     await bridge.transaction(() =>
       Promise.all([
         bridge.setTempo(140),
-        bridge.setTrackProps(trackAt(bridge, 0), { name: 'Kit' }),
+        bridge.setClipProps(clipAt(bridge, 0, 0), { name: 'Kit' }),
       ]),
     );
     expect(bridge.getSongOverview().tempo).toBe(140);
-    expect(bridge.listTracks()[0]?.name).toBe('Kit');
     expect(bridge.transactionCount).toBe(1);
   });
 

@@ -280,6 +280,53 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
       { label: 'a missing kind', args: {} },
     ],
   },
+  live_create_arrangement_midi_clip: {
+    valid: { trackId: TRACK_REFERENCE, startBeat: 8, lengthBeats: 4 },
+    invalid: [
+      {
+        label: 'a negative start',
+        args: { trackId: TRACK_REFERENCE, startBeat: -1, lengthBeats: 4 },
+        expectedPath: ['startBeat'],
+      },
+      {
+        label: 'a length below the 0.25 minimum',
+        args: { trackId: TRACK_REFERENCE, startBeat: 0, lengthBeats: 0.1 },
+        expectedPath: ['lengthBeats'],
+      },
+      { label: 'a missing length', args: { trackId: TRACK_REFERENCE, startBeat: 0 } },
+      {
+        label: 'a clip reference as the track',
+        args: { trackId: CLIP_REFERENCE, startBeat: 0, lengthBeats: 4 },
+      },
+    ],
+  },
+  live_clear_arrangement_range: {
+    valid: { trackId: TRACK_REFERENCE, startBeat: 0, endBeat: 8 },
+    invalid: [
+      {
+        label: 'an end equal to the start',
+        args: { trackId: TRACK_REFERENCE, startBeat: 4, endBeat: 4 },
+        expectedPath: ['endBeat'],
+      },
+      {
+        label: 'an end before the start',
+        args: { trackId: TRACK_REFERENCE, startBeat: 8, endBeat: 4 },
+        expectedPath: ['endBeat'],
+      },
+      { label: 'a negative start', args: { trackId: TRACK_REFERENCE, startBeat: -1, endBeat: 4 } },
+      {
+        label: 'an unknown key (strict)',
+        args: { trackId: TRACK_REFERENCE, startBeat: 0, endBeat: 4, x: 1 },
+      },
+    ],
+  },
+  live_delete_clip: {
+    valid: { clipId: CLIP_REFERENCE },
+    invalid: [
+      { label: 'a slot reference as the clip', args: { clipId: CLIP_SLOT_REFERENCE } },
+      { label: 'a missing clipId', args: {} },
+    ],
+  },
   live_create_midi_clip: {
     valid: { slotId: CLIP_SLOT_REFERENCE, lengthBeats: 4 },
     invalid: [

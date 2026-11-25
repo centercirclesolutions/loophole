@@ -10,7 +10,7 @@
  *    imported only by the adapter, the five command modules, and `activate()`, all
  *    excluded from the committed CI tsconfig.
  *
- * It is the seam the 15 Loophole Bridge tools sit on: each read tool calls one read
+ * It is the seam the Loophole Bridge tools sit on: each read tool calls one read
  * method and shapes the result; each write tool calls one mutation method, which is
  * itself one queued transaction (one undo). Mutations return the rich post-write DTO
  * so a tool can report the resulting state without a follow-up read.
@@ -43,6 +43,7 @@ import type {
   DeviceParamInfo,
   DeviceSummary,
   NoteDTO,
+  PopulatedClipInfo,
   RenderResult,
   SceneInfo,
   SetNotesResult,
@@ -93,6 +94,18 @@ export interface LiveBridge {
    *   `WRONG_TYPE` if it does not resolve to a track.
    */
   listClips(trackId: TrackId): readonly ClipInfo[];
+
+  /**
+   * One clip (Session or Arrangement) as the same {@link PopulatedClipInfo} that
+   * {@link LiveBridge.listClips} reports for it: geometry, flags, and for a Session clip
+   * its parent slot reference and scene index. Synchronous snapshot, no undo step.
+   * Backs `live_get_clip` and lets `live_delete_clip` report the slot a Session clip
+   * leaves behind (read before the delete, because the clip id is stale afterwards).
+   *
+   * @throws BridgeError `STALE_REFERENCE` if the clip is gone, `WRONG_TYPE` if the id
+   *   is not a clip (an empty-slot reference is a slot, not a clip).
+   */
+  getClip(clipId: ClipId): PopulatedClipInfo;
 
   /**
    * The MIDI notes of a clip, cloned (the SDK contract is read-array, map,

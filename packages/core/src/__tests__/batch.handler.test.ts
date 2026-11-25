@@ -45,7 +45,7 @@ function spyBridge(bridge: FakeLiveBridge): { spy: LiveBridge; log: string[] } {
 }
 
 describe('runBatch', () => {
-  it('applies five mixed ops as exactly one undo step', async () => {
+  it('applies five mixed ops: one grouped undo step plus one per track property written', async () => {
     const f = await fixture();
     const before = f.bridge.transactionCount;
     const ops: BatchOp[] = [
@@ -58,7 +58,9 @@ describe('runBatch', () => {
     const result = await runBatch(f.bridge, ops);
     expect(result.applied).toBe(5);
     expect(result.results.map((r) => r.op)).toEqual(ops.map((o) => o.op));
-    expect(f.bridge.transactionCount).toBe(before + 1);
+    // The four other ops share the transaction's one step. set_track_props is one property
+    // write (mute) and Live does not group track property writes, so it adds its own step.
+    expect(f.bridge.transactionCount).toBe(before + 2);
     expect(f.bridge.getSongOverview().tempo).toBe(100);
     expect((await f.bridge.getParam(f.frequency)).value).toBe(800);
     expect((await f.bridge.getParam(f.filterType)).value).toBe(3);

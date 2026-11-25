@@ -315,7 +315,8 @@ describe('cue points, transactions, and fixtures', () => {
         messy.deleteTrack(trackAt(messy, 2)),
       ]),
     );
-    expect(messy.transactionCount).toBe(1);
+    // The clip recolor and the delete share one step; the track rename charges its own.
+    expect(messy.transactionCount).toBe(2);
     expect(messy.listTracks().map((track) => track.name)).toEqual(['Bass', 'Keys']);
     const rollback = FakeLiveBridge.seededMessySet();
     const before = rollback.listClips(trackAt(rollback, 0))[0]?.color;
@@ -511,7 +512,8 @@ describe('retained independent bridge contracts', () => {
         bridge.deleteTrack(trackAt(bridge, 2)),
       ]),
     );
-    expect(bridge.transactionCount).toBe(1);
+    // Grouped recolor and delete (1) plus the ungrouped track rename (1).
+    expect(bridge.transactionCount).toBe(2);
   });
   it('rolls the whole sweep back on any rejection and commits no undo step', async () => {
     const bridge = FakeLiveBridge.seededMessySet();

@@ -1,7 +1,7 @@
 /**
  * The tool result shape and its two constructors, `ok` and `err`.
  *
- * Every one of the 15 tools returns a {@link ToolResult}. It is deliberately a
+ * Every tool returns a {@link ToolResult}. It is deliberately a
  * structural subset of the MCP SDK's `CallToolResult` (text content + optional
  * `structuredContent` + optional `isError`), so a handler can be typed purely in
  * terms of this local type and never imports the MCP SDK. `registry.ts` adapts

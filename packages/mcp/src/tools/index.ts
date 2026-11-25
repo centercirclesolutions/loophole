@@ -1,5 +1,5 @@
 /**
- * The tool collection: an EXPLICIT list of all 15 tool modules.
+ * The tool collection: an EXPLICIT list of every tool module.
  *
  * Explicit imports (no glob, no directory scan) so the bundler can see every
  * tool statically and tree-shaking / esbuild never drops one.
@@ -19,6 +19,9 @@ import { listClipsTool } from './clips/list-clips.tool.js';
 import { getNotesTool } from './clips/get-notes.tool.js';
 import { setNotesTool } from './clips/set-notes.tool.js';
 import { createMidiClipTool } from './clips/create-midi-clip.tool.js';
+import { deleteClipTool } from './clips/delete-clip.tool.js';
+import { createArrangementMidiClipTool } from './arrangement/create-arrangement-midi-clip.tool.js';
+import { clearArrangementRangeTool } from './arrangement/clear-arrangement-range.tool.js';
 import { setTrackPropsTool } from './tracks/set-track-props.tool.js';
 import { setParamTool } from './devices/set-param.tool.js';
 import { listDevicesTool } from './devices/list-devices.tool.js';
@@ -30,7 +33,7 @@ import { renderTrackTool } from './render/render-track.tool.js';
 export { registerTool } from './registry.js';
 
 /**
- * All 15 Loophole Bridge tools, in a stable order (reads first, then writes,
+ * All Loophole Bridge tools, in a stable order (reads first, then writes,
  * grouped by domain). `buildServer` registers each one.
  */
 export function collectTools(): readonly ToolModule[] {
@@ -48,6 +51,9 @@ export function collectTools(): readonly ToolModule[] {
     setNotesTool,
     createTrackTool,
     createMidiClipTool,
+    createArrangementMidiClipTool,
+    clearArrangementRangeTool,
+    deleteClipTool,
     setParamTool,
     insertDeviceTool,
     renderTrackTool,

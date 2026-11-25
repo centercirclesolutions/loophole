@@ -39,6 +39,7 @@ import type {
   DeviceType,
   MixerInfo,
   NoteDTO,
+  PopulatedClipInfo,
   RenderResult,
   SceneInfo,
   SetNotesResult,
@@ -408,6 +409,13 @@ export class FakeLiveBridge implements LiveBridge {
   #txDepth = 0;
   /** Count of committed undoable steps (one per standalone mutation or per transaction). */
   #undoSteps = 0;
+  /**
+   * Writes made at transaction depth > 0, split by whether Live groups them. Grouped
+   * writes (parameters, clips, structure) share the transaction's one step; track
+   * property writes charge their own step each and do not make the transaction a step.
+   */
+  #txGroupedWrites = 0;
+  #txPropertyWrites = 0;
 
   constructor(song?: SongModel, options?: { readonly referenceCapacity?: number }) {
     this.#song = song ?? FakeLiveBridge.#seedModel();
@@ -1138,6 +1146,14 @@ export class FakeLiveBridge implements LiveBridge {
     return out;
   }
 
+  getClip(id: ClipId): PopulatedClipInfo {
+    const located = this.#resolveClipLocation(id);
+    if (located.location === 'session') {
+      return this.#clipInfo('session', located.clip, located.slot, located.slotIndex);
+    }
+    return this.#clipInfo('arrangement', located.clip);
+  }
+
   getNotes(id: ClipId): readonly NoteDTO[] {
     const clip = this.#resolveClip(id);
     if (!clip.isMidi) {
@@ -1215,14 +1231,34 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   async setTrackProps(id: TrackId, props: TrackPropsPatch): Promise<TrackInfo> {
+    // Proven in Live 12.4.25: one call writing name and mute became TWO undo steps even
+    // though the adapter wraps it in one `withinTransaction`, so track property setters
+    // are not grouped. The fake charges one undo step per property written, standalone
+    // or inside a transaction, so a test cannot assume they collapse. (A transaction that
+    // holds them still adds its own step, the pessimistic reading of an unverified case.)
     return this.#mutate(() => {
       const { track } = this.#resolveTrack(id);
-      if (props.name !== undefined) track.name = props.name;
-      if (props.mute !== undefined) track.mute = props.mute;
-      if (props.solo !== undefined) track.solo = props.solo;
-      if (props.arm !== undefined) track.arm = props.arm;
+      let written = 0;
+      if (props.name !== undefined) {
+        track.name = props.name;
+        written += 1;
+      }
+      if (props.mute !== undefined) {
+        track.mute = props.mute;
+        written += 1;
+      }
+      if (props.solo !== undefined) {
+        track.solo = props.solo;
+        written += 1;
+      }
+      if (props.arm !== undefined) {
+        track.arm = props.arm;
+        written += 1;
+      }
+      this.#undoSteps += written;
+      if (this.#txDepth > 0) this.#txPropertyWrites += written;
       return this.#trackInfo(track);
-    });
+    }, 0);
   }
 
   async setNotes(id: ClipId, notes: readonly NoteDTO[]): Promise<SetNotesResult> {
@@ -1510,6 +1546,9 @@ export class FakeLiveBridge implements LiveBridge {
 
     // Snapshot the whole song so any rejection rolls back to one consistent state.
     const snapshot = cloneSong(this.#song);
+    const stepsAtStart = this.#undoSteps;
+    this.#txGroupedWrites = 0;
+    this.#txPropertyWrites = 0;
     this.#transactionSnapshot = snapshot;
     this.#txDepth += 1;
 
@@ -1534,6 +1573,7 @@ export class FakeLiveBridge implements LiveBridge {
       // one call = one undo. The aborted transaction commits no undo step.
       this.#song = cloneSong(snapshot);
       this.#transactionSnapshot = null;
+      this.#undoSteps = stepsAtStart;
       throw error;
     } finally {
       this.#txDepth -= 1;
@@ -1542,12 +1582,18 @@ export class FakeLiveBridge implements LiveBridge {
     try {
       const value = await result;
       this.#transactionSnapshot = null;
-      // The whole group is ONE user-facing undo step.
-      this.#undoSteps += 1;
+      // The whole group is ONE user-facing undo step, except that a group holding only
+      // track property writes has no grouped write to share a step: each property write
+      // already charged its own, so the group adds none (an unverified reading; the
+      // proven fact is that name plus mute in one withinTransaction became two steps).
+      const onlyPropertyWrites = this.#txPropertyWrites > 0 && this.#txGroupedWrites === 0;
+      if (!onlyPropertyWrites) this.#undoSteps += 1;
       return value;
     } catch (error) {
       this.#song = cloneSong(snapshot);
       this.#transactionSnapshot = null;
+      // A rolled-back group commits no undo step, including steps its writes charged.
+      this.#undoSteps = stepsAtStart;
       throw error;
     }
   }
@@ -1559,13 +1605,15 @@ export class FakeLiveBridge implements LiveBridge {
    * undo step and the rollback. The async signature mirrors the SDK's
    * Promise-returning mutators even though the fake resolves synchronously.
    */
-  async #mutate<T>(body: () => T): Promise<T> {
+  async #mutate<T>(body: () => T, standaloneSteps = 1): Promise<T> {
     const standalone = this.#txDepth === 0;
     const value = body();
+    if (!standalone && standaloneSteps > 0) this.#txGroupedWrites += 1;
     if (standalone) {
       // A standalone mutation is its own undo step (the SDK wraps each sync setter /
-      // structural op in its own withinTransaction).
-      this.#undoSteps += 1;
+      // structural op in its own withinTransaction). A body that charges its own steps
+      // passes 0 here.
+      this.#undoSteps += standaloneSteps;
     }
     return value;
   }

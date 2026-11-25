@@ -38,6 +38,9 @@ function shapeClips(clips: readonly ClipInfo[]): {
         name: clip.name,
         startBeat: clip.startTime,
         endBeat: clip.endTime,
+        lengthBeats: clip.duration,
+        muted: clip.muted,
+        looping: clip.looping,
         kind: clip.kind,
       });
     }
@@ -51,8 +54,9 @@ export const listClipsTool = defineTool({
   description:
     'List the clips on one current track reference: Session-view slots (empty slots included, so you can see ' +
     'where to create a clip) and Arrangement clips, each with its opaque reference, name, and kind ' +
-    '(midi / audio / empty). Pass a clip reference to live_get_notes / live_set_notes, or a slot reference ' +
-    'to live_create_midi_clip.',
+    '(midi / audio / empty). Arrangement entries also carry startBeat, endBeat, lengthBeats, muted and looping. ' +
+    'Pass a clip reference (Session or Arrangement) to live_get_notes / live_set_notes / live_delete_clip, or a ' +
+    'slot reference to live_create_midi_clip.',
   inputSchema,
   annotations: {
     readOnlyHint: true,

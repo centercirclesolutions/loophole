@@ -147,7 +147,7 @@ function assertOpaqueReference(value: unknown, path: string): void {
 }
 
 /**
- * The canonical list of all 15 tool names, in registration order, for the
+ * The canonical list of all tool names, in registration order, for the
  * `listTools` count + name assertions.
  */
 export const EXPECTED_TOOL_NAMES = [
@@ -162,6 +162,9 @@ export const EXPECTED_TOOL_NAMES = [
   'live_set_notes',
   'live_create_track',
   'live_create_midi_clip',
+  'live_create_arrangement_midi_clip',
+  'live_clear_arrangement_range',
+  'live_delete_clip',
   'live_set_param',
   'live_insert_device',
   'live_render_track',

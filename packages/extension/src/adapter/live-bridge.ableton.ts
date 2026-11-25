@@ -66,6 +66,7 @@ import {
   type LiveBridge,
   type NoteDTO,
   type ParamId,
+  type PopulatedClipInfo,
   type RenderResult,
   type DeviceSummary,
   type SceneInfo,
@@ -274,6 +275,20 @@ export class AbletonLiveBridge implements LiveBridge {
       out.push(clipInfo(clip, this.#references.issueClip(clip, index, clipIndex), 'arrangement'));
     });
     return out;
+  }
+
+  getClip(id: ClipId): PopulatedClipInfo {
+    const resolved = this.#resolver.resolveClip(id);
+    const info = clipInfo(
+      resolved.clip,
+      id,
+      resolved.location,
+      resolved.slotId,
+      resolved.sceneIndex,
+    );
+    // clipInfo never returns the 'empty' kind for a resolved clip.
+    if (info.kind === 'empty') throw wrongType(id, 'clip');
+    return info;
   }
 
   getNotes(id: ClipId): readonly NoteDTO[] {

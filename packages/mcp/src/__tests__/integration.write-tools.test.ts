@@ -74,7 +74,7 @@ describe('write tools over MCP (response + state + one undo)', () => {
     assertNoForbiddenShapes(res);
   });
 
-  it('live_set_track_props sets name + mute in ONE undo step', async () => {
+  it('live_set_track_props sets name + mute, one undo step per property', async () => {
     const res = await callTool(conn.client, 'live_set_track_props', {
       trackId: drumsTrack,
       props: { name: 'Kit', mute: true },
@@ -86,8 +86,9 @@ describe('write tools over MCP (response + state + one undo)', () => {
     const track = live.listTracks()[0];
     expect(track?.name).toBe('Kit');
     expect(track?.mute).toBe(true);
-    // Two property writes batched into ONE undo step (the headline claim).
-    expect(live.transactionCount).toBe(1);
+    // Live does NOT group track property writes: one call writing name and mute became two
+    // undo steps (proven in Live 12.4.25), and the fake charges one step per property.
+    expect(live.transactionCount).toBe(2);
     assertNoForbiddenShapes(res);
   });
 
@@ -257,7 +258,7 @@ describe('write tools over MCP (response + state + one undo)', () => {
     assertNoForbiddenShapes(got);
   });
 
-  it('live_batch applies mixed ops as one undo step and rejects a bad batch untouched', async () => {
+  it('live_batch applies mixed ops (grouped ops share one step) and rejects a bad batch untouched', async () => {
     const base = live.transactionCount;
     const res = await callTool(conn.client, 'live_batch', {
       ops: [
@@ -273,7 +274,9 @@ describe('write tools over MCP (response + state + one undo)', () => {
       'set_param',
       'set_track_props',
     ]);
-    expect(live.transactionCount).toBe(base + 1);
+    // Tempo and the parameter share the transaction's one step; the track mute is a track
+    // property write, which Live does not group, so it adds its own step.
+    expect(live.transactionCount).toBe(base + 2);
     expect(live.getSongOverview().tempo).toBe(101);
     assertNoForbiddenShapes(res);
 
@@ -285,14 +288,14 @@ describe('write tools over MCP (response + state + one undo)', () => {
     });
     expect(bad.isError).toBe(true);
     expect(JSON.stringify(bad)).toContain('Batch op index 1 (zero-based');
-    expect(live.transactionCount).toBe(base + 1);
+    expect(live.transactionCount).toBe(base + 2);
     expect(live.getSongOverview().tempo).toBe(101);
 
     const creator = await callTool(conn.client, 'live_batch', {
       ops: [{ op: 'create_track', kind: 'midi' }],
     });
     expect(creator.isError).toBe(true);
-    expect(live.transactionCount).toBe(base + 1);
+    expect(live.transactionCount).toBe(base + 2);
   });
 
   it('live_render_track returns a WAV path and commits ZERO undo steps (the exception)', async () => {
