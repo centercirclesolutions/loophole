@@ -104,8 +104,9 @@ describe('mixer tools over MCP', () => {
     expect(entry.sends.map((s) => s.value)).toEqual([0.1, 0.9]);
     const reread = await live.getTrackMixer(bass);
     expect(reread.sends.map((s) => s.value)).toEqual([0.1, 0.9]);
-    // The fake counts one step for the patch; Live's count for a mixed patch is unmeasured.
-    expect(live.transactionCount).toBe(1);
+    // The fake counts one step per value written (volume, pan, two sends); Live's count for
+    // a mixed patch is unmeasured.
+    expect(live.transactionCount).toBe(4);
     assertNoForbiddenShapes(res);
   });
 

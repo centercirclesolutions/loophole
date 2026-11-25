@@ -1342,16 +1342,17 @@ export class FakeLiveBridge implements LiveBridge {
         throw badInput(`Tempo ${String(bpm)} is not a positive number.`);
       }
       this.#song.tempo = bpm;
+      this.#chargeProperties(1);
       return this.getSongOverview();
-    });
+    }, 0);
   }
 
   async setTrackProps(id: TrackId, props: TrackPropsPatch): Promise<TrackInfo> {
     // Proven in Live 12.4.25: one call writing name and mute became TWO undo steps even
     // though the adapter wraps it in one `withinTransaction`, so track property setters
     // are not grouped. The fake charges one undo step per property written, standalone
-    // or inside a transaction, so a test cannot assume they collapse. (A transaction that
-    // holds them still adds its own step, the pessimistic reading of an unverified case.)
+    // or inside a transaction, so a test cannot assume they collapse. A transaction that
+    // holds only property writes adds no step of its own (see #chargeProperties).
     return this.#mutate(() => {
       const { track, role } = this.#resolveAnyTrack(id);
       // Return tracks cannot be armed and the main track has no mute, solo or arm in Live's
@@ -1380,8 +1381,7 @@ export class FakeLiveBridge implements LiveBridge {
         track.arm = props.arm;
         written += 1;
       }
-      this.#undoSteps += written;
-      if (this.#txDepth > 0) this.#txPropertyWrites += written;
+      this.#chargeProperties(written);
       return this.#trackInfo(track, role);
     }, 0);
   }
@@ -1407,8 +1407,13 @@ export class FakeLiveBridge implements LiveBridge {
       if (patch.volume !== undefined) track.mixer.volume.value = patch.volume;
       if (patch.panning !== undefined) track.mixer.panning.value = patch.panning;
       for (const send of patch.sends ?? []) track.mixer.sends[send.index]!.value = send.value;
+      this.#chargeProperties(
+        (patch.volume !== undefined ? 1 : 0) +
+          (patch.panning !== undefined ? 1 : 0) +
+          (patch.sends?.length ?? 0),
+      );
       return this.#mixerInfo(track, role);
-    });
+    }, 0);
   }
 
   async createTrack(kind: TrackKind): Promise<TrackInfo> {
@@ -1493,8 +1498,9 @@ export class FakeLiveBridge implements LiveBridge {
         'scene',
       );
       scene.name = name;
+      this.#chargeProperties(1);
       return this.#sceneInfo(scene);
-    });
+    }, 0);
   }
 
   async deleteCuePoint(id: CuePointId): Promise<void> {
@@ -1565,13 +1571,15 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   async setClipProps(id: ClipId, props: ClipPropsPatch): Promise<ClipInfo> {
-    // One undo step for the whole patch. This is the fake's assumption, not a proven Live
-    // fact: track property writes were NOT grouped in Live 12.4.25, and clip property
-    // setters are the same kind of synchronous SDK setter. The Live smoke checklist
-    // measures it; tests must not treat "one step" as a guarantee for several clip props.
+    // One undo step per property, like track properties: track name plus mute was two
+    // steps in Live 12.4.25 and clip property setters are the same kind of synchronous
+    // SDK setter. The Live smoke checklist measures it.
     return this.#mutate(() => {
       const { clip, location, slotId, sceneIndex } = this.#resolveClipWithLocation(id);
       if (Object.keys(props).length > 0) assertValidClipProps(props);
+      this.#chargeProperties(
+        [props.name, props.color, props.muted, props.looping].filter((v) => v !== undefined).length,
+      );
       if (props.name !== undefined) clip.name = props.name;
       if (props.color !== undefined) clip.color = props.color;
       if (props.muted !== undefined) clip.muted = props.muted;
@@ -1587,7 +1595,7 @@ export class FakeLiveBridge implements LiveBridge {
         return this.#clipInfo('session', clip, this.#resolveSlot(slotId).slot, sceneIndex);
       }
       return this.#clipInfo('arrangement', clip);
-    });
+    }, 0);
   }
 
   async deleteTrack(id: TrackId): Promise<void> {
@@ -1725,8 +1733,9 @@ export class FakeLiveBridge implements LiveBridge {
     return this.#mutate(() => {
       const cuePoint = this.#resolveCuePoint(id);
       cuePoint.name = name;
+      this.#chargeProperties(1);
       return this.#cuePointInfo(cuePoint);
-    });
+    }, 0);
   }
 
   async setParam(id: ParamId, value: number): Promise<DeviceParamInfo> {
@@ -1868,6 +1877,19 @@ export class FakeLiveBridge implements LiveBridge {
    * undo step and the rollback. The async signature mirrors the SDK's
    * Promise-returning mutators even though the fake resolves synchronously.
    */
+  /**
+   * Charge one undo step per synchronous property write, standalone or inside a
+   * transaction. Only a track's name plus mute (two steps inside one withinTransaction)
+   * is proven in Live, so every synchronous setter (track, clip, scene, cue point, tempo,
+   * mixer values) is charged the same pessimistic way. Only DeviceParameter writes via
+   * live_batch set_param are proven grouped, and those stay grouped. A mutation that
+   * calls this passes 0 standalone steps to {@link FakeLiveBridge.#mutate}.
+   */
+  #chargeProperties(written: number): void {
+    this.#undoSteps += written;
+    if (this.#txDepth > 0) this.#txPropertyWrites += written;
+  }
+
   async #mutate<T>(body: () => T, standaloneSteps = 1): Promise<T> {
     const standalone = this.#txDepth === 0;
     const value = body();

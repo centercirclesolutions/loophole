@@ -476,7 +476,13 @@ describe('FakeLiveBridge: transaction and rollback contract', () => {
     });
   });
 
-  it('batches mutations into one undo step', async () => {
+  it('batches grouped mutations into one undo step', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    await bridge.transaction(() => Promise.all([bridge.createScene(-1), bridge.createScene(-1)]));
+    expect(bridge.transactionCount).toBe(1);
+  });
+
+  it('charges one undo step per synchronous property write, inside a transaction too', async () => {
     const bridge = FakeLiveBridge.seeded();
     await bridge.transaction(() =>
       Promise.all([
@@ -485,7 +491,7 @@ describe('FakeLiveBridge: transaction and rollback contract', () => {
       ]),
     );
     expect(bridge.getSongOverview().tempo).toBe(140);
-    expect(bridge.transactionCount).toBe(1);
+    expect(bridge.transactionCount).toBe(2);
   });
 
   it('rolls back all state and undo count when one grouped mutation rejects', async () => {
@@ -651,7 +657,7 @@ describe('FakeLiveBridge.transaction depth matches the adapter', () => {
   it('writes initiated synchronously in the callback collapse into one undo step', async () => {
     const bridge = FakeLiveBridge.seeded();
     const before = bridge.transactionCount;
-    await bridge.transaction(() => Promise.all([bridge.setTempo(101), bridge.setTempo(102)]));
+    await bridge.transaction(() => Promise.all([bridge.createScene(-1), bridge.createScene(-1)]));
     expect(bridge.transactionCount).toBe(before + 1);
   });
 

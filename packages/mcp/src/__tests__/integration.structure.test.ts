@@ -183,7 +183,9 @@ describe('song structure tools over MCP', () => {
     const last = (res.structuredContent?.results as Record<string, unknown>[])[4];
     expect(last).toMatchObject({ op: 'delete_clip', deletedClipId: keysClips[1]!.id });
     expect(String(last?.slotId)).toMatch(/^lhref_slot_/);
-    expect(live.transactionCount).toBe(base + 1);
+    // One step per synchronous property write (mixer volume, clip name, scene name, cue
+    // point name) plus the delete_clip group; a pessimistic fake count, not a Live measure.
+    expect(live.transactionCount).toBe(base + 5);
     expect(live.listScenes()[1]?.name).toBe('Verse B');
     assertNoForbiddenShapes(res);
 
@@ -195,7 +197,7 @@ describe('song structure tools over MCP', () => {
     });
     expect(resultCode(bad)).toBe('BAD_INPUT');
     expect(live.listScenes()[1]?.name).toBe('Verse B');
-    expect(live.transactionCount).toBe(base + 1);
+    expect(live.transactionCount).toBe(base + 5);
   });
 
   it('live_duplicate_device and live_delete_device work on a device inside one track chain', async () => {

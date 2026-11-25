@@ -73,7 +73,7 @@ describe('runSetClipProps against the fake', () => {
     expect(bridge.transactionCount).toBe(0);
   });
 
-  it('writes every given key in one call (the fake counts one undo step; Live is unverified)', async () => {
+  it('writes every given key in one call (the fake counts one undo step per key; Live is unverified)', async () => {
     const bridge = FakeLiveBridge.seeded();
     const clip = clipOn(bridge, 'Bass', 'session');
     const after = await runSetClipProps(bridge, clip, {
@@ -84,7 +84,7 @@ describe('runSetClipProps against the fake', () => {
     });
     expect(after).toMatchObject({ name: 'A', color: 5, muted: true, looping: false });
     // Not an assertion about Live: see the smoke checklist for the real count.
-    expect(bridge.transactionCount).toBe(1);
+    expect(bridge.transactionCount).toBe(4);
   });
 });
 

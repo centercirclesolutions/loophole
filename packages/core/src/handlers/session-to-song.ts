@@ -23,7 +23,11 @@ import { cropMidiNotesForPlacement, planArrangement } from '../transforms/arrang
 export interface SessionToSongResult {
   readonly placementCount: number;
   readonly cuePointCount: number;
-  /** Exact undo entries committed by this run. */
+  /**
+   * Transaction phases committed by this run (clear, create, populate). Not a count of
+   * Live undo steps: synchronous property writes inside a phase (clip name, color, cue
+   * point name) may each be their own step in Live, which is unverified.
+   */
   readonly undoStepCount: 0 | 2 | 3;
 }
 

@@ -315,8 +315,9 @@ describe('cue points, transactions, and fixtures', () => {
         messy.deleteTrack(trackAt(messy, 2)),
       ]),
     );
-    // The clip recolor and the delete share one step; the track rename charges its own.
-    expect(messy.transactionCount).toBe(2);
+    // The delete is one grouped step; the clip recolor and the track rename each charge
+    // their own (synchronous property writes are not grouped).
+    expect(messy.transactionCount).toBe(3);
     expect(messy.listTracks().map((track) => track.name)).toEqual(['Bass', 'Keys']);
     const rollback = FakeLiveBridge.seededMessySet();
     const before = rollback.listClips(trackAt(rollback, 0))[0]?.color;
@@ -515,7 +516,7 @@ describe('retained independent bridge contracts', () => {
     );
     expect(bridge.transactionCount).toBe(1);
   });
-  it('a Set-Janitor-style sweep (recolors + delete) is one undo', async () => {
+  it('a Set-Janitor-style sweep (recolors + delete) is one step per property plus one for the group', async () => {
     const bridge = FakeLiveBridge.seededMessySet();
     await bridge.transaction(() =>
       Promise.all([
@@ -524,8 +525,8 @@ describe('retained independent bridge contracts', () => {
         bridge.deleteTrack(trackAt(bridge, 2)),
       ]),
     );
-    // Grouped recolor and delete (1) plus the ungrouped track rename (1).
-    expect(bridge.transactionCount).toBe(2);
+    // The grouped delete (1) plus the ungrouped clip recolor (1) and track rename (1).
+    expect(bridge.transactionCount).toBe(3);
   });
   it('rolls the whole sweep back on any rejection and commits no undo step', async () => {
     const bridge = FakeLiveBridge.seededMessySet();

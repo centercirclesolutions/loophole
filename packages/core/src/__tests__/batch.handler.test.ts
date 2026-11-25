@@ -68,9 +68,10 @@ describe('runBatch', () => {
     const result = await runBatch(f.bridge, ops);
     expect(result.applied).toBe(5);
     expect(result.results.map((r) => r.op)).toEqual(ops.map((o) => o.op));
-    // The four other ops share the transaction's one step. set_track_props is one property
-    // write (mute) and Live does not group track property writes, so it adds its own step.
-    expect(f.bridge.transactionCount).toBe(before + 2);
+    // The two set_param edits and set_notes share the transaction's one step. set_tempo and
+    // set_track_props are synchronous property writes, which the fake charges one step each
+    // (only track name plus mute is proven in Live: two steps).
+    expect(f.bridge.transactionCount).toBe(before + 3);
     expect(f.bridge.getSongOverview().tempo).toBe(100);
     expect((await f.bridge.getParam(f.frequency)).value).toBe(800);
     expect((await f.bridge.getParam(f.filterType)).value).toBe(3);
