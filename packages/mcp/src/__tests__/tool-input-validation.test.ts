@@ -305,6 +305,16 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
     valid: { paramId: PARAMETER_REFERENCE, value: 1000 },
     invalid: [
       {
+        label: 'reset: false (only true is meaningful)',
+        args: { paramId: PARAMETER_REFERENCE, reset: false },
+        expectedPath: ['reset'],
+      },
+      {
+        label: 'an empty label',
+        args: { paramId: PARAMETER_REFERENCE, label: '' },
+        expectedPath: ['label'],
+      },
+      {
         label: 'a non-numeric value',
         args: { paramId: PARAMETER_REFERENCE, value: 'loud' },
         expectedPath: ['value'],
@@ -324,7 +334,6 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
         label: 'a legacy positional paramId',
         args: { paramId: 'track:2/device:0/param:0', value: 1 },
       },
-      { label: 'a missing value', args: { paramId: PARAMETER_REFERENCE }, expectedPath: ['value'] },
       {
         label: 'an unknown key (strict)',
         args: { paramId: PARAMETER_REFERENCE, value: 1, unit: 'hz' },

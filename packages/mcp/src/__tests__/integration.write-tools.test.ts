@@ -150,6 +150,46 @@ describe('write tools over MCP (response + state + one undo)', () => {
     assertNoForbiddenShapes(res);
   });
 
+  it('live_set_param accepts a label and a reset flag, each one undo step', async () => {
+    const inserted = await callTool(conn.client, 'live_insert_device', {
+      trackId: bassTrack,
+      deviceName: 'Auto Filter',
+      index: 0,
+    });
+    const params = inserted.structuredContent?.params as { id: string; name: string }[];
+    const filterType = params.find((p) => p.name === 'Filter Type')!.id;
+    const frequency = params.find((p) => p.name === 'Frequency')!.id;
+    const base = live.transactionCount;
+
+    const labelled = await callTool(conn.client, 'live_set_param', {
+      paramId: filterType,
+      label: 'Notch',
+    });
+    expect(labelled.isError).toBeFalsy();
+    expect(labelled.structuredContent?.value).toBe(3);
+    expect(live.transactionCount).toBe(base + 1);
+
+    const bad = await callTool(conn.client, 'live_set_param', {
+      paramId: filterType,
+      label: 'Wobble',
+    });
+    expect(bad.isError).toBe(true);
+    expect(JSON.stringify(bad)).toContain('Lowpass');
+    expect(live.transactionCount).toBe(base + 1);
+
+    await callTool(conn.client, 'live_set_param', { paramId: frequency, value: 9000 });
+    const reset = await callTool(conn.client, 'live_set_param', {
+      paramId: frequency,
+      reset: true,
+    });
+    expect(reset.structuredContent?.value).toBe(1200);
+    expect(live.transactionCount).toBe(base + 3);
+
+    const none = await callTool(conn.client, 'live_set_param', { paramId: frequency });
+    expect(none.isError).toBe(true);
+    assertNoForbiddenShapes(labelled);
+  });
+
   it('live_insert_device adds a built-in device and commits one undo step', async () => {
     // Bass has no devices initially.
     const res = await callTool(conn.client, 'live_insert_device', {

@@ -164,6 +164,13 @@ export { DEFAULT_CLIP_PALETTE, detectIssues, planFixes } from './transforms/jani
 // FakeLiveBridge in tests and the real adapter in the extension host.
 
 // Scale Lock.
+export {
+  assertOneParamTarget,
+  labelToValue,
+  resolveParamValue,
+  runSetParam,
+} from './handlers/set-param.js';
+export type { ParamTarget } from './handlers/set-param.js';
 export { runScaleLock } from './handlers/scale-lock.js';
 export type { ScaleLockArgs, ScaleLockResult } from './handlers/scale-lock.js';
 
