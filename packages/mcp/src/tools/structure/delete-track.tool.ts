@@ -12,8 +12,8 @@ export const deleteTrackTool = defineTool({
   name: 'live_delete_track',
   title: 'Delete track',
   description:
-    'Delete one regular track (not a return or main track) with all its clips and devices. One undo step ' +
-    'restores it in Live. After the call, the track reference and every clip, slot, device and parameter ' +
+    'Delete one regular track (not a return or main track) with all its clips and devices. Undo should ' +
+    'bring it back in Live (not verified). After the call, the track reference and every clip, slot, device and parameter ' +
     'reference under it are stale. Returns { deletedTrackId }.',
   inputSchema,
   annotations: {

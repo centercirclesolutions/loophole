@@ -14,9 +14,9 @@ export const duplicateSceneTool = defineTool({
   name: 'live_duplicate_scene',
   title: 'Duplicate scene',
   description:
-    'Duplicate one scene: a new scene right after it holds a copy of every track clip in that scene (the ' +
-    'copied clips have new references; Live may name the copy differently, so use the returned name). One undo ' +
-    'step. Returns the new scene reference (sceneId), its index and its name.',
+    'Duplicate one scene: a new scene right after it is expected to hold a copy of every track clip in that scene ' +
+    '(not verified; any copied clips have new references, and Live may name the copy differently, so use the ' +
+    'returned name). Expected to be one undo step (not verified). Returns the new scene reference (sceneId), its index and its name.',
   inputSchema,
   annotations: {
     readOnlyHint: false,

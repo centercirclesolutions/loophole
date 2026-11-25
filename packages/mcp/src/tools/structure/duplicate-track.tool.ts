@@ -14,10 +14,10 @@ export const duplicateTrackTool = defineTool({
   name: 'live_duplicate_track',
   title: 'Duplicate track',
   description:
-    'Duplicate one regular track (MIDI or audio; not a return or main track). The copy has the original ' +
-    "track's clips, devices and mixer values, every object in it has a new reference, and it is placed " +
-    'right after the original. Whether Live renames the copy is not verified, so use the returned name. ' +
-    'One undo step. Returns the copy reference (trackId), name, type and index among regular tracks.',
+    'Duplicate one regular track (MIDI or audio; not a return or main track). The copy is expected to ' +
+    "carry the original track's clips, devices and mixer values (not verified: read the copy to check), every " +
+    'object in it has a new reference, and it is placed right after the original. Whether Live renames the ' +
+    'copy is not verified, so use the returned name. Expected to be one undo step (not verified). Returns the copy reference (trackId), name, type and index among regular tracks.',
   inputSchema,
   annotations: {
     readOnlyHint: false,

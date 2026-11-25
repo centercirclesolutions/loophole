@@ -12,9 +12,9 @@ export const duplicateDeviceTool = defineTool({
   name: 'live_duplicate_device',
   title: 'Duplicate device',
   description:
-    'Duplicate one device: the copy sits right after the original in the same track chain with the same ' +
-    'parameter values, and has its own device and parameter references (read them with ' +
-    'live_get_device_params). Devices inside rack chains cannot be addressed yet. One undo step. Returns the ' +
+    'Duplicate one device: the copy sits right after the original in the same track chain and is expected to ' +
+    'keep its parameter values (not verified: read them with live_get_device_params), and has its own device and parameter references (read them with ' +
+    'live_get_device_params). Devices inside rack chains cannot be addressed yet. Expected to be one undo step (not verified). Returns the ' +
     'copy as { deviceId, name, type, parameterCount }.',
   inputSchema,
   annotations: {
