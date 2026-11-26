@@ -22,6 +22,10 @@ import { createMidiClipTool } from './clips/create-midi-clip.tool.js';
 import { deleteClipTool } from './clips/delete-clip.tool.js';
 import { getClipTool } from './clips/get-clip.tool.js';
 import { setClipPropsTool } from './clips/set-clip-props.tool.js';
+import { createArrangementAudioClipTool } from './audio/create-arrangement-audio-clip.tool.js';
+import { createSessionAudioClipTool } from './audio/create-session-audio-clip.tool.js';
+import { importAudioTool } from './audio/import-audio.tool.js';
+import { setAudioWarpTool } from './audio/set-audio-warp.tool.js';
 import { createArrangementMidiClipTool } from './arrangement/create-arrangement-midi-clip.tool.js';
 import { clearArrangementRangeTool } from './arrangement/clear-arrangement-range.tool.js';
 import { setTrackPropsTool } from './tracks/set-track-props.tool.js';
@@ -87,6 +91,10 @@ export function collectTools(): readonly ToolModule[] {
     deleteCuePointTool,
     createMidiClipTool,
     createArrangementMidiClipTool,
+    createArrangementAudioClipTool,
+    createSessionAudioClipTool,
+    importAudioTool,
+    setAudioWarpTool,
     clearArrangementRangeTool,
     deleteClipTool,
     setClipPropsTool,

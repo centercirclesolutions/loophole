@@ -29,18 +29,22 @@
 
 import type {
   ArrangementClipInfo,
+  AudioWarpPatch,
   ChainMixerInfo,
   ChainSendInfo,
   ChainSummary,
   ClipInfo,
   ClipLocation,
+  ClipLoopSettingsDTO,
   ClipPropsPatch,
   CreateAudioClipArgs,
+  CreateSessionAudioClipArgs,
   CuePointInfo,
   DeviceInfo,
   DeviceParamInfo,
   DeviceSummary,
   DeviceType,
+  ImportResult,
   ListDevicesOptions,
   MixerInfo,
   MixerPatch,
@@ -65,6 +69,12 @@ import type {
 import { badInput, sdkRejected, staleReference, wrongType } from './errors.js';
 import { assertValidClipProps } from './handlers/clip-props.js';
 import { mixerRangesOf, validateMixerPatch } from './handlers/mixer.js';
+import {
+  assertAudioFilePath,
+  assertValidAudioClipArgs,
+  assertValidAudioWarpPatch,
+  pathBasename,
+} from './transforms/audio.js';
 import { assertValidSceneIndex } from './handlers/structure.js';
 import type {
   ChainId,
@@ -265,6 +275,9 @@ type LocatedClip =
  * the way the host rejects a name it does not recognise. Each accepted device is
  * modeled with one stand-in parameter so `setParam` has something to address.
  */
+/** Where the fake pretends the Live project folder is. */
+const FAKE_PROJECT_DIR = '/fake-project';
+
 const KNOWN_BUILTIN_DEVICES: ReadonlyMap<string, () => ParamModel[]> = new Map([
   ['Reverb', () => [makeParam('Dry/Wet', 0, 1, 0.5)]],
   ['EQ Eight', () => [makeParam('1 Frequency A', 20, 20000, 1000)]],
@@ -617,6 +630,8 @@ export class FakeLiveBridge implements LiveBridge {
   #txDepth = 0;
   /** Count of committed undoable steps (one per standalone mutation or per transaction). */
   #undoSteps = 0;
+  readonly #missingFiles = new Set<string>();
+  readonly #audioLengths = new Map<string, number>();
   /** The track a test selected; a new track goes after it (Live's rule), else it is appended. */
   #selectedTrack: TrackModel | null = null;
   /**
@@ -1909,32 +1924,128 @@ export class FakeLiveBridge implements LiveBridge {
       if (track.kind !== 'audio') {
         throw wrongType(id, 'audio track');
       }
-      if (args.filePath.length === 0) {
-        throw badInput('filePath must be a non-empty absolute path.');
-      }
-      if (!(args.startTime >= 0) || !Number.isFinite(args.startTime)) {
-        throw badInput(`startTime ${String(args.startTime)} must be a non-negative number.`);
-      }
-      if (!Number.isFinite(args.duration) || !(args.duration > 0)) {
-        throw badInput(`duration ${String(args.duration)} must be a finite number > 0.`);
-      }
-      const clip: ClipModel = {
-        isMidi: false,
-        name: 'Audio Clip',
-        startTime: args.startTime,
-        duration: args.duration,
-        looping: false,
-        loopStart: args.startTime,
-        loopEnd: args.startTime + args.duration,
-        endMarker: args.startTime + args.duration,
-        color: 0,
-        muted: false,
-        notes: [],
-        filePath: args.filePath,
-      };
+      assertValidAudioClipArgs(args);
+      this.#assertFileExists(args.filePath);
+      const duration = args.duration ?? this.#audioLength(args.filePath);
+      const clip = this.#newAudioClip(args.filePath, args.startTime, duration, args);
       track.arrangementClips.push(clip);
       return this.#clipInfo('arrangement', clip);
     });
+  }
+
+  async createSessionAudioClip(
+    id: ClipSlotId,
+    args: CreateSessionAudioClipArgs,
+  ): Promise<ClipInfo> {
+    return this.#mutate(() => {
+      const { trackIndex, slotIndex, slot } = this.#resolveSlot(id);
+      const track = this.#song.tracks[trackIndex];
+      if (track === undefined) {
+        throw staleReference(id);
+      }
+      if (track.kind !== 'audio') {
+        throw wrongType(id, 'audio track clip slot');
+      }
+      assertValidAudioClipArgs(args);
+      this.#assertFileExists(args.filePath);
+      if (slot.clip !== null) {
+        throw sdkRejected(
+          `Clip slot "${id}" is already occupied.`,
+          'Pick an empty slot or clear it first.',
+        );
+      }
+      const clip = this.#newAudioClip(args.filePath, 0, this.#audioLength(args.filePath), args);
+      slot.clip = clip;
+      return this.#clipInfo('session', clip, slot, slotIndex);
+    });
+  }
+
+  async setAudioWarp(id: ClipId, patch: AudioWarpPatch): Promise<ClipInfo> {
+    // Modelled as one undo step per call, like setClipProps (proven for clip properties in
+    // Live 12.4.25); NOT measured for the two warp setters.
+    return this.#mutate(() => {
+      const { clip, location, slotId, sceneIndex } = this.#resolveClipWithLocation(id);
+      if (clip.isMidi) {
+        throw wrongType(id, 'audio clip');
+      }
+      assertValidAudioWarpPatch(patch);
+      this.#chargeProperties(1);
+      if (patch.warping !== undefined) clip.warping = patch.warping;
+      if (patch.warpMode !== undefined) clip.warpMode = patch.warpMode;
+      if (location === 'session') {
+        if (slotId === undefined || sceneIndex === undefined) {
+          throw badInput('A resolved Session clip is missing its slot or scene metadata.');
+        }
+        return this.#clipInfo('session', clip, this.#resolveSlot(slotId).slot, sceneIndex);
+      }
+      return this.#clipInfo('arrangement', clip);
+    }, 0);
+  }
+
+  async importIntoProject(filePath: string): Promise<ImportResult> {
+    // A file copy: no undo step, nothing in the Set changes, like renderTrack.
+    assertAudioFilePath(filePath);
+    this.#assertFileExists(filePath);
+    return Promise.resolve({
+      sourcePath: filePath,
+      importedPath: `${FAKE_PROJECT_DIR}/Samples/Imported/${pathBasename(filePath)}`,
+    });
+  }
+
+  /** Make `importIntoProject` and the audio clip creators refuse this path as missing. */
+  markFileMissing(filePath: string): void {
+    this.#missingFiles.add(filePath);
+  }
+
+  /** The natural length in beats of an audio file the fake "reads" (default 4). */
+  setAudioFileLength(filePath: string, beats: number): void {
+    this.#audioLengths.set(filePath, beats);
+  }
+
+  #assertFileExists(filePath: string): void {
+    // The real adapter stats the file (file-path.ts); the fake has no disk, so a test marks
+    // a path missing explicitly. Same code, same hint.
+    if (this.#missingFiles.has(filePath)) {
+      throw badInput(
+        `No file exists at "${filePath}".`,
+        'Check the path; the file must exist on the machine running Live.',
+      );
+    }
+  }
+
+  #audioLength(filePath: string): number {
+    return this.#audioLengths.get(filePath) ?? 4;
+  }
+
+  #newAudioClip(
+    filePath: string,
+    startTime: number,
+    duration: number,
+    args: {
+      readonly isWarped?: boolean;
+      readonly loopSettings?: ClipLoopSettingsDTO;
+    },
+  ): ClipModel {
+    const loop = args.loopSettings;
+    // A looping audio clip is always warped in Live (an SDK rule the fake keeps).
+    const warping = loop?.looping === true ? true : (args.isWarped ?? false);
+    return {
+      isMidi: false,
+      name: pathBasename(filePath).replace(/\.[^.]*$/, ''),
+      startTime,
+      duration,
+      looping: loop?.looping ?? false,
+      loopStart: loop?.loopStart ?? 0,
+      loopEnd: loop?.loopEnd ?? duration,
+      endMarker: loop?.endMarker ?? duration,
+      color: 0,
+      muted: false,
+      notes: [],
+      filePath,
+      warping,
+      warpMode: 'beats',
+      warpMarkerCount: 0,
+    };
   }
 
   async clearClipsInRange(id: TrackId, startBeat: number, endBeat: number): Promise<void> {

@@ -30,6 +30,7 @@ export default tseslint.config(
       // runs it, while SDK-free type-aware lint intentionally excludes it.
       'packages/extension/src/adapter/identity-recovery.test.ts',
       'packages/extension/src/adapter/chains.adapter.test.ts',
+      'packages/extension/src/adapter/audio.adapter.test.ts',
       'packages/extension/src/commands/*.command.ts',
       'packages/extension/src/extension.ts',
     ],

@@ -26,7 +26,12 @@ export type {
   ClipLocation,
   ClipPropsPatch,
   ClipSlotInfo,
+  AudioWarpPatch,
+  ClipLoopSettingsDTO,
   CreateAudioClipArgs,
+  CreateSessionAudioClipArgs,
+  ImportResult,
+  SettableWarpMode,
   CreateMidiClipArgs,
   CuePointInfo,
   DeviceInfo,
@@ -162,6 +167,17 @@ export {
 
 // Scale Lock.
 export { assertValidReceivingNote, MAX_CHAIN_DEPTH, mayExpandChains } from './transforms/chains.js';
+export {
+  assertAudioFilePath,
+  assertValidAudioClipArgs,
+  assertValidAudioWarpPatch,
+  assertValidLoopSettings,
+  AUDIO_EXTENSIONS,
+  MIN_LOOP_BEATS,
+  pathBasename,
+  pathExtension,
+  SETTABLE_WARP_MODES,
+} from './transforms/audio.js';
 export { snapToScale } from './transforms/scale.js';
 export type { SnapResult } from './transforms/scale.js';
 
@@ -217,6 +233,10 @@ export {
   runDeleteClip,
 } from './handlers/arrangement.js';
 export type { ClearRangeResult, DeleteClipResult } from './handlers/arrangement.js';
+
+// Audio tools.
+export { runCreateArrangementAudioClip, runCreateSessionAudioClip } from './handlers/audio.js';
+export type { AudioClipCreation } from './handlers/audio.js';
 
 // Scale Lock.
 export { runBatch } from './handlers/batch.js';

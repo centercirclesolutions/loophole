@@ -411,6 +411,94 @@
     }
   },
   {
+    "name": "live_create_arrangement_audio_clip",
+    "title": "Create Arrangement audio clip",
+    "description": "Create an audio clip from a file on the Arrangement timeline of an audio track, starting at startBeat. lengthBeats is optional: omitted, Live uses the sample length at the current tempo; a non-looping clip is capped at the sample length. By default the file is first copied into the project folder (importIntoProject) and the clip uses the copy. The path is checked before anything happens: absolute, existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a); loopSettings follow the same rules as live_create_session_audio_clip. What Live does with a clip that overlaps an existing one is not verified: clear the range first with live_clear_arrangement_range. A MIDI, return or main track gives WRONG_TYPE. The clip creation is one undo step; the import adds none. Returns the clip reference, start and end beats, the file path and the warp state.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "startBeat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Arrangement position of the clip start, in beats"
+        },
+        "lengthBeats": {
+          "description": "Clip length in beats. Omitted: the sample's natural length at the current tempo",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "filePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
+        },
+        "importIntoProject": {
+          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. The copy is not removed by undo.",
+          "type": "boolean"
+        },
+        "isWarped": {
+          "description": "Whether the clip is warped. Omitted: Live uses the file's saved settings or its Auto-Warp preference. Required when loopSettings is given.",
+          "type": "boolean"
+        },
+        "loopSettings": {
+          "description": "Initial loop settings in beats (needs isWarped). With looping false, loopStart and loopEnd must equal startMarker and endMarker. An unwarped clip cannot loop and needs non-negative positions.",
+          "type": "object",
+          "properties": {
+            "looping": {
+              "type": "boolean"
+            },
+            "startMarker": {
+              "type": "number",
+              "description": "Clip start, in beats"
+            },
+            "endMarker": {
+              "type": "number",
+              "description": "Clip end, in beats; at least startMarker"
+            },
+            "loopStart": {
+              "type": "number",
+              "description": "Loop start, in beats"
+            },
+            "loopEnd": {
+              "type": "number",
+              "description": "Loop end, in beats; the loop is at least 0.25 beats"
+            }
+          },
+          "required": [
+            "looping",
+            "startMarker",
+            "endMarker",
+            "loopStart",
+            "loopEnd"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "trackId",
+        "startBeat",
+        "filePath"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_create_arrangement_midi_clip",
     "title": "Create Arrangement MIDI clip",
     "description": "Create an empty MIDI clip on the Arrangement timeline of a MIDI track, starting at startBeat for lengthBeats (minimum 0.25). One undo step; adding notes afterwards with live_set_notes is a second undo step. The track must be a regular MIDI track (an audio, return or main track gives WRONG_TYPE). A clip that would overlap an existing Arrangement clip on the track is refused (BAD_INPUT, nothing written) because what Live does with an overlap is not verified: clear the range first with live_clear_arrangement_range, or choose a free position. A clip that only touches another is allowed. Returns the new clip reference and its start and end beats.",
@@ -535,6 +623,83 @@
           "maximum": 9007199254740991
         }
       },
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_create_session_audio_clip",
+    "title": "Create Session audio clip",
+    "description": "Create an audio clip from a file in an empty Session clip slot of an audio track (slot references come from live_list_clips). By default the file is first copied into the project folder (importIntoProject), and the clip uses the copy. The path is checked before anything happens: absolute, existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a); loopSettings must satisfy the loop rules (needs isWarped; startMarker <= endMarker; loop at least 0.25 beats; looping false means loop equals the markers; an unwarped clip cannot loop). A slot on a MIDI track gives WRONG_TYPE and an occupied slot SDK_REJECTED. The clip creation is one undo step; the import adds none, and the imported copy stays after an undo. Change warping afterwards with live_set_audio_warp. Returns the clip, slot, file path, length in beats, warping and warpMode.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "slotId": {
+          "type": "string",
+          "pattern": "^lhref_slot_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque clip-slot reference from a current live read, formatted lhref_slot_<opaque-token>."
+        },
+        "filePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
+        },
+        "importIntoProject": {
+          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. The copy is not removed by undo.",
+          "type": "boolean"
+        },
+        "isWarped": {
+          "description": "Whether the clip is warped. Omitted: Live uses the file's saved settings or its Auto-Warp preference. Required when loopSettings is given.",
+          "type": "boolean"
+        },
+        "loopSettings": {
+          "description": "Initial loop settings in beats (needs isWarped). With looping false, loopStart and loopEnd must equal startMarker and endMarker. An unwarped clip cannot loop and needs non-negative positions.",
+          "type": "object",
+          "properties": {
+            "looping": {
+              "type": "boolean"
+            },
+            "startMarker": {
+              "type": "number",
+              "description": "Clip start, in beats"
+            },
+            "endMarker": {
+              "type": "number",
+              "description": "Clip end, in beats; at least startMarker"
+            },
+            "loopStart": {
+              "type": "number",
+              "description": "Loop start, in beats"
+            },
+            "loopEnd": {
+              "type": "number",
+              "description": "Loop end, in beats; the loop is at least 0.25 beats"
+            }
+          },
+          "required": [
+            "looping",
+            "startMarker",
+            "endMarker",
+            "loopStart",
+            "loopEnd"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "slotId",
+        "filePath"
+      ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false
     },
@@ -1016,6 +1181,36 @@
     }
   },
   {
+    "name": "live_import_audio",
+    "title": "Import audio file",
+    "description": "Copy an audio file into the Live project folder so Live manages it, and return importedPath, the path to use in later calls. The path must be absolute, point at an existing file and end in .wav .aif .aiff .flac .mp3 .ogg or .m4a; anything else is refused before Live is called (BAD_INPUT). This is a file copy, not a Set edit: it adds no undo step and a copy stays in the project folder after an undo. The audio clip tools do this import for you by default, so call this only to import a file without creating a clip. Importing the same file twice makes Live pick the copy name.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "filePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
+        }
+      },
+      "required": [
+        "filePath"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_insert_device",
     "title": "Insert device",
     "description": "Insert a built-in Live device (e.g. Reverb, EQ Eight) onto a current track reference at a chain index. One undo step. Built-in devices only; third-party / VST is not supported and an unknown name is rejected. Returns the new device reference and its parameter references, ready for live_set_param.",
@@ -1268,6 +1463,51 @@
         "trackId",
         "startBeat",
         "endBeat"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_set_audio_warp",
+    "title": "Set audio warp",
+    "description": "Set warping and / or the warp mode (beats, tones, texture, repitch, complex, complex-pro) of one audio clip, Session or Arrangement. At least one of the two. A MIDI clip gives WRONG_TYPE. The two writes go in one transaction; that this is one undo step is modelled on clip properties and not yet measured in Live for warp. Idempotent. Warp markers cannot be edited with this SDK. Returns the clip reference, warping and warpMode.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+        },
+        "warping": {
+          "description": "Turn warping on or off",
+          "type": "boolean"
+        },
+        "warpMode": {
+          "description": "beats, tones, texture, repitch, complex or complex-pro",
+          "type": "string",
+          "enum": [
+            "beats",
+            "tones",
+            "texture",
+            "repitch",
+            "complex",
+            "complex-pro"
+          ]
+        }
+      },
+      "required": [
+        "clipId"
       ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false

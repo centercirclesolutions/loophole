@@ -338,6 +338,70 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
       },
     ],
   },
+  live_create_arrangement_audio_clip: {
+    valid: { trackId: TRACK_REFERENCE, startBeat: 8, filePath: 'C:\\Samples\\kick.wav' },
+    invalid: [
+      {
+        label: 'a negative start',
+        args: { trackId: TRACK_REFERENCE, startBeat: -1, filePath: 'C:\\a.wav' },
+        expectedPath: ['startBeat'],
+      },
+      {
+        label: 'a zero length',
+        args: { trackId: TRACK_REFERENCE, startBeat: 0, lengthBeats: 0, filePath: 'C:\\a.wav' },
+        expectedPath: ['lengthBeats'],
+      },
+      { label: 'a missing file path', args: { trackId: TRACK_REFERENCE, startBeat: 0 } },
+      {
+        label: 'a loop setting with a missing field',
+        args: {
+          trackId: TRACK_REFERENCE,
+          startBeat: 0,
+          filePath: 'C:\\a.wav',
+          loopSettings: { looping: true, startMarker: 0 },
+        },
+      },
+      {
+        label: 'a clip reference as the track',
+        args: { trackId: CLIP_REFERENCE, startBeat: 0, filePath: 'C:\\a.wav' },
+      },
+    ],
+  },
+  live_create_session_audio_clip: {
+    valid: { slotId: CLIP_SLOT_REFERENCE, filePath: 'C:\\Samples\\kick.wav', isWarped: true },
+    invalid: [
+      { label: 'an empty file path', args: { slotId: CLIP_SLOT_REFERENCE, filePath: '' } },
+      { label: 'a missing slot', args: { filePath: 'C:\\a.wav' } },
+      {
+        label: 'a track reference as the slot',
+        args: { slotId: TRACK_REFERENCE, filePath: 'C:\\a.wav' },
+      },
+      {
+        label: 'a non-boolean importIntoProject',
+        args: { slotId: CLIP_SLOT_REFERENCE, filePath: 'C:\\a.wav', importIntoProject: 'yes' },
+      },
+    ],
+  },
+  live_import_audio: {
+    valid: { filePath: 'C:\\Samples\\kick.wav' },
+    invalid: [
+      { label: 'a missing path', args: {} },
+      { label: 'an empty path', args: { filePath: '' } },
+      { label: 'an unknown key (strict)', args: { filePath: 'C:\\a.wav', copy: true } },
+    ],
+  },
+  live_set_audio_warp: {
+    valid: { clipId: CLIP_REFERENCE, warpMode: 'complex-pro' },
+    invalid: [
+      { label: 'neither warping nor warpMode', args: { clipId: CLIP_REFERENCE } },
+      {
+        label: 'a warp mode outside the enum',
+        args: { clipId: CLIP_REFERENCE, warpMode: 'unknown' },
+      },
+      { label: 'a non-boolean warping', args: { clipId: CLIP_REFERENCE, warping: 1 } },
+      { label: 'a track reference as the clip', args: { clipId: TRACK_REFERENCE, warping: true } },
+    ],
+  },
   live_clear_arrangement_range: {
     valid: { trackId: TRACK_REFERENCE, startBeat: 0, endBeat: 8 },
     invalid: [

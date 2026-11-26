@@ -209,16 +209,28 @@ export function clipInfo(
   return clip instanceof AudioClip ? { ...arrangement, ...audioFields(clip) } : arrangement;
 }
 
-/** The SDK's {@link WarpMode} enum as the port's names (the enum skips 5). */
-export function warpModeName(mode: WarpMode): WarpModeName {
-  return nameWarpMode(mode, [
+/** The SDK's {@link WarpMode} enum paired with the port's names (the enum skips 5). */
+function warpModes(): readonly (readonly [WarpMode, Exclude<WarpModeName, 'unknown'>])[] {
+  return [
     [WarpMode.Beats, 'beats'],
     [WarpMode.Tones, 'tones'],
     [WarpMode.Texture, 'texture'],
     [WarpMode.Repitch, 'repitch'],
     [WarpMode.Complex, 'complex'],
     [WarpMode.ComplexPro, 'complex-pro'],
-  ]);
+  ];
+}
+
+/** The SDK's {@link WarpMode} enum as the port's names (the enum skips 5). */
+export function warpModeName(mode: WarpMode): WarpModeName {
+  return nameWarpMode(mode, warpModes());
+}
+
+/** The SDK enum value for a port warp-mode name (the reverse of {@link warpModeName}). */
+export function warpModeValue(name: Exclude<WarpModeName, 'unknown'>): WarpMode {
+  const found = warpModes().find(([, known]) => known === name);
+  if (found === undefined) throw new Error(`No SDK warp mode for "${name}".`);
+  return found[0];
 }
 
 /** The audio-only fields of a {@link ClipInfo}: file path and warp state (sync getters). */

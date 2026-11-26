@@ -1,0 +1,32 @@
+---
+title: Audio tools
+description: Import audio files, create Session and Arrangement audio clips, and set warp.
+---
+
+import ToolCategory from '../../../../components/ToolCategory.astro';
+
+Tools for audio files and audio clips. `live_create_session_audio_clip` and
+`live_create_arrangement_audio_clip` make a clip from a file; by default the file is
+first copied into the Live project folder (`importIntoProject`) and the clip uses the
+copy. `live_import_audio` does only the copy. `live_set_audio_warp` changes warping
+and the warp mode afterwards.
+
+The file path comes from the model, so it is checked before Live is called: it must
+be absolute, point at an existing file and end in `.wav`, `.aif`, `.aiff`, `.flac`,
+`.mp3`, `.ogg` or `.m4a`. Relative paths, network (UNC) paths, `..` segments, folders
+and other file types are refused with `BAD_INPUT`. Loop settings follow the SDK
+rules: they need `isWarped`, the loop is at least 0.25 beats, and an unwarped clip
+cannot loop.
+
+The import is a file copy, so it adds no undo step, and the copy stays in the project
+folder after an undo. Creating the clip is one undo step. Warp markers cannot be
+edited with this SDK.
+
+<ToolCategory
+  names={[
+    'live_import_audio',
+    'live_create_session_audio_clip',
+    'live_create_arrangement_audio_clip',
+    'live_set_audio_warp',
+  ]}
+/>

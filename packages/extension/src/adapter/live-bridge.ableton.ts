@@ -46,6 +46,8 @@
  */
 
 import {
+  AudioClip,
+  AudioTrack,
   type Chain,
   type Device,
   type ExtensionContext,
@@ -63,7 +65,10 @@ import {
   assertValidSceneIndex,
   mayExpandChains,
   validateMixerPatch,
+  assertValidAudioClipArgs,
+  assertValidAudioWarpPatch,
   badInput,
+  type AudioWarpPatch,
   type ChainId,
   type ChainMixerInfo,
   type ChainSummary,
@@ -72,6 +77,8 @@ import {
   type ClipPropsPatch,
   type ClipSlotId,
   type CreateAudioClipArgs,
+  type CreateSessionAudioClipArgs,
+  type ImportResult,
   type CuePointId,
   type CuePointInfo,
   type DeviceId,
@@ -121,7 +128,9 @@ import {
   trackInfo,
   trackKind,
   trackMixerInfo,
+  warpModeValue,
 } from './mappers.js';
+import { validateAudioFilePath } from './file-path.js';
 import { ReferenceService, trackLocatorKey } from './reference-service.js';
 import { Resolver, type V } from './resolver.js';
 import { WriteQueue } from './write-queue.js';
@@ -861,27 +870,105 @@ export class AbletonLiveBridge implements LiveBridge {
   }
 
   async createArrangementAudioClip(id: TrackId, args: CreateAudioClipArgs): Promise<ClipInfo> {
-    if (args.filePath.length === 0) {
-      throw badInput('filePath must be a non-empty absolute path.');
-    }
-    if (!(args.startTime >= 0) || !Number.isFinite(args.startTime)) {
-      throw badInput(`startTime ${String(args.startTime)} must be a non-negative number.`);
-    }
-    if (!Number.isFinite(args.duration) || !(args.duration > 0)) {
-      throw badInput(`duration ${String(args.duration)} must be a finite number > 0.`);
-    }
-    const created = await this.#write(() => {
-      const { track } = this.#resolver.resolveTrackOfKind(id, 'audio');
-      // AudioTrack.createAudioClip({ filePath, startTime, duration }) takes one object,
-      // with startTime required.
-      return track.createAudioClip({
-        filePath: args.filePath,
-        startTime: args.startTime,
-        duration: args.duration,
-      });
-    });
+    // Everything that can fail without Live fails here, before anything is queued: the rules
+    // in core, then the file on disk. No path reaches the SDK without both.
+    assertValidAudioClipArgs(args);
+    const filePath = validateAudioFilePath(args.filePath);
+    this.#resolver.resolveTrackOfKind(id, 'audio');
+    const created = await this.#write(
+      () => {
+        const { track } = this.#resolver.resolveTrackOfKind(id, 'audio');
+        // AudioTrack.createAudioClip takes one object, with startTime required; the other
+        // keys are left out when not given so Live applies its own defaults.
+        return track.createAudioClip({
+          filePath,
+          startTime: args.startTime,
+          ...(args.duration === undefined ? {} : { duration: args.duration }),
+          ...(args.isWarped === undefined ? {} : { isWarped: args.isWarped }),
+          ...(args.loopSettings === undefined ? {} : { loopSettings: { ...args.loopSettings } }),
+        });
+      },
+      () => this.#resolver.resolveTrackOfKind(id, 'audio'),
+    );
     const { index } = this.#resolver.resolveTrackOfKind(id, 'audio');
     return clipInfo(created, this.#references.issueClip(created, index, -1), 'arrangement');
+  }
+
+  async createSessionAudioClip(
+    id: ClipSlotId,
+    args: CreateSessionAudioClipArgs,
+  ): Promise<ClipInfo> {
+    assertValidAudioClipArgs(args);
+    const filePath = validateAudioFilePath(args.filePath);
+    this.#assertAudioSlot(id);
+    const created = await this.#write(
+      () => {
+        const { slot } = this.#assertAudioSlot(id);
+        // ClipSlot.createAudioClip takes one object; optional keys are left out when unset.
+        return slot.createAudioClip({
+          filePath,
+          ...(args.isWarped === undefined ? {} : { isWarped: args.isWarped }),
+          ...(args.loopSettings === undefined ? {} : { loopSettings: { ...args.loopSettings } }),
+        });
+      },
+      () => this.#resolver.resolveSlot(id),
+    );
+    const { trackIndex, slotIndex, slot } = this.#resolver.resolveSlot(id);
+    return clipInfo(
+      created,
+      this.#references.issueClip(created, trackIndex, slotIndex),
+      'session',
+      this.#references.issueClipSlot(slot, trackIndex, slotIndex),
+      slotIndex,
+    );
+  }
+
+  /** Resolve a slot and check it is an empty slot of an audio track (sync, no write). */
+  #assertAudioSlot(id: ClipSlotId): ReturnType<Resolver['resolveSlot']> {
+    const resolved = this.#resolver.resolveSlot(id);
+    if (!(resolved.track instanceof AudioTrack)) throw wrongType(id, 'audio track clip slot');
+    if (resolved.slot.clip !== null) {
+      throw sdkRejected(
+        `Clip slot "${id}" is already occupied.`,
+        'Pick an empty slot or clear it first.',
+      );
+    }
+    return resolved;
+  }
+
+  async setAudioWarp(id: ClipId, patch: AudioWarpPatch): Promise<ClipInfo> {
+    assertValidAudioWarpPatch(patch);
+    const before = this.#resolver.resolveClip(id);
+    if (!(before.clip instanceof AudioClip)) throw wrongType(id, 'audio clip');
+    await this.#write(
+      () => {
+        const { clip } = this.#resolver.resolveClip(id);
+        if (!(clip instanceof AudioClip)) throw wrongType(id, 'audio clip');
+        // warping and warpMode are sync setters on AudioClip.
+        if (patch.warping !== undefined) clip.warping = patch.warping;
+        if (patch.warpMode !== undefined) clip.warpMode = warpModeValue(patch.warpMode);
+        return Promise.resolve();
+      },
+      () => this.#resolver.resolveClip(id),
+    );
+    const resolved = this.#resolver.resolveClip(id);
+    return clipInfo(resolved.clip, id, resolved.location, resolved.slotId, resolved.sceneIndex);
+  }
+
+  async importIntoProject(filePath: string): Promise<ImportResult> {
+    const sourcePath = validateAudioFilePath(filePath);
+    if (this.#txDepth > 0) {
+      throw badInput(
+        'A file import cannot run inside a transaction or batch.',
+        'Call the import on its own, then use the imported path.',
+      );
+    }
+    // A file copy: not wrapped in a transaction (nothing to undo), queued so the I/O does
+    // not interleave with writes, like renderTrack.
+    const importedPath = await this.#queue.run(() =>
+      this.#context.resources.importIntoProject(sourcePath),
+    );
+    return { sourcePath: filePath, importedPath };
   }
 
   async clearClipsInRange(id: TrackId, startBeat: number, endBeat: number): Promise<void> {

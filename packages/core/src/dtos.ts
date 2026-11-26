@@ -513,8 +513,47 @@ export interface CreateAudioClipArgs {
   readonly filePath: string;
   /** Arrangement position in beats. */
   readonly startTime: number;
-  /** Clip length in beats (must be > 0). */
-  readonly duration: number;
+  /** Clip length in beats (must be > 0). Omitted: the sample's natural length at the current tempo. */
+  readonly duration?: number;
+  /** Whether warping is on. Omitted: Live's saved settings for the file or its Auto-Warp preference. */
+  readonly isWarped?: boolean;
+  /** Initial loop settings. Requires `isWarped` to be defined. */
+  readonly loopSettings?: ClipLoopSettingsDTO;
+}
+
+/** Initial loop settings of a new audio clip (mirrors the SDK's `ClipLoopSettings`), in beats. */
+export interface ClipLoopSettingsDTO {
+  readonly looping: boolean;
+  readonly startMarker: number;
+  readonly endMarker: number;
+  readonly loopStart: number;
+  readonly loopEnd: number;
+}
+
+/** Arguments for creating an audio clip in a Session clip slot (`ClipSlot.createAudioClip`). */
+export interface CreateSessionAudioClipArgs {
+  /** Absolute path to the source audio file. */
+  readonly filePath: string;
+  readonly isWarped?: boolean;
+  /** Requires `isWarped` to be defined. */
+  readonly loopSettings?: ClipLoopSettingsDTO;
+}
+
+/** A warp mode a caller may set (`'unknown'` is read-only). */
+export type SettableWarpMode = Exclude<WarpModeName, 'unknown'>;
+
+/** Patch for {@link import("./live-bridge.js").LiveBridge.setAudioWarp}; at least one key. */
+export interface AudioWarpPatch {
+  readonly warping?: boolean;
+  readonly warpMode?: SettableWarpMode;
+}
+
+/** Result of {@link import("./live-bridge.js").LiveBridge.importIntoProject}. */
+export interface ImportResult {
+  /** The path that was passed in. */
+  readonly sourcePath: string;
+  /** The copy Live manages inside the project folder; use this path from now on. */
+  readonly importedPath: string;
 }
 
 /**

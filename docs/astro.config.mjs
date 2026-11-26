@@ -191,6 +191,7 @@ export default defineConfig({
                 { label: 'Tracks', slug: 'mcp/tools/tracks' },
                 { label: 'Clips', slug: 'mcp/tools/clips' },
                 { label: 'Arrangement', slug: 'mcp/tools/arrangement' },
+                { label: 'Audio', slug: 'mcp/tools/audio' },
                 { label: 'Mixer', slug: 'mcp/tools/mixer' },
                 { label: 'Scenes and cue points', slug: 'mcp/tools/scenes' },
                 { label: 'Notes', slug: 'mcp/tools/notes' },

@@ -40,9 +40,12 @@
 
 import type {
   ChainMixerInfo,
+  AudioWarpPatch,
   ClipInfo,
   ClipPropsPatch,
   CreateAudioClipArgs,
+  CreateSessionAudioClipArgs,
+  ImportResult,
   CuePointInfo,
   DeviceInfo,
   DeviceParamInfo,
@@ -412,16 +415,50 @@ export interface LiveBridge {
 
   /**
    * Create an audio clip on the Arrangement timeline of an audio track by file
-   * reference. Resolves to the new clip's {@link ClipInfo} (carrying `filePath`).
-   * Mirrors `AudioTrack.createAudioClip({ filePath, startTime, duration })`. Backs
-   * Session-to-Song's audio placements (it references the source clip by file rather
-   * than moving it).
+   * reference. Resolves to the new clip's {@link ClipInfo} (carrying `filePath`,
+   * `warping` and `warpMode`). Mirrors `AudioTrack.createAudioClip({ filePath, startTime,
+   * duration?, isWarped?, loopSettings? })`. `duration` omitted means the sample's
+   * natural length at the current tempo. The path and the loop settings are validated
+   * (see `assertValidAudioClipArgs`) before anything is queued, and the adapter also
+   * requires the file to exist. Backs Session-to-Song's audio placements and
+   * `live_create_arrangement_audio_clip`. One undo step.
    *
    * @throws BridgeError `STALE_REFERENCE` if the track is gone, `WRONG_TYPE` if it is
-   *   not an audio track, `BAD_INPUT` if `startTime` is negative, `duration` is not
-   *   non-finite or not > 0, or `filePath` is empty.
+   *   not an audio track, `BAD_INPUT` for a bad path, a negative `startTime`, a
+   *   `duration` that is not finite and > 0, or a loop setting that breaks an SDK rule.
    */
   createArrangementAudioClip(trackId: TrackId, args: CreateAudioClipArgs): Promise<ClipInfo>;
+
+  /**
+   * Create an audio clip in an empty Session clip slot of an audio track. Mirrors
+   * `ClipSlot.createAudioClip({ filePath, isWarped?, loopSettings? })`. Validated like
+   * {@link LiveBridge.createArrangementAudioClip}. One undo step.
+   *
+   * @throws BridgeError `STALE_REFERENCE` if the slot is gone, `WRONG_TYPE` if it is on a
+   *   MIDI track, `SDK_REJECTED` if the slot is occupied, `BAD_INPUT` as above.
+   */
+  createSessionAudioClip(slotId: ClipSlotId, args: CreateSessionAudioClipArgs): Promise<ClipInfo>;
+
+  /**
+   * Set warping and / or the warp mode of an audio clip (two sync setters in one
+   * transaction; one undo step per call is modelled, not measured). Resolves to the
+   * post-write {@link ClipInfo}. Idempotent.
+   *
+   * @throws BridgeError `STALE_REFERENCE` / `WRONG_TYPE` (a MIDI clip), `BAD_INPUT` for an
+   *   empty patch.
+   */
+  setAudioWarp(clipId: ClipId, patch: AudioWarpPatch): Promise<ClipInfo>;
+
+  /**
+   * Copy an audio file into the Live project folder (`Resources.importIntoProject`) and
+   * resolve to the imported path, which is the path to use in later calls. A file
+   * operation: no undo step, queued so it does not interleave with writes. The path is
+   * validated (absolute, allowed audio extension, and in the adapter an existing file)
+   * before the SDK is called. Cannot run inside `transaction`.
+   *
+   * @throws BridgeError `BAD_INPUT` for a path that fails validation.
+   */
+  importIntoProject(filePath: string): Promise<ImportResult>;
 
   /**
    * Clear the Arrangement timeline of a track over a beat range, deleting clips fully
