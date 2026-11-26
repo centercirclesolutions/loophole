@@ -268,6 +268,20 @@ describe('chain mixers through the adapter', () => {
     expect(pads[0].mixer.volume.setValue).not.toHaveBeenCalled();
   });
 
+  it('a chain deleted while the write runs is STALE_REFERENCE, not an internal failure', async () => {
+    const { rack, pads } = drumRackWithPads();
+    const { bridge, track: t, trackId } = build([rack]);
+    const listed = bridge.listDevices(trackId, { includeChains: true })[0];
+    // Live throws a plain Error on a dead handle, and the host wraps it again.
+    pads[0].mixer.volume.setValue = vi.fn(async () => {
+      t.devices.length = 0;
+      throw new Error('object has been deleted');
+    });
+    await expect(bridge.setChainMixer(listed.chains[0].id, { volume: 0.1 })).rejects.toMatchObject({
+      code: 'STALE_REFERENCE',
+    });
+  });
+
   it('a stale chain is STALE_REFERENCE for a mixer write', async () => {
     const { rack } = drumRackWithPads();
     const { bridge, track: t, trackId } = build([rack]);
