@@ -40,6 +40,7 @@
 
 import type {
   ChainMixerInfo,
+  TrackTarget,
   ChainSummary,
   AudioWarpPatch,
   ClipInfo,
@@ -93,6 +94,17 @@ export interface LiveBridge {
    * track resource.
    */
   listTracks(): readonly TrackInfo[];
+
+  /**
+   * A track of ANY role (regular, return or main) as a write target: its kind, role and
+   * device count. Lets a multi-step tool refuse a stale, return or main track, or an insert
+   * index past the end, before it copies a file or writes anything. Synchronous, no undo
+   * step.
+   *
+   * @throws BridgeError `STALE_REFERENCE` if the track is gone, `WRONG_TYPE` if the id is
+   *   not a track.
+   */
+  getTrackTarget(trackId: TrackId): TrackTarget;
 
   /**
    * Resolve a human track query (name or substring, case-insensitive) to the

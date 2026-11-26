@@ -97,9 +97,21 @@ export async function runBuildDrumKit(
     throw badInput(`Device index ${String(index)} must be a non-negative integer.`);
   }
   assertValidDrumPads(args.pads);
-  const track = bridge.listTracks().find((entry) => entry.id === args.trackId);
-  if (track !== undefined && (track.kind !== 'midi' || track.role !== 'track')) {
-    throw wrongType(args.trackId, 'MIDI track', 'A Drum Rack plays on a regular MIDI track.');
+  // Resolve the track by its reference, whatever its role: a stale reference is
+  // STALE_REFERENCE, and a return, main or audio track is WRONG_TYPE. All before any copy.
+  const target = bridge.getTrackTarget(args.trackId);
+  if (target.role !== 'track' || target.kind !== 'midi') {
+    throw wrongType(
+      args.trackId,
+      'MIDI track',
+      `A Drum Rack plays on a regular MIDI track; this is ${target.role === 'track' ? `an ${target.kind} track` : `the ${target.role} track`}.`,
+    );
+  }
+  if (index > target.deviceCount) {
+    throw badInput(
+      `Device index ${String(index)} is past the end of the track, which has ${String(target.deviceCount)} device(s).`,
+      `Use an index from 0 to ${String(target.deviceCount)}.`,
+    );
   }
   // Pads are built in note order, so the chains come out in the order a drummer reads them.
   const pads = [...args.pads].sort((a, b) => a.note - b.note);

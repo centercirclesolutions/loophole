@@ -19,6 +19,9 @@ export type { FakeChainSpec, FakeRackSpec } from './fake-live-bridge.js';
 // Serializable DTOs carried across the MCP wire.
 export type {
   ChainMixerInfo,
+  ChainTarget,
+  SlotTarget,
+  TrackTarget,
   ChainSendInfo,
   ChainSummary,
   ClipEntryKind,

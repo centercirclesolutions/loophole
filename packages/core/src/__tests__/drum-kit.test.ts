@@ -134,7 +134,34 @@ describe('runBuildDrumKit', () => {
     const spy = vi.spyOn(bridge, 'importIntoProject');
     const track = bass(bridge);
     const audio = bridge.listTracks().find((t) => t.kind === 'audio')!.id;
+    const overview = bridge.getSongOverview();
+    const returnId = overview.returnTracks[0]!.id;
+    const mainId = overview.mainTrack.id;
+    const doomed = await bridge.createTrack('midi');
+    await bridge.deleteTrack(doomed.id);
+    spy.mockClear();
+    const transactionsBefore = bridge.transactionCount;
     const attempts: [string, () => Promise<unknown>, string][] = [
+      [
+        'return track',
+        () => runBuildDrumKit(bridge, { trackId: returnId, pads: kit(36) }),
+        'WRONG_TYPE',
+      ],
+      [
+        'main track',
+        () => runBuildDrumKit(bridge, { trackId: mainId, pads: kit(36) }),
+        'WRONG_TYPE',
+      ],
+      [
+        'stale track',
+        () => runBuildDrumKit(bridge, { trackId: doomed.id, pads: kit(36) }),
+        'STALE_REFERENCE',
+      ],
+      [
+        'index past the end',
+        () => runBuildDrumKit(bridge, { trackId: track, pads: kit(36), index: 99 }),
+        'BAD_INPUT',
+      ],
       [
         'duplicate note',
         () => runBuildDrumKit(bridge, { trackId: track, pads: kit(36, 36) }),
@@ -160,8 +187,10 @@ describe('runBuildDrumKit', () => {
       await expect(run(), label).rejects.toSatisfy((e) => code(e, expected));
     }
     expect(spy).not.toHaveBeenCalled();
-    expect(bridge.transactionCount).toBe(0);
+    expect(bridge.transactionCount).toBe(transactionsBefore);
     expect(bridge.listDevices(track).some((d) => d.type === 'drum-rack')).toBe(false);
+    expect(bridge.listDevices(returnId).some((d) => d.type === 'drum-rack')).toBe(false);
+    expect(bridge.listDevices(mainId).some((d) => d.type === 'drum-rack')).toBe(false);
   });
 
   it('names where it stopped and the rack it left when Live refuses a step', async () => {

@@ -129,8 +129,14 @@ function build() {
   });
   const song = {
     tracks: [audio, midi],
-    returnTracks: [],
-    mainTrack: Object.assign(new sdk.AudioTrack(nextId++), { devices: [] }),
+    returnTracks: [
+      Object.assign(new sdk.AudioTrack(nextId++), { name: 'Ret', devices: [], mixer: mixer() }),
+    ],
+    mainTrack: Object.assign(new sdk.AudioTrack(nextId++), {
+      name: 'Main',
+      devices: [],
+      mixer: mixer(),
+    }),
     scenes: [{ ...new sdk.DataModelObject(nextId++), name: 'S' }],
     cuePoints: [],
   };
@@ -309,6 +315,33 @@ describe('a clip that dies during the write', () => {
     await expect(t.bridge.setAudioWarp(created.id, { warping: true })).rejects.toMatchObject({
       code: 'STALE_REFERENCE',
     });
+  });
+});
+
+describe('getTrackTarget', () => {
+  it('reports kind, role and device count for regular, return and main tracks', () => {
+    const t = build();
+    t.midi.devices = [new sdk.Device(nextId++), new sdk.Device(nextId++)];
+    expect(t.bridge.getTrackTarget(t.midiId)).toMatchObject({
+      kind: 'midi',
+      role: 'track',
+      deviceCount: 2,
+    });
+    const [ret] = t.bridge.findTrack('ret');
+    const [main] = t.bridge.findTrack('main');
+    expect(t.bridge.getTrackTarget(ret.id)).toMatchObject({ kind: 'audio', role: 'return' });
+    expect(t.bridge.getTrackTarget(main.id)).toMatchObject({ kind: 'audio', role: 'main' });
+  });
+
+  it('a track removed from the Set is STALE_REFERENCE', () => {
+    const t = build();
+    const id = t.midiId;
+    t.bridge.getTrackTarget(id);
+    // Replace the track list: the old handle is gone.
+    t.midi.handle = { id: -1n };
+    expect(() => t.bridge.getTrackTarget(id)).toThrowError(
+      expect.objectContaining({ code: 'STALE_REFERENCE' }),
+    );
   });
 });
 

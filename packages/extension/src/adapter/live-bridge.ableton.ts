@@ -104,6 +104,7 @@ import {
   type TrackInfo,
   type TrackKind,
   type TrackMatch,
+  type TrackTarget,
   type TrackMixerInfo,
   type TrackPropsPatch,
   type TrackRef,
@@ -311,6 +312,17 @@ export class AbletonLiveBridge implements LiveBridge {
         sendCount: track.mixer.sends.length,
       }),
     );
+  }
+
+  getTrackTarget(id: TrackId): TrackTarget {
+    const { track, role } = this.#resolver.resolveAnyTrack(id);
+    return {
+      id,
+      name: track.name,
+      kind: trackKind(track),
+      role,
+      deviceCount: track.devices.length,
+    };
   }
 
   findTrack(query: string): readonly TrackMatch[] {

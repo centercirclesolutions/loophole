@@ -49,6 +49,21 @@ describe('FakeLiveBridge: synchronous getters', () => {
     expect(overview.tracks[0]?.id).toMatch(/^lhref_trk_/);
   });
 
+  it('getTrackTarget reports kind, role and device count for any role and fails when stale', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const overview = bridge.getSongOverview();
+    const bass = bridge.listTracks().find((t) => t.name === 'Bass')!;
+    expect(bridge.getTrackTarget(bass.id)).toMatchObject({
+      kind: 'midi',
+      role: 'track',
+      deviceCount: bass.deviceCount,
+    });
+    expect(bridge.getTrackTarget(overview.returnTracks[0]!.id).role).toBe('return');
+    expect(bridge.getTrackTarget(overview.mainTrack.id).role).toBe('main');
+    await bridge.deleteTrack(bass.id);
+    expect(() => bridge.getTrackTarget(bass.id)).toThrow(/no longer exists/);
+  });
+
   it('listTracks / listClips / getNotes are synchronous reads', () => {
     const bridge = FakeLiveBridge.seeded();
     expect(bridge.listTracks()[0]?.name).toBe('Drums');

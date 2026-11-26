@@ -392,6 +392,41 @@ export interface ChainSendInfo extends DeviceParamInfo {
 }
 
 /**
+ * A track of any role (regular, return or main) as a target for a write. Result of
+ * {@link import("./live-bridge.js").LiveBridge.getTrackTarget}. Unlike `listTracks` it
+ * covers return and main tracks and fails on a stale reference.
+ */
+export interface TrackTarget {
+  readonly id: TrackId;
+  readonly name: string;
+  readonly kind: TrackKind;
+  readonly role: TrackRole;
+  /** Number of devices on the track; the largest valid insert index. */
+  readonly deviceCount: number;
+}
+
+/** The rack a chain belongs to. Result of {@link import("./live-bridge.js").LiveBridge.getChainTarget}. */
+export interface ChainTarget {
+  readonly chainId: ChainId;
+  readonly rackId: DeviceId;
+  /** The rack's type; only an Instrument or Drum Rack chain can hold an instrument. */
+  readonly rackType: DeviceType;
+  /** True for a Drum Rack chain (a pad). */
+  readonly isDrumChain: boolean;
+  /** Number of devices in the chain; the largest valid insert index. */
+  readonly deviceCount: number;
+}
+
+/** Where a Session audio clip would go. Result of {@link import("./live-bridge.js").LiveBridge.getSlotTarget}. */
+export interface SlotTarget {
+  readonly slotId: ClipSlotId;
+  readonly trackId: TrackId;
+  readonly trackKind: TrackKind;
+  /** True when the slot already holds a clip. */
+  readonly occupied: boolean;
+}
+
+/**
  * The mixer of one rack chain: volume, panning and sends, each an addressable
  * {@link DeviceParamInfo}. Result of
  * {@link import("./live-bridge.js").LiveBridge.getChainMixer}.

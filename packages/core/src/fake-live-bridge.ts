@@ -60,6 +60,7 @@ import type {
   TrackInfo,
   TrackKind,
   TrackMatch,
+  TrackTarget,
   TrackMixerInfo,
   TrackPropsPatch,
   TrackRef,
@@ -1433,6 +1434,17 @@ export class FakeLiveBridge implements LiveBridge {
 
   listTracks(): readonly TrackInfo[] {
     return this.#song.tracks.map((track) => this.#trackInfo(track, 'track'));
+  }
+
+  getTrackTarget(id: TrackId): TrackTarget {
+    const { track, role } = this.#resolveAnyTrack(id);
+    return {
+      id: this.#referenceFor('track', track),
+      name: track.name,
+      kind: track.kind,
+      role,
+      deviceCount: track.devices.length,
+    };
   }
 
   findTrack(query: string): readonly TrackMatch[] {
