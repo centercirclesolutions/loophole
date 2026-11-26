@@ -69,6 +69,7 @@ import type {
 import { badInput, sdkRejected, staleReference, wrongType } from './errors.js';
 import { assertValidClipProps } from './handlers/clip-props.js';
 import { mixerRangesOf, validateMixerPatch } from './handlers/mixer.js';
+import { assertValidReceivingNote } from './transforms/chains.js';
 import {
   assertAudioFilePath,
   assertValidAudioClipArgs,
@@ -2129,6 +2130,38 @@ export class FakeLiveBridge implements LiveBridge {
       const at = Math.min(index, track.devices.length);
       track.devices.splice(at, 0, device);
       return this.#deviceInfo(device);
+    });
+  }
+
+  async insertChain(id: DeviceId, index: number): Promise<ChainSummary> {
+    return this.#mutate(() => {
+      const { device } = this.#resolveDevice(id);
+      if (device.chains === undefined) {
+        throw wrongType(id, 'rack');
+      }
+      if (!Number.isInteger(index) || index < 0 || index > device.chains.length) {
+        throw badInput(
+          `Chain index ${String(index)} must be an integer from 0 to ${String(device.chains.length)}.`,
+        );
+      }
+      // The note Live gives a new Drum Rack chain is not measured; the fake picks the next
+      // pad from C1 so two new chains never collide until a caller sets them.
+      const drum = deviceTypeOf(device) === 'drum-rack';
+      const chain = makeChain([], drum ? 36 + device.chains.length : undefined);
+      device.chains.splice(index, 0, chain);
+      return this.#chainSummary(chain, index, 1);
+    });
+  }
+
+  async setChainReceivingNote(id: ChainId, note: number): Promise<ChainSummary> {
+    return this.#mutate(() => {
+      const { chain, rack } = this.#resolveChain(id);
+      if (deviceTypeOf(rack) !== 'drum-rack') {
+        throw wrongType(id, 'Drum Rack chain');
+      }
+      assertValidReceivingNote(note);
+      chain.receivingNote = note;
+      return this.#chainSummary(chain, rack.chains!.indexOf(chain), 1);
     });
   }
 

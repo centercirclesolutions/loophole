@@ -410,6 +410,36 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
       },
     ],
   },
+  live_build_drum_kit: {
+    valid: {
+      trackId: TRACK_REFERENCE,
+      pads: [{ note: 36, filePath: 'C:\\Kit\\kick.wav' }],
+    },
+    invalid: [
+      { label: 'no pads', args: { trackId: TRACK_REFERENCE, pads: [] } },
+      {
+        label: 'a note above 127',
+        args: { trackId: TRACK_REFERENCE, pads: [{ note: 128, filePath: 'C:\\a.wav' }] },
+        expectedPath: ['pads', 0, 'note'],
+      },
+      {
+        label: 'a fractional note',
+        args: { trackId: TRACK_REFERENCE, pads: [{ note: 36.5, filePath: 'C:\\a.wav' }] },
+      },
+      {
+        label: 'a pad with no file',
+        args: { trackId: TRACK_REFERENCE, pads: [{ note: 36 }] },
+      },
+      {
+        label: 'more than 128 pads',
+        args: {
+          trackId: TRACK_REFERENCE,
+          pads: Array.from({ length: 129 }, () => ({ note: 1, filePath: 'C:\\a.wav' })),
+        },
+      },
+      { label: 'a missing track', args: { pads: [{ note: 36, filePath: 'C:\\a.wav' }] } },
+    ],
+  },
   live_set_audio_warp: {
     valid: { clipId: CLIP_REFERENCE, warpMode: 'complex-pro' },
     invalid: [

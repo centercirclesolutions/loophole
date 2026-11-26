@@ -62,6 +62,7 @@ import {
 } from '@ableton-extensions/sdk';
 import {
   assertValidClipProps,
+  assertValidReceivingNote,
   assertValidNote,
   assertValidSceneIndex,
   mayExpandChains,
@@ -1061,6 +1062,72 @@ export class AbletonLiveBridge implements LiveBridge {
       ),
     );
     return deviceInfo(device, this.#references.issueDeviceAt(device, locator), parameters);
+  }
+
+  async insertChain(id: DeviceId, index: number): Promise<ChainSummary> {
+    if (!Number.isInteger(index) || index < 0) {
+      throw badInput(`Chain index ${String(index)} must be a non-negative integer.`);
+    }
+    const before = this.#resolver.resolveDevice(id).device;
+    if (!(before instanceof RackDevice)) {
+      throw wrongType(id, 'rack');
+    }
+    // RackDevice.insertChain(index): index in [0, chains.length]. Checked here so a bad
+    // index is a clean BAD_INPUT before anything is queued, and again in the write because
+    // the queue may have waited.
+    const chainCount = (before.chains as Chain<V>[]).length;
+    if (index > chainCount) {
+      throw badInput(
+        `Chain index ${String(index)} must be an integer from 0 to ${String(chainCount)}.`,
+      );
+    }
+    const chain = await this.#write(
+      () => {
+        const { device } = this.#resolver.resolveDevice(id);
+        if (!(device instanceof RackDevice)) throw wrongType(id, 'rack');
+        const count = (device.chains as Chain<V>[]).length;
+        // RackDevice.insertChain(index): index in [0, chains.length]. Checked again here
+        // because the queue may have waited.
+        if (index > count) {
+          throw badInput(
+            `Chain index ${String(index)} must be an integer from 0 to ${String(count)}.`,
+          );
+        }
+        return device.insertChain(index);
+      },
+      () => this.#resolver.resolveDevice(id),
+    );
+    const { locator } = this.#resolver.resolveChain(this.#references.issueChain(chain, [-1]));
+    return this.#chainSummary(
+      chain,
+      locator,
+      locator[locator.length - 1]!,
+      (locator.length - 1) / 2,
+    );
+  }
+
+  async setChainReceivingNote(id: ChainId, note: number): Promise<ChainSummary> {
+    assertValidReceivingNote(note);
+    if (!(this.#resolver.resolveChain(id).chain instanceof DrumChain)) {
+      throw wrongType(id, 'Drum Rack chain');
+    }
+    await this.#write(
+      () => {
+        const { chain } = this.#resolver.resolveChain(id);
+        if (!(chain instanceof DrumChain)) throw wrongType(id, 'Drum Rack chain');
+        // DrumChain.receivingNote is a sync setter.
+        chain.receivingNote = note;
+        return Promise.resolve();
+      },
+      () => this.#resolver.resolveChain(id),
+    );
+    const { chain, locator } = this.#resolver.resolveChain(id);
+    return this.#chainSummary(
+      chain,
+      locator,
+      locator[locator.length - 1]!,
+      (locator.length - 1) / 2,
+    );
   }
 
   checkAudioFile(filePath: string): string {

@@ -238,6 +238,15 @@ export type { ClearRangeResult, DeleteClipResult } from './handlers/arrangement.
 export { runCreateArrangementAudioClip, runCreateSessionAudioClip } from './handlers/audio.js';
 export type { AudioClipCreation } from './handlers/audio.js';
 
+// Drum kit building.
+export { assertValidDrumPads, MAX_DRUM_PADS, runBuildDrumKit } from './handlers/drum-kit.js';
+export type {
+  BuildDrumKitArgs,
+  BuiltPad,
+  DrumKitResult,
+  DrumPadSpec,
+} from './handlers/drum-kit.js';
+
 // Sample loading.
 export { runLoadSample } from './handlers/samples.js';
 export type { LoadSampleArgs, LoadSampleResult } from './handlers/samples.js';

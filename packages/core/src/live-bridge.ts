@@ -40,6 +40,7 @@
 
 import type {
   ChainMixerInfo,
+  ChainSummary,
   AudioWarpPatch,
   ClipInfo,
   ClipPropsPatch,
@@ -391,6 +392,26 @@ export interface LiveBridge {
    *   for a negative index, `SDK_REJECTED` for an unknown device name.
    */
   insertChainDevice(chainId: ChainId, deviceName: string, index: number): Promise<DeviceInfo>;
+
+  /**
+   * Insert an empty chain into a rack at an index (`RackDevice.insertChain`; the index is
+   * `0..chains.length`). Resolves to the new {@link ChainSummary} (its `receivingNote` is
+   * whatever Live assigns on a Drum Rack: set it explicitly with
+   * {@link LiveBridge.setChainReceivingNote}). Modelled as one undo step, NOT measured.
+   *
+   * @throws BridgeError `STALE_REFERENCE` if the rack is gone, `WRONG_TYPE` if the device
+   *   is not a rack, `BAD_INPUT` for an index outside `0..chains.length`.
+   */
+  insertChain(rackId: DeviceId, index: number): Promise<ChainSummary>;
+
+  /**
+   * Set the MIDI note that triggers a Drum Rack chain (`DrumChain.receivingNote`).
+   * Resolves to the chain's {@link ChainSummary}. Modelled as one undo step, NOT measured.
+   *
+   * @throws BridgeError `STALE_REFERENCE` if the chain is gone, `WRONG_TYPE` if it is not
+   *   a Drum Rack chain, `BAD_INPUT` unless `note` is an integer 0..127.
+   */
+  setChainReceivingNote(chainId: ChainId, note: number): Promise<ChainSummary>;
 
   /**
    * Delete a device from its track (return and main tracks included) or from a rack

@@ -265,3 +265,86 @@ describe('live_load_sample', () => {
     expect(resultCode(res)).toBe('WRONG_TYPE');
   });
 });
+
+describe('live_build_drum_kit', () => {
+  const bass = (live: FakeLiveBridge) =>
+    live.listTracks().find((track) => track.name === 'Bass')!.id;
+
+  it('builds the rack, lists the pads with their notes and samples, and claims no undo count', async () => {
+    const live = FakeLiveBridge.seeded();
+    conn = await connect(live);
+    const trackId = bass(live);
+    const res = await callTool(conn.client, 'live_build_drum_kit', {
+      trackId,
+      index: 0,
+      pads: [
+        { note: 38, filePath: 'C:\\Kit\\snare.wav' },
+        { note: 36, filePath: 'C:\\Kit\\kick.wav' },
+      ],
+    });
+    assertNoForbiddenShapes(res);
+    expect(res.isError).toBeFalsy();
+    const data = res.structuredContent as unknown as {
+      rackId: string;
+      pads: { note: number; chainId: string; deviceId: string }[];
+    };
+    expect(data.pads.map((pad) => pad.note)).toEqual([36, 38]);
+    expect(JSON.stringify(res.content)).not.toMatch(/undo step/i);
+    const listed = await callTool(conn.client, 'live_list_devices', {
+      trackId,
+      includeChains: true,
+    });
+    const text = JSON.stringify(listed.structuredContent);
+    expect(text).toContain('/fake-project/Samples/Imported/kick.wav');
+    expect(text).toContain('"receivingNote":38');
+  });
+
+  it('a 128-pad kit result is valid JSON under the character cap and not truncated', async () => {
+    const live = FakeLiveBridge.seeded();
+    conn = await connect(live);
+    const res = await callTool(conn.client, 'live_build_drum_kit', {
+      trackId: bass(live),
+      pads: Array.from({ length: 128 }, (_, note) => ({ note, filePath: 'C:\\Kit\\one.wav' })),
+    });
+    expect(res.isError).toBeFalsy();
+    const text = JSON.stringify(res.structuredContent);
+    expect(text.length).toBeLessThan(25_000);
+    const data = JSON.parse(text) as {
+      pads: unknown[];
+      _meta?: { loopholeResult?: { truncated?: unknown } };
+    };
+    expect(data.pads).toHaveLength(128);
+    expect(data._meta?.loopholeResult?.truncated).toBeFalsy();
+  });
+
+  it('refuses before changing anything: duplicate notes, a missing file, an audio track', async () => {
+    const live = FakeLiveBridge.seeded();
+    live.markFileMissing('C:\\Kit\\gone.wav');
+    conn = await connect(live);
+    const trackId = bass(live);
+    const audio = live.listTracks().find((track) => track.kind === 'audio')!.id;
+    const calls: [unknown, string][] = [
+      [
+        {
+          trackId,
+          pads: [
+            { note: 36, filePath: 'C:\\Kit\\a.wav' },
+            { note: 36, filePath: 'C:\\Kit\\b.wav' },
+          ],
+        },
+        'BAD_INPUT',
+      ],
+      [{ trackId, pads: [{ note: 36, filePath: 'C:\\Kit\\gone.wav' }] }, 'BAD_INPUT'],
+      [{ trackId: audio, pads: [{ note: 36, filePath: 'C:\\Kit\\a.wav' }] }, 'WRONG_TYPE'],
+    ];
+    for (const [args, expected] of calls) {
+      const res = await callTool(
+        conn.client,
+        'live_build_drum_kit',
+        args as Record<string, unknown>,
+      );
+      expect(resultCode(res)).toBe(expected);
+    }
+    expect(live.transactionCount).toBe(0);
+  });
+});

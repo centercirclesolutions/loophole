@@ -27,7 +27,7 @@ environment has neither a resolvable Extensions CLI nor an Ableton Live installa
   lint, formatting, 632 coverage tests (core 302, MCP 205, extension 125), recursive build,
   packed MCP consumer smoke with 12 tools, and production dependency audits.
   (That receipt is for `86eae1c`, which had 12 tools. The MCP server on the device-identity
-  branch has 42; re-run the consumer smoke against the commit being evaluated.)
+  branch has 43; re-run the consumer smoke against the commit being evaluated.)
 - GitHub CI run `33304814551`, security run `33304814550`, and docs tools drift run
   `33304814555` all completed successfully on the same exact commit.
 - This proves the SDK-free contracts and distribution checks only. It does not prove the

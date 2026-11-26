@@ -154,6 +154,7 @@ function build() {
   return {
     bridge,
     audio,
+    midi,
     slot,
     midiSlot,
     importIntoProject,
@@ -413,5 +414,83 @@ describe('loading a sample into a Simpler', () => {
     await expect(
       t.bridge.insertChainDevice(listed[0].chains[0].id, 'Simpler', -1),
     ).rejects.toMatchObject({ code: 'BAD_INPUT' });
+  });
+});
+
+describe('building drum rack pads', () => {
+  function withDrumRack() {
+    const t = build();
+    const rack = new sdk.DrumRack(nextId++);
+    rack.name = 'Drum Rack';
+    rack.chains = [];
+    rack.insertChain = vi.fn(async (index) => {
+      const chain = new sdk.DrumChain(nextId++);
+      chain.mixer = mixer();
+      chain.devices = [];
+      chain.receivingNote = 36n;
+      rack.chains.splice(index, 0, chain);
+      return chain;
+    });
+    const plain = new sdk.RackDevice(nextId++);
+    plain.name = 'Instrument Rack';
+    plain.chains = [];
+    plain.insertChain = vi.fn(async () => new sdk.Chain(nextId++));
+    t.midi.devices = [rack, plain];
+    return { ...t, rack, plain };
+  }
+  const ids = (t) => t.bridge.listDevices(t.midiId);
+
+  it('inserts a chain at the index and returns it with its reference', async () => {
+    const t = withDrumRack();
+    const [rack] = ids(t);
+    const first = await t.bridge.insertChain(rack.id, 0);
+    const second = await t.bridge.insertChain(rack.id, 0);
+    expect(t.rack.insertChain).toHaveBeenNthCalledWith(1, 0);
+    expect(first).toMatchObject({ index: 0, receivingNote: 36, devices: [] });
+    expect(second.index).toBe(0);
+    const listed = t.bridge.listDevices(t.midiId, { includeChains: true })[0];
+    expect(listed.chains.map((c) => c.id)).toEqual([second.id, first.id]);
+    expect(() => JSON.stringify([first, second])).not.toThrow();
+  });
+
+  it('refuses a gap, a negative index and a device that is not a rack without calling the SDK', async () => {
+    const t = withDrumRack();
+    const [rack] = ids(t);
+    await expect(t.bridge.insertChain(rack.id, 5)).rejects.toMatchObject({ code: 'BAD_INPUT' });
+    await expect(t.bridge.insertChain(rack.id, -1)).rejects.toMatchObject({ code: 'BAD_INPUT' });
+    expect(t.rack.insertChain).not.toHaveBeenCalled();
+  });
+
+  it('sets the receiving note on a drum chain and refuses a plain chain and a bad note', async () => {
+    const t = withDrumRack();
+    const [rack] = ids(t);
+    const chain = await t.bridge.insertChain(rack.id, 0);
+    const done = await t.bridge.setChainReceivingNote(chain.id, 42);
+    expect(t.rack.chains[0].receivingNote).toBe(42);
+    expect(done).toMatchObject({ id: chain.id, receivingNote: 42 });
+    await expect(t.bridge.setChainReceivingNote(chain.id, 200)).rejects.toMatchObject({
+      code: 'BAD_INPUT',
+    });
+    expect(t.rack.chains[0].receivingNote).toBe(42);
+    const plainChain = new sdk.Chain(nextId++);
+    plainChain.mixer = mixer();
+    plainChain.devices = [];
+    t.plain.chains = [plainChain];
+    const listedPlain = t.bridge.listDevices(t.midiId, { includeChains: true })[1];
+    await expect(
+      t.bridge.setChainReceivingNote(listedPlain.chains[0].id, 40),
+    ).rejects.toMatchObject({ code: 'WRONG_TYPE' });
+  });
+
+  it('a rack deleted during insertChain is STALE_REFERENCE', async () => {
+    const t = withDrumRack();
+    const [rack] = ids(t);
+    t.rack.insertChain = vi.fn(async () => {
+      t.midi.devices.length = 0;
+      throw new Error('object has been deleted');
+    });
+    await expect(t.bridge.insertChain(rack.id, 0)).rejects.toMatchObject({
+      code: 'STALE_REFERENCE',
+    });
   });
 });

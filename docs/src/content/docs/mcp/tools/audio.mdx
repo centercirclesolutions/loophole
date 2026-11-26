@@ -1,6 +1,6 @@
 ---
 title: Audio tools
-description: Import audio files, create Session and Arrangement audio clips, set warp, and load samples into Simpler.
+description: Import audio files, create Session and Arrangement audio clips, set warp, load samples into Simpler, and build drum kits.
 ---
 
 import ToolCategory from '../../../../components/ToolCategory.astro';
@@ -28,6 +28,15 @@ Simpler (`deviceId`), or inserts a new Simpler on a track or in a rack chain fir
 file is imported by default. Inserting and loading are two writes, so two undo steps; the
 count is modelled on the fake and not yet measured in Live.
 
+`live_build_drum_kit` builds a new Drum Rack on a MIDI track from `{ note, filePath }`
+pairs: one chain per pad, triggered by the note, each holding a Simpler with the file
+loaded. The notes, every path and the track kind are checked before anything changes,
+and every file is imported before the rack is inserted, so a bad input leaves nothing
+behind. The build itself is many separate writes with no known undo count; undo until
+the rack is gone. If Live refuses a step, the error names the pad it stopped at and the
+rack it left, which `live_delete_device` removes. It always creates a new rack and does
+not add pads to an existing one.
+
 <ToolCategory
   names={[
     'live_import_audio',
@@ -35,5 +44,6 @@ count is modelled on the fake and not yet measured in Live.
     'live_create_arrangement_audio_clip',
     'live_set_audio_warp',
     'live_load_sample',
+    'live_build_drum_kit',
   ]}
 />

@@ -25,6 +25,7 @@ import { setClipPropsTool } from './clips/set-clip-props.tool.js';
 import { createArrangementAudioClipTool } from './audio/create-arrangement-audio-clip.tool.js';
 import { createSessionAudioClipTool } from './audio/create-session-audio-clip.tool.js';
 import { loadSampleTool } from './audio/load-sample.tool.js';
+import { buildDrumKitTool } from './audio/build-drum-kit.tool.js';
 import { importAudioTool } from './audio/import-audio.tool.js';
 import { setAudioWarpTool } from './audio/set-audio-warp.tool.js';
 import { createArrangementMidiClipTool } from './arrangement/create-arrangement-midi-clip.tool.js';
@@ -97,6 +98,7 @@ export function collectTools(): readonly ToolModule[] {
     importAudioTool,
     setAudioWarpTool,
     loadSampleTool,
+    buildDrumKitTool,
     clearArrangementRangeTool,
     deleteClipTool,
     setClipPropsTool,

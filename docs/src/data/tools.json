@@ -370,6 +370,74 @@
     }
   },
   {
+    "name": "live_build_drum_kit",
+    "title": "Build drum kit",
+    "description": "Build a new Drum Rack on a regular MIDI track from {note, filePath} pairs: one pad (chain) per pair, triggered by note, each holding a Simpler with the file loaded. Pads are built in note order. Everything that can be checked without Live is checked first and nothing is changed if it fails: note range and duplicate notes, every path (absolute, existing file, audio extension .wav .aif .aiff .flac .mp3 .ogg .m4a), and the track kind (an audio, return or main track gives WRONG_TYPE). Files are copied into the project folder first by default (importIntoProject), each distinct file once, and the Simplers load the copies. The build is many separate writes (insert the rack, then per pad insert a chain, set its note, insert a Simpler, load the sample); the undo step count is not known, so undo until the rack is gone and check with live_list_devices. If Live refuses a step part way, the error names the pad it stopped at and the Drum Rack it left, which you can delete with live_delete_device. It always creates a new rack; it does not add pads to an existing one. A large kit takes a while. Returns the rack reference and, per pad, note, chain reference and Simpler reference.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "pads": {
+          "minItems": 1,
+          "maxItems": 128,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 127,
+                "description": "MIDI note that triggers the pad, 0 to 127 (36 is C1, the first standard pad)"
+              },
+              "filePath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
+              }
+            },
+            "required": [
+              "note",
+              "filePath"
+            ],
+            "additionalProperties": false
+          },
+          "description": "One entry per pad; each note at most once"
+        },
+        "index": {
+          "description": "Position of the new Drum Rack in the track's device chain (default 0)",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "importIntoProject": {
+          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. The copy is not removed by undo.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "trackId",
+        "pads"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_clear_arrangement_range",
     "title": "Clear Arrangement range",
     "description": "Delete the Arrangement clips of one track between startBeat and endBeat. Clips fully inside the range are removed; a clip crossing one edge is truncated to the part outside the range, and a clip spanning the whole range is split in two: the part before startBeat keeps its reference, the part after endBeat is a new clip with a new reference (proven in Live 12.4.25). Destructive: undo should bring the clips back in Live (not verified). Works on any regular track. Returns { trackId, startBeat, endBeat, remainingClips } where remainingClips counts the Arrangement clips left on the whole track.",
