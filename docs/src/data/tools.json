@@ -1367,6 +1367,61 @@
     }
   },
   {
+    "name": "live_load_sample",
+    "title": "Load sample into Simpler",
+    "description": "Load an audio file into a Simpler without the browser. Name exactly one target: deviceId replaces the sample of an existing Simpler; trackId or chainId first inserts a new Simpler (at index, default 0) and then loads the file into it. By default the file is first copied into the project folder (importIntoProject) and the Simpler loads the copy. The path is checked before anything is changed: absolute, existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a). Replacing a sample is one write; inserting a Simpler and loading it are two writes, so two undo steps (the step count is modelled, not measured in Live); the import adds none and its copy stays after an undo. If the load fails after a new Simpler was inserted, the error says so and gives its reference. Third-party plug-ins cannot be loaded this way. Returns the Simpler reference, its name and samplePath.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "filePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
+        },
+        "importIntoProject": {
+          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. The copy is not removed by undo.",
+          "type": "boolean"
+        },
+        "deviceId": {
+          "description": "An existing Simpler (type \"simpler\" in live_list_devices): its sample is replaced",
+          "type": "string",
+          "pattern": "^lhref_dev_[A-Za-z0-9_-]{16,128}$"
+        },
+        "trackId": {
+          "description": "Insert a new Simpler on this track",
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$"
+        },
+        "chainId": {
+          "description": "Insert a new Simpler in this rack chain",
+          "type": "string",
+          "pattern": "^lhref_chn_[A-Za-z0-9_-]{16,128}$"
+        },
+        "index": {
+          "description": "Position of a new Simpler in its device chain (default 0)",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "filePath"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_rename_cue_point",
     "title": "Rename cue point",
     "description": "Set the name of one cue point. One undo step. Returns the cue point reference, its beat and its name after the write.",

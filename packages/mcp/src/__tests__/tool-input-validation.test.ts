@@ -390,6 +390,26 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
       { label: 'an unknown key (strict)', args: { filePath: 'C:\\a.wav', copy: true } },
     ],
   },
+  live_load_sample: {
+    valid: { deviceId: DEVICE_REFERENCE, filePath: 'C:\\Samples\\kick.wav' },
+    invalid: [
+      { label: 'no target', args: { filePath: 'C:\\a.wav' } },
+      {
+        label: 'two targets',
+        args: { deviceId: DEVICE_REFERENCE, trackId: TRACK_REFERENCE, filePath: 'C:\\a.wav' },
+      },
+      { label: 'a missing path', args: { deviceId: DEVICE_REFERENCE } },
+      {
+        label: 'a track reference as the device',
+        args: { deviceId: TRACK_REFERENCE, filePath: 'C:\\a.wav' },
+      },
+      {
+        label: 'a negative index',
+        args: { trackId: TRACK_REFERENCE, filePath: 'C:\\a.wav', index: -1 },
+        expectedPath: ['index'],
+      },
+    ],
+  },
   live_set_audio_warp: {
     valid: { clipId: CLIP_REFERENCE, warpMode: 'complex-pro' },
     invalid: [

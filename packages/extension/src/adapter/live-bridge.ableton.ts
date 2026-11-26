@@ -57,6 +57,7 @@ import {
   MidiTrack,
   RackDevice,
   type Scene,
+  Simpler,
   type Track,
 } from '@ableton-extensions/sdk';
 import {
@@ -1053,6 +1054,50 @@ export class AbletonLiveBridge implements LiveBridge {
       // unknown name (-> SDK_REJECTED upstream). index is a public number.
       return track.insertDevice(deviceName, index);
     });
+    const { locator } = this.#resolver.resolveDevice(this.#references.issueDeviceAt(device, [-1]));
+    const parameters = await Promise.all(
+      device.parameters.map((param, parameterIndex) =>
+        paramInfo(param, this.#references.issueParameterAt(param, locator, parameterIndex)),
+      ),
+    );
+    return deviceInfo(device, this.#references.issueDeviceAt(device, locator), parameters);
+  }
+
+  checkAudioFile(filePath: string): string {
+    return validateAudioFilePath(filePath);
+  }
+
+  async loadSample(id: DeviceId, filePath: string): Promise<DeviceSummary> {
+    const validated = validateAudioFilePath(filePath);
+    if (!(this.#resolver.resolveDevice(id).device instanceof Simpler)) {
+      throw wrongType(id, 'Simpler');
+    }
+    await this.#write(
+      () => {
+        const { device } = this.#resolver.resolveDevice(id);
+        if (!(device instanceof Simpler)) throw wrongType(id, 'Simpler');
+        // Simpler.replaceSample(filePath): async; the returned Sample is not needed.
+        return device.replaceSample(validated);
+      },
+      () => this.#resolver.resolveDevice(id),
+    );
+    const { device, locator } = this.#resolver.resolveDevice(id);
+    return this.#deviceSummary(device, locator, false, 0);
+  }
+
+  async insertChainDevice(id: ChainId, deviceName: string, index: number): Promise<DeviceInfo> {
+    if (!Number.isInteger(index) || index < 0) {
+      throw badInput(`Device index ${String(index)} must be a non-negative integer.`);
+    }
+    this.#resolver.resolveChain(id);
+    const device = await this.#write(
+      () => {
+        const { chain } = this.#resolver.resolveChain(id);
+        // Chain.insertDevice(deviceName, index): built-in Live devices ONLY.
+        return chain.insertDevice(deviceName, index);
+      },
+      () => this.#resolver.resolveChain(id),
+    );
     const { locator } = this.#resolver.resolveDevice(this.#references.issueDeviceAt(device, [-1]));
     const parameters = await Promise.all(
       device.parameters.map((param, parameterIndex) =>

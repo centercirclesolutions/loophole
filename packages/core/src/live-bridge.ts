@@ -180,6 +180,16 @@ export interface LiveBridge {
   getChainMixer(chainId: ChainId): Promise<ChainMixerInfo>;
 
   /**
+   * Check an audio file path the way the audio calls do (absolute, allowed extension, no
+   * UNC or `..`, and in the adapter an existing regular file) WITHOUT calling Live, and
+   * return it normalised. Lets a multi-step tool refuse a bad path before its first
+   * structural write. Synchronous, no undo step.
+   *
+   * @throws BridgeError `BAD_INPUT`.
+   */
+  checkAudioFile(filePath: string): string;
+
+  /**
    * One parameter's current snapshot, including `valueItems` for a quantized parameter.
    * Used to resolve a label or a reset to a number before `setParam`. ASYNC (`getValue()`).
    * Pure read, no undo step.
@@ -360,6 +370,27 @@ export interface LiveBridge {
 
   /** Delete a cue point. Its reference becomes stale. Mirrors `Song.deleteCuePoint`. */
   deleteCuePoint(cuePointId: CuePointId): Promise<void>;
+
+  /**
+   * Load an audio file into an existing Simpler (`Simpler.replaceSample`) and resolve to
+   * the Simpler's {@link DeviceSummary} (its `samplePath` is the new file). The path is
+   * validated like {@link LiveBridge.checkAudioFile} before the SDK is called. One queued
+   * transaction; modelled as one undo step, NOT measured in Live.
+   *
+   * @throws BridgeError `STALE_REFERENCE` if the device is gone, `WRONG_TYPE` if it is not
+   *   a Simpler, `BAD_INPUT` for a bad path.
+   */
+  loadSample(deviceId: DeviceId, filePath: string): Promise<DeviceSummary>;
+
+  /**
+   * Insert a built-in Live device into a rack chain at an index (`Chain.insertDevice`).
+   * Resolves to the new {@link DeviceInfo}. Like {@link LiveBridge.insertDevice} for a
+   * track; modelled as one undo step.
+   *
+   * @throws BridgeError `STALE_REFERENCE` / `WRONG_TYPE` for a bad `chainId`, `BAD_INPUT`
+   *   for a negative index, `SDK_REJECTED` for an unknown device name.
+   */
+  insertChainDevice(chainId: ChainId, deviceName: string, index: number): Promise<DeviceInfo>;
 
   /**
    * Delete a device from its track (return and main tracks included) or from a rack

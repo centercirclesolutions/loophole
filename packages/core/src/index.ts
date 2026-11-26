@@ -238,6 +238,10 @@ export type { ClearRangeResult, DeleteClipResult } from './handlers/arrangement.
 export { runCreateArrangementAudioClip, runCreateSessionAudioClip } from './handlers/audio.js';
 export type { AudioClipCreation } from './handlers/audio.js';
 
+// Sample loading.
+export { runLoadSample } from './handlers/samples.js';
+export type { LoadSampleArgs, LoadSampleResult } from './handlers/samples.js';
+
 // Scale Lock.
 export { runBatch } from './handlers/batch.js';
 export type { BatchOp, BatchOpResult, BatchResult } from './handlers/batch.js';

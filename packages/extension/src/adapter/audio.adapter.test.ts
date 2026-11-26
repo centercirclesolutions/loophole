@@ -33,6 +33,20 @@ const sdk = vi.hoisted(() => {
   class Track extends DataModelObject {}
   class AudioTrack extends Track {}
   class MidiTrack extends Track {}
+  class Device extends DataModelObject {
+    parameters = [];
+    name = 'Device';
+  }
+  class RackDevice extends Device {
+    chains = [];
+  }
+  class Simpler extends Device {
+    sample = null;
+    replaceSample = null;
+  }
+  class Chain extends DataModelObject {
+    devices = [];
+  }
   // The real enum skips 5.
   const WarpMode = { Beats: 0, Tones: 1, Texture: 2, Repitch: 3, Complex: 4, ComplexPro: 6 };
   return {
@@ -43,6 +57,12 @@ const sdk = vi.hoisted(() => {
     Track,
     AudioTrack,
     MidiTrack,
+    Device,
+    RackDevice,
+    Simpler,
+    Chain,
+    DrumChain: class DrumChain extends Chain {},
+    DrumRack: class DrumRack extends RackDevice {},
     WarpMode,
     GridQuantization: {},
   };
@@ -310,5 +330,88 @@ describe('importIntoProject', () => {
       code: 'BAD_INPUT',
     });
     expect(t.importIntoProject).not.toHaveBeenCalled();
+  });
+});
+
+describe('loading a sample into a Simpler', () => {
+  function withSimpler() {
+    const t = build();
+    const simpler = new sdk.Simpler(nextId++);
+    simpler.name = 'Simpler';
+    simpler.sample = { filePath: '/old.wav' };
+    simpler.replaceSample = vi.fn(async (path) => {
+      simpler.sample = { filePath: path };
+      return simpler.sample;
+    });
+    const reverb = new sdk.Device(nextId++);
+    reverb.name = 'Reverb';
+    const chain = new sdk.Chain(nextId++);
+    chain.mixer = mixer();
+    chain.devices = [simpler];
+    chain.insertDevice = vi.fn(async (name, index) => {
+      const inserted = new sdk.Simpler(nextId++);
+      inserted.name = name;
+      chain.devices.splice(index, 0, inserted);
+      return inserted;
+    });
+    const rack = new sdk.RackDevice(nextId++);
+    rack.name = 'Instrument Rack';
+    rack.chains = [chain];
+    t.audio.devices = [rack, reverb];
+    return { ...t, simpler, reverb, chain, rack };
+  }
+
+  it('replaces the sample with the validated path and reports the new samplePath', async () => {
+    const t = withSimpler();
+    const listed = t.bridge.listDevices(t.audioId, { includeChains: true });
+    const simplerId = listed[0].chains[0].devices[0].id;
+    const summary = await t.bridge.loadSample(simplerId, kick);
+    expect(t.simpler.replaceSample).toHaveBeenCalledWith(kick);
+    expect(summary).toMatchObject({ id: simplerId, type: 'simpler', samplePath: kick });
+  });
+
+  it('never calls the SDK for a bad path, and a non-Simpler is WRONG_TYPE', async () => {
+    const t = withSimpler();
+    const listed = t.bridge.listDevices(t.audioId, { includeChains: true });
+    const simplerId = listed[0].chains[0].devices[0].id;
+    for (const path of ['kick.wav', join(dir, 'gone.wav'), folder, text]) {
+      await expect(t.bridge.loadSample(simplerId, path)).rejects.toMatchObject({
+        code: 'BAD_INPUT',
+      });
+    }
+    await expect(t.bridge.loadSample(listed[1].id, kick)).rejects.toMatchObject({
+      code: 'WRONG_TYPE',
+    });
+    await expect(t.bridge.loadSample(listed[0].id, kick)).rejects.toMatchObject({
+      code: 'WRONG_TYPE',
+    });
+    expect(t.simpler.replaceSample).not.toHaveBeenCalled();
+  });
+
+  it('a Simpler deleted during the write is STALE_REFERENCE', async () => {
+    const t = withSimpler();
+    const listed = t.bridge.listDevices(t.audioId, { includeChains: true });
+    t.simpler.replaceSample = vi.fn(async () => {
+      t.chain.devices.length = 0;
+      throw new Error('object has been deleted');
+    });
+    await expect(
+      t.bridge.loadSample(listed[0].chains[0].devices[0].id, kick),
+    ).rejects.toMatchObject({ code: 'STALE_REFERENCE' });
+  });
+
+  it('inserts a device in the chain it names, at the index, and returns its reference', async () => {
+    const t = withSimpler();
+    const listed = t.bridge.listDevices(t.audioId, { includeChains: true });
+    const info = await t.bridge.insertChainDevice(listed[0].chains[0].id, 'Simpler', 1);
+    expect(t.chain.insertDevice).toHaveBeenCalledWith('Simpler', 1);
+    expect(t.chain.devices[1].name).toBe('Simpler');
+    expect(t.chain.devices).toHaveLength(2);
+    expect(info).toMatchObject({ name: 'Simpler', type: 'simpler' });
+    const again = t.bridge.listDevices(t.audioId, { includeChains: true });
+    expect(again[0].chains[0].devices[1].id).toBe(info.id);
+    await expect(
+      t.bridge.insertChainDevice(listed[0].chains[0].id, 'Simpler', -1),
+    ).rejects.toMatchObject({ code: 'BAD_INPUT' });
   });
 });

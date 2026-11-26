@@ -1984,8 +1984,7 @@ export class FakeLiveBridge implements LiveBridge {
 
   async importIntoProject(filePath: string): Promise<ImportResult> {
     // A file copy: no undo step, nothing in the Set changes, like renderTrack.
-    assertAudioFilePath(filePath);
-    this.#assertFileExists(filePath);
+    this.checkAudioFile(filePath);
     return Promise.resolve({
       sourcePath: filePath,
       importedPath: `${FAKE_PROJECT_DIR}/Samples/Imported/${pathBasename(filePath)}`,
@@ -2129,6 +2128,43 @@ export class FakeLiveBridge implements LiveBridge {
       const device = makeBuiltinDevice(deviceName, makeParams);
       const at = Math.min(index, track.devices.length);
       track.devices.splice(at, 0, device);
+      return this.#deviceInfo(device);
+    });
+  }
+
+  checkAudioFile(filePath: string): string {
+    assertAudioFilePath(filePath);
+    this.#assertFileExists(filePath);
+    return filePath;
+  }
+
+  async loadSample(id: DeviceId, filePath: string): Promise<DeviceSummary> {
+    return this.#mutate(() => {
+      const { device } = this.#resolveDevice(id);
+      if (deviceTypeOf(device) !== 'simpler') {
+        throw wrongType(id, 'Simpler');
+      }
+      this.checkAudioFile(filePath);
+      device.samplePath = filePath;
+      return this.#deviceSummary(device, false, 0);
+    });
+  }
+
+  async insertChainDevice(id: ChainId, deviceName: string, index: number): Promise<DeviceInfo> {
+    return this.#mutate(() => {
+      const { chain } = this.#resolveChain(id);
+      if (!Number.isInteger(index) || index < 0) {
+        throw badInput(`Device index ${String(index)} must be a non-negative integer.`);
+      }
+      const makeParams = KNOWN_BUILTIN_DEVICES.get(deviceName);
+      if (makeParams === undefined) {
+        throw sdkRejected(
+          `"${deviceName}" is not a known built-in Live device.`,
+          'Use a built-in Live device name (e.g. "Reverb", "Simpler"); third-party / VST is not supported.',
+        );
+      }
+      const device = makeBuiltinDevice(deviceName, makeParams);
+      chain.devices.splice(Math.min(index, chain.devices.length), 0, device);
       return this.#deviceInfo(device);
     });
   }

@@ -1,6 +1,6 @@
 ---
 title: Audio tools
-description: Import audio files, create Session and Arrangement audio clips, and set warp.
+description: Import audio files, create Session and Arrangement audio clips, set warp, and load samples into Simpler.
 ---
 
 import ToolCategory from '../../../../components/ToolCategory.astro';
@@ -22,11 +22,18 @@ The import is a file copy, so it adds no undo step, and the copy stays in the pr
 folder after an undo. Creating the clip is one undo step. Warp markers cannot be
 edited with this SDK.
 
+`live_load_sample` puts a file into a Simpler: it replaces the sample of an existing
+Simpler (`deviceId`), or inserts a new Simpler on a track or in a rack chain first
+(`trackId` or `chainId`) and loads the file into it. The same path checks apply and the
+file is imported by default. Inserting and loading are two writes, so two undo steps; the
+count is modelled on the fake and not yet measured in Live.
+
 <ToolCategory
   names={[
     'live_import_audio',
     'live_create_session_audio_clip',
     'live_create_arrangement_audio_clip',
     'live_set_audio_warp',
+    'live_load_sample',
   ]}
 />

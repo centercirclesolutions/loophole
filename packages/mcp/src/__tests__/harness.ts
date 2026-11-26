@@ -193,6 +193,7 @@ export const EXPECTED_TOOL_NAMES = [
   'live_create_session_audio_clip',
   'live_import_audio',
   'live_set_audio_warp',
+  'live_load_sample',
   'live_clear_arrangement_range',
   'live_delete_clip',
   'live_set_clip_props',

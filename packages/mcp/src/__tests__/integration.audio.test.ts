@@ -196,3 +196,72 @@ describe('live_import_audio and live_set_audio_warp', () => {
     expect([...WarpModeEnum.options]).toEqual([...SETTABLE_WARP_MODES]);
   });
 });
+
+describe('live_load_sample', () => {
+  function pad(live: FakeLiveBridge) {
+    const track = live.listTracks().find((entry) => entry.name === 'Drums')!;
+    const rack = live.listDevices(track.id, { includeChains: true })[0]!;
+    return { trackId: track.id, chain: rack.chains![0]!, simpler: rack.chains![0]!.devices[0]! };
+  }
+
+  it('replaces the sample of an existing Simpler and the listing shows the imported copy', async () => {
+    const live = FakeLiveBridge.seeded();
+    conn = await connect(live);
+    const { simpler, trackId } = pad(live);
+    const res = await callTool(conn.client, 'live_load_sample', {
+      deviceId: simpler.id,
+      filePath: WAV,
+    });
+    assertNoForbiddenShapes(res);
+    expect(res.structuredContent).toMatchObject({
+      deviceId: simpler.id,
+      samplePath: IMPORTED,
+      inserted: false,
+      importedFrom: WAV,
+    });
+    expect(live.transactionCount).toBe(1);
+    const listed = await callTool(conn.client, 'live_list_devices', {
+      trackId,
+      includeChains: true,
+    });
+    expect(JSON.stringify(listed.structuredContent)).toContain(IMPORTED);
+  });
+
+  it('inserts a Simpler in a chain at the index and loads it, two undo steps', async () => {
+    const live = FakeLiveBridge.seeded();
+    conn = await connect(live);
+    const { chain } = pad(live);
+    const res = await callTool(conn.client, 'live_load_sample', {
+      chainId: chain.id,
+      index: 0,
+      filePath: WAV,
+      importIntoProject: false,
+    });
+    expect(res.structuredContent).toMatchObject({ inserted: true, samplePath: WAV });
+    expect(live.transactionCount).toBe(2);
+  });
+
+  it('a bad path changes nothing', async () => {
+    const live = FakeLiveBridge.seeded();
+    conn = await connect(live);
+    const { chain } = pad(live);
+    const res = await callTool(conn.client, 'live_load_sample', {
+      chainId: chain.id,
+      filePath: 'C:\\Samples\\notes.txt',
+    });
+    expect(resultCode(res)).toBe('BAD_INPUT');
+    expect(live.transactionCount).toBe(0);
+  });
+
+  it('a rack is WRONG_TYPE as the target device', async () => {
+    const live = FakeLiveBridge.seeded();
+    conn = await connect(live);
+    const track = live.listTracks().find((entry) => entry.name === 'Drums')!;
+    const rack = live.listDevices(track.id)[0]!;
+    const res = await callTool(conn.client, 'live_load_sample', {
+      deviceId: rack.id,
+      filePath: WAV,
+    });
+    expect(resultCode(res)).toBe('WRONG_TYPE');
+  });
+});
