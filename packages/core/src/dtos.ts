@@ -408,11 +408,13 @@ export interface TrackTarget {
 /** The rack a chain belongs to. Result of {@link import("./live-bridge.js").LiveBridge.getChainTarget}. */
 export interface ChainTarget {
   readonly chainId: ChainId;
-  readonly rackId: DeviceId;
-  /** The rack's type; only an Instrument or Drum Rack chain can hold an instrument. */
+  /** The rack's type: `drum-rack` for a Drum Rack, `rack` for any other rack. */
   readonly rackType: DeviceType;
   /** True for a Drum Rack chain (a pad). */
   readonly isDrumChain: boolean;
+  /** Kind and role of the track that holds the rack, however deeply it is nested. */
+  readonly trackKind: TrackKind;
+  readonly trackRole: TrackRole;
   /** Number of devices in the chain; the largest valid insert index. */
   readonly deviceCount: number;
 }

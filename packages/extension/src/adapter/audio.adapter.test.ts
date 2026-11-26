@@ -345,6 +345,24 @@ describe('getTrackTarget', () => {
   });
 });
 
+describe('getSlotTarget', () => {
+  it('reports the track kind and whether the slot holds a clip', () => {
+    const t = build();
+    expect(t.bridge.getSlotTarget(t.audioSlot())).toMatchObject({
+      trackId: t.audioId,
+      trackKind: 'audio',
+      occupied: false,
+    });
+    expect(t.bridge.getSlotTarget(t.midiSlotId())).toMatchObject({
+      trackId: t.midiId,
+      trackKind: 'midi',
+    });
+    const slotId = t.audioSlot();
+    t.slot.clip = audioClipFor(kick);
+    expect(t.bridge.getSlotTarget(slotId).occupied).toBe(true);
+  });
+});
+
 describe('a plain Error from Live', () => {
   it("is SDK_REJECTED with Live's message, not an internal failure, on every write path", async () => {
     const t = build();

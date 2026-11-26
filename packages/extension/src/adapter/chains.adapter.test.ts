@@ -93,6 +93,7 @@ function track(devices) {
   return {
     ...new sdk.MidiTrack(nextId++),
     handle: { id: nextId++ },
+    name: 'Track',
     clipSlots: [],
     arrangementClips: [],
     devices,
@@ -103,12 +104,12 @@ function track(devices) {
   };
 }
 
-function build(devices) {
+function build(devices, mainDevices = []) {
   const t = track(devices);
   const song = {
     tracks: [t],
     returnTracks: [],
-    mainTrack: track([]),
+    mainTrack: { ...track(mainDevices), name: 'Main' },
     scenes: [],
     cuePoints: [],
   };
@@ -193,6 +194,33 @@ describe('resolution inside chains through the adapter', () => {
     await bridge.setParam(info.parameters[1].id, 0.9);
     expect(reverb.parameters[1].setValue).toHaveBeenCalledWith(0.9);
     expect((await bridge.getDeviceParams(id)).parameters[1].value).toBe(0.9);
+  });
+
+  it('getChainTarget reports the rack type, the drum chain flag, the role and the device count', () => {
+    const { rack } = drumRackWithPads();
+    const { bridge, trackId } = build([rack]);
+    const listed = bridge.listDevices(trackId, { includeChains: true })[0];
+    expect(bridge.getChainTarget(listed.chains[0].id)).toMatchObject({
+      rackType: 'drum-rack',
+      isDrumChain: true,
+      trackRole: 'track',
+      deviceCount: 1,
+    });
+    const nested = listed.chains.flatMap((c) => c.devices).find((d) => d.chains !== undefined);
+    expect(bridge.getChainTarget(nested.chains[0].id)).toMatchObject({
+      rackType: 'rack',
+      isDrumChain: false,
+      trackRole: 'track',
+      deviceCount: 1,
+    });
+  });
+
+  it('getChainTarget says role main for a chain on the main track', () => {
+    const { rack } = drumRackWithPads();
+    const { bridge } = build([], [rack]);
+    const [main] = bridge.findTrack('main');
+    const listed = bridge.listDevices(main.id, { includeChains: true })[0];
+    expect(bridge.getChainTarget(listed.chains[0].id).trackRole).toBe('main');
   });
 
   it('deletes a chain device through its chain, never through the track', async () => {

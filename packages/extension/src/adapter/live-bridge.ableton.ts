@@ -105,6 +105,8 @@ import {
   type TrackKind,
   type TrackMatch,
   type TrackTarget,
+  type SlotTarget,
+  type ChainTarget,
   type TrackMixerInfo,
   type TrackPropsPatch,
   type TrackRef,
@@ -312,6 +314,28 @@ export class AbletonLiveBridge implements LiveBridge {
         sendCount: track.mixer.sends.length,
       }),
     );
+  }
+
+  getSlotTarget(id: ClipSlotId): SlotTarget {
+    const { track, trackIndex, slot } = this.#resolver.resolveSlot(id);
+    return {
+      slotId: id,
+      trackId: this.#references.issueTrack(track, trackIndex),
+      trackKind: trackKind(track),
+      occupied: slot.clip !== null,
+    };
+  }
+
+  getChainTarget(id: ChainId): ChainTarget {
+    const { chain, rack, track, role } = this.#resolver.resolveChain(id);
+    return {
+      chainId: id,
+      rackType: deviceType(rack),
+      isDrumChain: chain instanceof DrumChain,
+      trackKind: trackKind(track),
+      trackRole: role,
+      deviceCount: chain.devices.length,
+    };
   }
 
   getTrackTarget(id: TrackId): TrackTarget {

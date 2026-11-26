@@ -12,6 +12,7 @@ import type {
   CreateSessionAudioClipArgs,
   ImportResult,
 } from '../dtos.js';
+import { sdkRejected, wrongType } from '../errors.js';
 import type { ClipSlotId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { assertValidAudioClipArgs } from '../transforms/audio.js';
@@ -51,6 +52,19 @@ export async function runCreateSessionAudioClip(
   args: CommonAudioArgs & { readonly slotId: ClipSlotId },
 ): Promise<AudioClipCreation> {
   assertValidAudioClipArgs(args);
+  // Everything that can fail without a write, before the file is copied (the copy is the
+  // one step undo cannot remove).
+  bridge.checkAudioFile(args.filePath);
+  const target = bridge.getSlotTarget(args.slotId);
+  if (target.trackKind !== 'audio') {
+    throw wrongType(args.slotId, 'audio track clip slot');
+  }
+  if (target.occupied) {
+    throw sdkRejected(
+      `Clip slot "${args.slotId}" is already occupied.`,
+      'Pick an empty slot (kind "empty" in live_list_clips) or clear it first.',
+    );
+  }
   const { filePath, imported } = await resolvePath(bridge, args);
   const clip = await bridge.createSessionAudioClip(
     args.slotId,
@@ -79,6 +93,15 @@ export async function runCreateArrangementAudioClip(
     isWarped: args.isWarped,
     loopSettings: args.loopSettings,
   });
+  bridge.checkAudioFile(args.filePath);
+  const target = bridge.getTrackTarget(args.trackId);
+  if (target.role !== 'track' || target.kind !== 'audio') {
+    throw wrongType(
+      args.trackId,
+      'audio track',
+      `An audio clip goes on a regular audio track; this is ${target.role === 'track' ? `a ${target.kind} track` : `the ${target.role} track`}.`,
+    );
+  }
   const { filePath, imported } = await resolvePath(bridge, args);
   const clip = await bridge.createArrangementAudioClip(
     args.trackId,

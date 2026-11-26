@@ -194,26 +194,39 @@ export class Resolver {
   }
 
   /** Resolve a rack chain to itself, its rack and its private locator. */
-  resolveChain(id: ChainId): { chain: Chain<V>; rack: Device<V>; locator: readonly number[] } {
+  resolveChain(id: ChainId): {
+    chain: Chain<V>;
+    rack: Device<V>;
+    locator: readonly number[];
+    track: Track<V>;
+    role: TrackRole;
+  } {
     const chain = this.#references.resolveChain(id) as Chain<V>;
-    for (const { track, key } of this.#allTrackGroups()) {
+    for (const { track, key, role } of this.#allTrackGroups()) {
       for (const found of walkChains(track.devices, [key])) {
         if (found.chain === chain && found.chain.handle.id === chain.handle.id) {
-          return { chain, rack: found.rack as unknown as Device<V>, locator: found.locator };
+          return {
+            chain,
+            rack: found.rack as unknown as Device<V>,
+            locator: found.locator,
+            track,
+            role,
+          };
         }
       }
     }
     throw staleReference(id);
   }
 
-  #allTrackGroups(): { track: Track<V>; key: number }[] {
+  #allTrackGroups(): { track: Track<V>; key: number; role: TrackRole }[] {
     return [
-      ...this.song.tracks.map((track, index) => ({ track, key: index })),
+      ...this.song.tracks.map((track, index) => ({ track, key: index, role: 'track' as const })),
       ...this.song.returnTracks.map((track, index) => ({
         track,
         key: trackLocatorKey('return', index),
+        role: 'return' as const,
       })),
-      { track: this.song.mainTrack, key: trackLocatorKey('main', 0) },
+      { track: this.song.mainTrack, key: trackLocatorKey('main', 0), role: 'main' as const },
     ];
   }
 

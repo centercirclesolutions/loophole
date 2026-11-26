@@ -40,6 +40,8 @@
 
 import type {
   ChainMixerInfo,
+  ChainTarget,
+  SlotTarget,
   TrackTarget,
   ChainSummary,
   AudioWarpPatch,
@@ -105,6 +107,24 @@ export interface LiveBridge {
    *   not a track.
    */
   getTrackTarget(trackId: TrackId): TrackTarget;
+
+  /**
+   * The Session slot an audio clip would be created in: the kind of its track and whether
+   * it already holds a clip. Lets the audio tools refuse a MIDI track's slot or an
+   * occupied slot before the file is copied. Synchronous, no undo step.
+   *
+   * @throws BridgeError `STALE_REFERENCE`, or `WRONG_TYPE` if the id is not a clip slot.
+   */
+  getSlotTarget(slotId: ClipSlotId): SlotTarget;
+
+  /**
+   * What a rack chain belongs to: its rack's type and the kind and role of the track that
+   * holds it. Lets `live_load_sample` refuse a chain that cannot hold an instrument before
+   * the file is copied. Synchronous, no undo step.
+   *
+   * @throws BridgeError `STALE_REFERENCE`, or `WRONG_TYPE` if the id is not a chain.
+   */
+  getChainTarget(chainId: ChainId): ChainTarget;
 
   /**
    * Resolve a human track query (name or substring, case-insensitive) to the

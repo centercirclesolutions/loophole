@@ -6,7 +6,7 @@
  */
 
 import type { DeviceSummary, ImportResult } from '../dtos.js';
-import { badInput, BridgeError, isBridgeError, sdkRejected } from '../errors.js';
+import { badInput, BridgeError, isBridgeError, sdkRejected, wrongType } from '../errors.js';
 import type { ChainId, DeviceId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { assertAudioFilePath } from '../transforms/audio.js';
@@ -65,6 +65,39 @@ export async function runLoadSample(
           subjectId: args.deviceId,
           hint: 'Pass a Simpler (type "simpler" in live_list_devices), or a trackId or chainId to insert one.',
         },
+      );
+    }
+  }
+
+  if (args.trackId !== undefined) {
+    const target = bridge.getTrackTarget(args.trackId);
+    if (target.role !== 'track' || target.kind !== 'midi') {
+      throw wrongType(
+        args.trackId,
+        'MIDI track',
+        `A Simpler is an instrument and goes on a regular MIDI track; this is ${target.role === 'track' ? `an ${target.kind} track` : `the ${target.role} track`}.`,
+      );
+    }
+    if (index > target.deviceCount) {
+      throw badInput(
+        `Device index ${String(index)} is past the end of the track, which has ${String(target.deviceCount)} device(s).`,
+        `Use an index from 0 to ${String(target.deviceCount)}.`,
+      );
+    }
+  }
+  if (args.chainId !== undefined) {
+    const target = bridge.getChainTarget(args.chainId);
+    if (target.trackRole !== 'track' || target.trackKind !== 'midi') {
+      throw wrongType(
+        args.chainId,
+        'chain of a rack on a MIDI track',
+        `A Simpler is an instrument; this chain sits on ${target.trackRole === 'track' ? `an ${target.trackKind} track` : `the ${target.trackRole} track`}.`,
+      );
+    }
+    if (index > target.deviceCount) {
+      throw badInput(
+        `Device index ${String(index)} is past the end of the chain, which has ${String(target.deviceCount)} device(s).`,
+        `Use an index from 0 to ${String(target.deviceCount)}.`,
       );
     }
   }

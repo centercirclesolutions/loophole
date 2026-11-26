@@ -61,6 +61,8 @@ import type {
   TrackKind,
   TrackMatch,
   TrackTarget,
+  SlotTarget,
+  ChainTarget,
   TrackMixerInfo,
   TrackPropsPatch,
   TrackRef,
@@ -333,6 +335,18 @@ const KNOWN_BUILTIN_DEVICES: ReadonlyMap<string, () => ParamModel[]> = new Map([
 const RACK_DEVICE_NAMES: ReadonlySet<string> = new Set([
   'Instrument Rack',
   'Audio Effect Rack',
+  'Drum Rack',
+]);
+
+/**
+ * Built-in devices that are instruments. ASSUMPTION about Live, not stated by the SDK
+ * typings: an instrument can be inserted only on a regular MIDI track, or into a chain
+ * whose rack sits on one; an audio, return or main track refuses it. The smoke
+ * checklist measures this.
+ */
+const INSTRUMENT_DEVICE_NAMES: ReadonlySet<string> = new Set([
+  'Simpler',
+  'Instrument Rack',
   'Drum Rack',
 ]);
 
@@ -1228,7 +1242,12 @@ export class FakeLiveBridge implements LiveBridge {
     return this.#resolveReference(id, 'device', (identity) => this.#findDevice(identity), 'device');
   }
 
-  #resolveChain(id: ChainId): { chain: ChainModel; rack: DeviceModel } {
+  #resolveChain(id: ChainId): {
+    chain: ChainModel;
+    rack: DeviceModel;
+    track: TrackModel;
+    role: TrackRole;
+  } {
     return this.#resolveReference(id, 'chain', (identity) => this.#findChain(identity), 'chain');
   }
 
@@ -1366,10 +1385,15 @@ export class FakeLiveBridge implements LiveBridge {
     return null;
   }
 
-  #findChain(identity: number): { chain: ChainModel; rack: DeviceModel } | null {
-    for (const { track } of this.#allTracks()) {
+  #findChain(identity: number): {
+    chain: ChainModel;
+    rack: DeviceModel;
+    track: TrackModel;
+    role: TrackRole;
+  } | null {
+    for (const { track, role } of this.#allTracks()) {
       for (const found of walkChains(track.devices)) {
-        if (found.chain.identity === identity) return found;
+        if (found.chain.identity === identity) return { ...found, track, role };
       }
     }
     return null;
@@ -1434,6 +1458,30 @@ export class FakeLiveBridge implements LiveBridge {
 
   listTracks(): readonly TrackInfo[] {
     return this.#song.tracks.map((track) => this.#trackInfo(track, 'track'));
+  }
+
+  getSlotTarget(id: ClipSlotId): SlotTarget {
+    const { trackIndex, slot } = this.#resolveSlot(id);
+    const track = this.#song.tracks[trackIndex];
+    if (track === undefined) throw staleReference(id);
+    return {
+      slotId: id,
+      trackId: this.#referenceFor('track', track),
+      trackKind: track.kind,
+      occupied: slot.clip !== null,
+    };
+  }
+
+  getChainTarget(id: ChainId): ChainTarget {
+    const { chain, rack, track, role } = this.#resolveChain(id);
+    return {
+      chainId: id,
+      rackType: deviceTypeOf(rack),
+      isDrumChain: deviceTypeOf(rack) === 'drum-rack',
+      trackKind: track.kind,
+      trackRole: role,
+      deviceCount: chain.devices.length,
+    };
   }
 
   getTrackTarget(id: TrackId): TrackTarget {
@@ -2127,9 +2175,16 @@ export class FakeLiveBridge implements LiveBridge {
 
   async insertDevice(id: TrackId, deviceName: string, index: number): Promise<DeviceInfo> {
     return this.#mutate(() => {
-      const { track } = this.#resolveAnyTrack(id);
+      const { track, role } = this.#resolveAnyTrack(id);
       if (!Number.isInteger(index) || index < 0) {
         throw badInput(`Device index ${String(index)} must be a non-negative integer.`);
+      }
+      if (INSTRUMENT_DEVICE_NAMES.has(deviceName) && (role !== 'track' || track.kind !== 'midi')) {
+        throw wrongType(
+          id,
+          'MIDI track',
+          `"${deviceName}" is an instrument; Live loads instruments only on a MIDI track.`,
+        );
       }
       const makeParams = KNOWN_BUILTIN_DEVICES.get(deviceName);
       if (makeParams === undefined) {
@@ -2197,9 +2252,16 @@ export class FakeLiveBridge implements LiveBridge {
 
   async insertChainDevice(id: ChainId, deviceName: string, index: number): Promise<DeviceInfo> {
     return this.#mutate(() => {
-      const { chain } = this.#resolveChain(id);
+      const { chain, track, role } = this.#resolveChain(id);
       if (!Number.isInteger(index) || index < 0) {
         throw badInput(`Device index ${String(index)} must be a non-negative integer.`);
+      }
+      if (INSTRUMENT_DEVICE_NAMES.has(deviceName) && (role !== 'track' || track.kind !== 'midi')) {
+        throw wrongType(
+          id,
+          'chain of a rack on a MIDI track',
+          `"${deviceName}" is an instrument; Live loads instruments only into chains of a rack on a MIDI track.`,
+        );
       }
       const makeParams = KNOWN_BUILTIN_DEVICES.get(deviceName);
       if (makeParams === undefined) {
