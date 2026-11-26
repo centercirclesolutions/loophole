@@ -34,7 +34,7 @@ const inputSchema = z
       .min(0)
       .optional()
       .describe(
-        'Index of the first chain to list in every rack (default 0). Only with includeChains.',
+        'Index of the first chain to list in each rack that sits directly on the track (default 0). Racks nested inside a chain always list from their first chain. Only with includeChains.',
       ),
     chainLimit: z
       .number()
@@ -59,8 +59,10 @@ export const listDevicesTool = defineTool({
     '(chainId), its index, the devices in it (which can be racks with chains of their own) and, on a Drum Rack, ' +
     'receivingNote (the MIDI note that triggers it). Nesting is listed down to ' +
     `${String(MAX_CHAIN_DEPTH)} levels; a rack at that depth shows chainsTruncated and no chains. Chains come ` +
-    'in a window per rack (chainOffset, chainLimit) that shrinks to stay under the result size cap: compare ' +
-    'chains.length with chainCount and call again with another chainOffset to see the rest. The SDK has no chain ' +
+    'in a window (chainOffset, chainLimit) that shrinks to stay under the result size cap. chainOffset applies ' +
+    'to racks directly on the track; a rack nested in a chain always lists from its first chain. Compare ' +
+    'chains.length with chainCount and call again with another chainOffset to see the rest of a top-level rack; ' +
+    'to see a nested rack in a later pad, page the top-level rack to that pad. The SDK has no chain ' +
     'name. Pass a deviceId to live_get_device_params to read its parameters (also for a device inside a chain), or a ' +
     'chainId to live_get_chain_mixer.',
   inputSchema,
@@ -72,17 +74,26 @@ export const listDevicesTool = defineTool({
   },
   handle: (args, bridge) => {
     const includeChains = args.includeChains === true;
-    const all = bridge.listDevices(args.trackId, { includeChains });
     const { devices, window, shrunk } = fitDevices(
-      all,
+      (chainWindow) =>
+        bridge.listDevices(
+          args.trackId,
+          includeChains
+            ? {
+                includeChains,
+                chainOffset: chainWindow.offset,
+                chainLimit: chainWindow.limit,
+              }
+            : { includeChains },
+        ),
       { offset: args.chainOffset ?? 0, limit: args.chainLimit ?? DEFAULT_CHAIN_LIMIT },
       LIST_BUDGET_BYTES,
     );
     const note = !includeChains
       ? ''
       : shrunk
-        ? ` Chains are windowed: ${String(window.limit)} per rack from chain ${String(window.offset)} (the list was shrunk to fit the size cap); use chainOffset to see more.`
-        : ` Chains are windowed: up to ${String(window.limit)} per rack from chain ${String(window.offset)}.`;
+        ? ` Chains are windowed: ${String(window.limit)} per rack, a top-level rack from chain ${String(window.offset)} (the list was shrunk to fit the size cap); use chainOffset to see more of a top-level rack.`
+        : ` Chains are windowed: up to ${String(window.limit)} per rack, a top-level rack from chain ${String(window.offset)}.`;
     return Promise.resolve(
       ok(
         {

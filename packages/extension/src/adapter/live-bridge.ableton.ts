@@ -65,6 +65,7 @@ import {
   assertValidReceivingNote,
   assertValidNote,
   assertValidSceneIndex,
+  chainWindowRange,
   mayExpandChains,
   validateMixerPatch,
   assertValidAudioClipArgs,
@@ -435,7 +436,7 @@ export class AbletonLiveBridge implements LiveBridge {
     const { track, key } = this.#resolver.resolveAnyTrack(id);
     const includeChains = options?.includeChains === true;
     return track.devices.map((device, deviceIndex) =>
-      this.#deviceSummary(device, [key, deviceIndex], includeChains, 0),
+      this.#deviceSummary(device, [key, deviceIndex], includeChains, 0, options),
     );
   }
 
@@ -445,6 +446,7 @@ export class AbletonLiveBridge implements LiveBridge {
     locator: readonly number[],
     includeChains: boolean,
     depth: number,
+    window?: ListDevicesOptions,
   ): DeviceSummary {
     const chains = device instanceof RackDevice ? (device.chains as Chain<V>[]) : undefined;
     const samplePath = samplePathOf(device);
@@ -452,12 +454,18 @@ export class AbletonLiveBridge implements LiveBridge {
     if (chains !== undefined) {
       chainFields = { chainCount: chains.length };
       if (includeChains) {
+        // The window is applied BEFORE any reference is issued, so a reference exists only
+        // for a chain (and the devices in it) that the listing returns.
+        const range = chainWindowRange(depth, chains.length, window);
         chainFields = mayExpandChains(depth)
           ? {
               chainCount: chains.length,
-              chains: chains.map((chain, index) =>
-                this.#chainSummary(chain, [...locator, index], index, depth + 1),
-              ),
+              chains: chains
+                .map((chain, index) => ({ chain, index }))
+                .slice(range.start, range.end)
+                .map(({ chain, index }) =>
+                  this.#chainSummary(chain, [...locator, index], index, depth + 1, window),
+                ),
             }
           : { chainCount: chains.length, chainsTruncated: true };
       }
@@ -477,13 +485,14 @@ export class AbletonLiveBridge implements LiveBridge {
     locator: readonly number[],
     index: number,
     depth: number,
+    window?: ListDevicesOptions,
   ): ChainSummary {
     return {
       id: this.#references.issueChain(chain, locator),
       index,
       ...(chain instanceof DrumChain ? { receivingNote: sdkNumber(chain.receivingNote) } : {}),
       devices: chain.devices.map((device, deviceIndex) =>
-        this.#deviceSummary(device, [...locator, deviceIndex], true, depth),
+        this.#deviceSummary(device, [...locator, deviceIndex], true, depth, window),
       ),
     };
   }

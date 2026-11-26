@@ -1372,7 +1372,7 @@
   {
     "name": "live_list_devices",
     "title": "List devices",
-    "description": "List the devices on one current track reference, in chain order. Each entry has a device reference (deviceId), name, type (device / rack / drum-rack / simpler) and parameterCount; a rack also has chainCount and a Simpler has samplePath (null when no sample is loaded). A VST3 or AU plugin is one device of type \"device\". With includeChains, every rack lists its chains: each has a chain reference (chainId), its index, the devices in it (which can be racks with chains of their own) and, on a Drum Rack, receivingNote (the MIDI note that triggers it). Nesting is listed down to 4 levels; a rack at that depth shows chainsTruncated and no chains. Chains come in a window per rack (chainOffset, chainLimit) that shrinks to stay under the result size cap: compare chains.length with chainCount and call again with another chainOffset to see the rest. The SDK has no chain name. Pass a deviceId to live_get_device_params to read its parameters (also for a device inside a chain), or a chainId to live_get_chain_mixer.",
+    "description": "List the devices on one current track reference, in chain order. Each entry has a device reference (deviceId), name, type (device / rack / drum-rack / simpler) and parameterCount; a rack also has chainCount and a Simpler has samplePath (null when no sample is loaded). A VST3 or AU plugin is one device of type \"device\". With includeChains, every rack lists its chains: each has a chain reference (chainId), its index, the devices in it (which can be racks with chains of their own) and, on a Drum Rack, receivingNote (the MIDI note that triggers it). Nesting is listed down to 4 levels; a rack at that depth shows chainsTruncated and no chains. Chains come in a window (chainOffset, chainLimit) that shrinks to stay under the result size cap. chainOffset applies to racks directly on the track; a rack nested in a chain always lists from its first chain. Compare chains.length with chainCount and call again with another chainOffset to see the rest of a top-level rack; to see a nested rack in a later pad, page the top-level rack to that pad. The SDK has no chain name. Pass a deviceId to live_get_device_params to read its parameters (also for a device inside a chain), or a chainId to live_get_chain_mixer.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1386,7 +1386,7 @@
           "type": "boolean"
         },
         "chainOffset": {
-          "description": "Index of the first chain to list in every rack (default 0). Only with includeChains.",
+          "description": "Index of the first chain to list in each rack that sits directly on the track (default 0). Racks nested inside a chain always list from their first chain. Only with includeChains.",
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991

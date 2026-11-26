@@ -22,6 +22,21 @@ export function mayExpandChains(depth: number): boolean {
   return depth < MAX_CHAIN_DEPTH;
 }
 
+/**
+ * The range of chain indexes a rack at `depth` lists under a window: a top-level rack
+ * (depth 0) from `chainOffset`, a nested rack from 0, both for at most `chainLimit` chains
+ * (default all). Applied by both bridges so references are issued only for listed chains.
+ */
+export function chainWindowRange(
+  depth: number,
+  chainCount: number,
+  options?: { readonly chainOffset?: number | undefined; readonly chainLimit?: number | undefined },
+): { readonly start: number; readonly end: number } {
+  const start = depth === 0 ? Math.min(options?.chainOffset ?? 0, chainCount) : 0;
+  const end = Math.min(chainCount, start + (options?.chainLimit ?? chainCount));
+  return { start, end };
+}
+
 /** Throw `BAD_INPUT` unless `note` is an integer MIDI note, 0..127 (a Drum Rack pad). */
 export function assertValidReceivingNote(note: number): void {
   if (!Number.isInteger(note) || note < 0 || note > 127) {

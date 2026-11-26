@@ -169,7 +169,12 @@ export {
 // extensions. Plain data in, plain data out; the handlers below wrap these.
 
 // Scale Lock.
-export { assertValidReceivingNote, MAX_CHAIN_DEPTH, mayExpandChains } from './transforms/chains.js';
+export {
+  assertValidReceivingNote,
+  chainWindowRange,
+  MAX_CHAIN_DEPTH,
+  mayExpandChains,
+} from './transforms/chains.js';
 export {
   assertAudioFilePath,
   assertValidAudioClipArgs,

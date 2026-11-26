@@ -147,6 +147,27 @@ describe('result size with a big rack', () => {
     expect(rack.chains![0]!.receivingNote).toBe(148);
   });
 
+  it('lists the chains of a rack nested in a pad past the first window', async () => {
+    const { bridge, trackId } = FakeLiveBridge.withRack({
+      drum: true,
+      chains: Array.from({ length: 32 }, (_, i) => ({
+        receivingNote: 36 + i,
+        devices: [{ chains: [{ devices: ['Simpler'] }, { devices: ['Simpler'] }] }],
+      })),
+    });
+    conn = await connect(bridge);
+    const res = await callTool(conn.client, 'live_list_devices', {
+      trackId,
+      includeChains: true,
+      chainOffset: 16,
+    });
+    const rack = (res.structuredContent as unknown as ListData).devices[0]!;
+    expect(rack.chains![0]!.index).toBe(16);
+    const inner = rack.chains![0]!.devices[0]!;
+    expect(inner.chainCount).toBe(2);
+    expect(inner.chains).toHaveLength(2);
+  });
+
   it('shrinks a 128-chain request to fit the cap instead of truncating the JSON', async () => {
     const { bridge, trackId } = FakeLiveBridge.withRack(bigRack(128));
     conn = await connect(bridge);

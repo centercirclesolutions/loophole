@@ -97,7 +97,7 @@ import {
   type SessionReferenceKind,
 } from './references.js';
 import { sceneInfoFromSdk } from './sdk-numbers.js';
-import { mayExpandChains } from './transforms/chains.js';
+import { chainWindowRange, mayExpandChains } from './transforms/chains.js';
 import { mapSendsToReturns, sortCuePointsByTime } from './transforms/live-order.js';
 import { assertValidNote, clampPitch, clampVelocity } from './transforms/notes.js';
 
@@ -1566,22 +1566,31 @@ export class FakeLiveBridge implements LiveBridge {
   listDevices(id: TrackId, options?: ListDevicesOptions): readonly DeviceSummary[] {
     const { track } = this.#resolveAnyTrack(id);
     return track.devices.map((device) =>
-      this.#deviceSummary(device, options?.includeChains === true, 0),
+      this.#deviceSummary(device, options?.includeChains === true, 0, options),
     );
   }
 
   /** `depth` is how many levels of racks lie between this device and its track. */
-  #deviceSummary(device: DeviceModel, includeChains: boolean, depth: number): DeviceSummary {
+  #deviceSummary(
+    device: DeviceModel,
+    includeChains: boolean,
+    depth: number,
+    window?: ListDevicesOptions,
+  ): DeviceSummary {
     const type = deviceTypeOf(device);
     const chains = device.chains;
     let chainFields: Pick<DeviceSummary, 'chainCount' | 'chains' | 'chainsTruncated'> = {};
     if (chains !== undefined) {
       chainFields = { chainCount: chains.length };
       if (includeChains) {
+        const range = chainWindowRange(depth, chains.length, window);
         chainFields = mayExpandChains(depth)
           ? {
               chainCount: chains.length,
-              chains: chains.map((chain, index) => this.#chainSummary(chain, index, depth + 1)),
+              chains: chains
+                .map((chain, index) => ({ chain, index }))
+                .slice(range.start, range.end)
+                .map(({ chain, index }) => this.#chainSummary(chain, index, depth + 1, window)),
             }
           : { chainCount: chains.length, chainsTruncated: true };
       }
@@ -1596,12 +1605,17 @@ export class FakeLiveBridge implements LiveBridge {
     };
   }
 
-  #chainSummary(chain: ChainModel, index: number, depth: number): ChainSummary {
+  #chainSummary(
+    chain: ChainModel,
+    index: number,
+    depth: number,
+    window?: ListDevicesOptions,
+  ): ChainSummary {
     return {
       id: this.#referenceFor('chain', chain),
       index,
       ...(chain.receivingNote === undefined ? {} : { receivingNote: chain.receivingNote }),
-      devices: chain.devices.map((device) => this.#deviceSummary(device, true, depth)),
+      devices: chain.devices.map((device) => this.#deviceSummary(device, true, depth, window)),
     };
   }
 

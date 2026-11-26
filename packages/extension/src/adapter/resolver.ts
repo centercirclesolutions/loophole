@@ -27,6 +27,7 @@ import {
 } from '@othmanadi/loophole-core';
 import {
   ReferenceService,
+  descendLocator,
   trackLocatorKey,
   walkChains,
   walkDeviceTree,
@@ -176,6 +177,8 @@ export class Resolver {
     deviceIndex: number;
   } {
     const device = this.#references.resolveDevice(id) as Device<V>;
+    const quick = this.#quickDevice(id, device);
+    if (quick !== undefined) return quick;
     for (const { track, key } of this.#allTrackGroups()) {
       for (const found of walkDeviceTree(track.devices, [key])) {
         if (found.device === device && found.device.handle.id === device.handle.id) {
@@ -202,6 +205,8 @@ export class Resolver {
     role: TrackRole;
   } {
     const chain = this.#references.resolveChain(id) as Chain<V>;
+    const quick = this.#quickChain(id, chain);
+    if (quick !== undefined) return quick;
     for (const { track, key, role } of this.#allTrackGroups()) {
       for (const found of walkChains(track.devices, [key])) {
         if (found.chain === chain && found.chain.handle.id === chain.handle.id) {
@@ -216,6 +221,53 @@ export class Resolver {
       }
     }
     throw staleReference(id);
+  }
+
+  /**
+   * The reference service has just confirmed the device and holds its locator. Follow that
+   * locator instead of walking every device of the Set; the identity check is repeated here
+   * so a wrong locator can only cost the walk, never a wrong answer.
+   */
+  #quickDevice(id: DeviceId, device: Device<V>): ReturnType<Resolver['resolveDevice']> | undefined {
+    const locator = this.#references.locatorOf(id);
+    const group = this.#groupOf(locator);
+    if (locator === undefined || group === undefined) return undefined;
+    const at = descendLocator(group.track.devices as never, locator.slice(1));
+    if (at === undefined || at.device !== (device as never)) return undefined;
+    if (at.device.handle.id !== device.handle.id) return undefined;
+    return {
+      device,
+      container: (at.chain as unknown as Chain<V> | null) ?? group.track,
+      track: group.track,
+      locator,
+      trackIndex: group.key,
+      deviceIndex: locator[locator.length - 1]!,
+    };
+  }
+
+  #quickChain(id: ChainId, chain: Chain<V>): ReturnType<Resolver['resolveChain']> | undefined {
+    const locator = this.#references.locatorOf(id);
+    const group = this.#groupOf(locator);
+    if (locator === undefined || group === undefined) return undefined;
+    const at = descendLocator(group.track.devices as never, locator.slice(1, -1));
+    // A chain locator is a device locator plus the chain index.
+    const found = at?.device.chains?.[locator[locator.length - 1]!];
+    if (at === undefined || found === undefined || found !== (chain as never)) return undefined;
+    if (found.handle.id !== chain.handle.id) return undefined;
+    return {
+      chain,
+      rack: at.device as unknown as Device<V>,
+      locator,
+      track: group.track,
+      role: group.role,
+    };
+  }
+
+  #groupOf(
+    locator: readonly number[] | undefined,
+  ): { track: Track<V>; key: number; role: TrackRole } | undefined {
+    if (locator === undefined) return undefined;
+    return this.#allTrackGroups().find((group) => group.key === locator[0]);
   }
 
   #allTrackGroups(): { track: Track<V>; key: number; role: TrackRole }[] {

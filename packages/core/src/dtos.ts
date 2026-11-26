@@ -384,6 +384,18 @@ export interface ChainSummary {
 export interface ListDevicesOptions {
   /** List rack chains (and the devices in them) down to `MAX_CHAIN_DEPTH` levels. */
   readonly includeChains?: boolean;
+  /**
+   * First chain to list in each TOP-LEVEL rack (a rack directly on the track). Nested racks
+   * always start at chain 0, so a nested rack's chains stay listable by paging the top-level
+   * rack to the pad that holds it. Only with includeChains. Default 0.
+   */
+  readonly chainOffset?: number;
+  /**
+   * Most chains to list per rack (top-level: from `chainOffset`; nested: from 0). A rack
+   * still reports its full `chainCount`. References are issued only for what is listed.
+   * Default: every chain.
+   */
+  readonly chainLimit?: number;
 }
 
 /** One send of a chain mixer. Unlike a track send it names no return track. */

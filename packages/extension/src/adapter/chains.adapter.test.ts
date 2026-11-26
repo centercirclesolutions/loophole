@@ -104,7 +104,7 @@ function track(devices) {
   };
 }
 
-function build(devices, mainDevices = []) {
+function build(devices, mainDevices = [], referenceOptions = {}) {
   const t = track(devices);
   const song = {
     tracks: [t],
@@ -124,7 +124,7 @@ function build(devices, mainDevices = []) {
     },
     resources: { renderPreFxAudio: async () => '' },
   };
-  const bridge = new AbletonLiveBridge(ctx, new ReferenceService(ctx));
+  const bridge = new AbletonLiveBridge(ctx, new ReferenceService(ctx, referenceOptions));
   return { bridge, track: t, trackId: bridge.listTracks()[0].id };
 }
 
@@ -141,6 +141,113 @@ function drumRackWithPads() {
   ];
   return { rack: device(sdk.DrumRack, 'Drum Rack', pads), pads, simpler, empty, reverb, inner };
 }
+
+describe('chain window and references', () => {
+  function bigDrumRack(pads) {
+    return device(
+      sdk.DrumRack,
+      'Drum Rack',
+      Array.from({ length: pads }, (_, i) =>
+        chain(sdk.DrumChain, [device(sdk.Simpler, 'Simpler')], BigInt(i)),
+      ),
+    );
+  }
+
+  it('issues references only for the chains it returns, so none of them is evicted', async () => {
+    // 60 pads would need 121 references; the store holds 60. The mixer reads below add more.
+    const { bridge, trackId } = build([bigDrumRack(60)], [], { maxEntries: 60 });
+    const [windowed] = bridge.listDevices(trackId, {
+      includeChains: true,
+      chainOffset: 10,
+      chainLimit: 4,
+    });
+    expect(windowed.chainCount).toBe(60);
+    expect(windowed.chains.map((c) => c.index)).toEqual([10, 11, 12, 13]);
+    expect(windowed.chains.map((c) => c.receivingNote)).toEqual([10, 11, 12, 13]);
+    await bridge.getDeviceParams(windowed.id);
+    for (const pad of windowed.chains) {
+      await expect(bridge.getChainMixer(pad.id)).resolves.toMatchObject({ index: pad.index });
+      await expect(bridge.getDeviceParams(pad.devices[0].id)).resolves.toBeDefined();
+    }
+  });
+
+  it('without a window the same listing overflows the store and the first references are stale', async () => {
+    const { bridge, trackId } = build([bigDrumRack(60)], [], { maxEntries: 60 });
+    const [all] = bridge.listDevices(trackId, { includeChains: true });
+    expect(all.chains).toHaveLength(60);
+    await expect(bridge.getChainMixer(all.chains[0].id)).rejects.toMatchObject({
+      code: 'STALE_REFERENCE',
+    });
+  });
+
+  it('lists a nested rack from its first chain whatever the top-level offset', () => {
+    const { rack } = drumRackWithPads();
+    const { bridge, trackId } = build([rack]);
+    const [listed] = bridge.listDevices(trackId, { includeChains: true, chainOffset: 2 });
+    expect(listed.chains.map((c) => c.index)).toEqual([2]);
+    expect(listed.chains[0].devices[0].chains).toHaveLength(1);
+  });
+});
+
+describe('resolving a device or chain does not walk the whole Set', () => {
+  function watchedRack() {
+    let reads = 0;
+    const other = device(sdk.RackDevice, 'Other Rack', [
+      chain(sdk.Chain, [device(sdk.Device, 'EQ')]),
+    ]);
+    const chains = other.chains;
+    Object.defineProperty(other, 'chains', {
+      get() {
+        reads += 1;
+        return chains;
+      },
+    });
+    return { other, reads: () => reads, reset: () => (reads = 0) };
+  }
+
+  it('a device and a chain resolve from their own locator, touching no other rack', async () => {
+    const { rack } = drumRackWithPads();
+    const watched = watchedRack();
+    const { bridge, trackId } = build([watched.other, rack]);
+    const [, listed] = bridge.listDevices(trackId, { includeChains: true });
+    const simplerId = listed.chains[0].devices[0].id;
+    watched.reset();
+    await bridge.getDeviceParams(simplerId);
+    await bridge.getChainMixer(listed.chains[1].id);
+    expect(watched.reads()).toBe(0);
+  });
+
+  it('the same object under a different handle id is stale, not resolved from its locator', async () => {
+    const { rack, simpler, pads } = drumRackWithPads();
+    const { bridge, trackId } = build([rack]);
+    const [listed] = bridge.listDevices(trackId, { includeChains: true });
+    const simplerId = listed.chains[0].devices[0].id;
+    const chainId = listed.chains[0].id;
+    simpler.handle = { id: 999_999n };
+    pads[0].handle = { id: 999_998n };
+    await expect(bridge.getDeviceParams(simplerId)).rejects.toMatchObject({
+      code: 'STALE_REFERENCE',
+    });
+    await expect(bridge.getChainMixer(chainId)).rejects.toMatchObject({
+      code: 'STALE_REFERENCE',
+    });
+  });
+
+  it('a device that moved is still found, by the full walk, and a deleted one is stale', async () => {
+    const { rack, reverb, inner } = drumRackWithPads();
+    const first = device(sdk.Device, 'First');
+    const { bridge, trackId, track: t } = build([first, rack]);
+    const [, listed] = bridge.listDevices(trackId, { includeChains: true });
+    const reverbId = listed.chains[2].devices[0].chains[0].devices[0].id;
+    t.devices.reverse();
+    await expect(bridge.getDeviceParams(reverbId)).resolves.toMatchObject({ name: 'Reverb' });
+    inner.chains[0].devices.length = 0;
+    await expect(bridge.getDeviceParams(reverbId)).rejects.toMatchObject({
+      code: 'STALE_REFERENCE',
+    });
+    expect(reverb).toBeDefined();
+  });
+});
 
 describe('listDevices with chains through the adapter', () => {
   it('types a Drum Rack before a rack, reads receiving notes from BigInt, and reports samples', () => {

@@ -57,6 +57,37 @@ export interface WalkedChain {
 }
 
 /**
+ * Follow a private locator below a track straight to its device or chain, without walking
+ * the Set. `rest` is the locator minus the track key: device index, then chain index and
+ * device index for each level down. An odd-length `rest` ends at a device, an even-length
+ * one at a chain. Returns undefined when the path no longer exists (the caller then falls
+ * back to the full walk, which also decides STALE_REFERENCE). The result is only a
+ * candidate: the caller still checks object identity and handle fingerprint.
+ */
+export function descendLocator(
+  devices: readonly DeviceNode[],
+  rest: readonly number[],
+): { device: DeviceNode; chain: ChainNode | null; rack: DeviceNode | null } | undefined {
+  let list = devices;
+  let device: DeviceNode | undefined;
+  let chain: ChainNode | null = null;
+  let rack: DeviceNode | null = null;
+  for (const [step, at] of rest.entries()) {
+    if (step % 2 === 0) {
+      device = list[at];
+      if (device === undefined) return undefined;
+    } else {
+      const next: ChainNode | undefined = device?.chains?.[at];
+      if (next === undefined) return undefined;
+      chain = next;
+      rack = device ?? null;
+      list = next.devices;
+    }
+  }
+  return device === undefined ? undefined : { device, chain, rack };
+}
+
+/**
  * Every device in a device list and in every rack chain below it, depth first, each with a
  * private locator (`base` plus the device index, then chain index and device index for each
  * level down). Duck-typed on `chains`, so a non-rack device is a leaf. The locator is never
@@ -305,25 +336,47 @@ export class ReferenceService {
   }
 
   resolveDevice(ref: DeviceId): HandleBacked {
-    return this.#resolve(ref, 'device', () =>
-      this.#allTracks().flatMap(({ track, key }) =>
-        [...walkDeviceTree(track.devices, [key])].map(({ device, locator }) => ({
-          object: device,
-          locator,
-        })),
-      ),
+    return this.#resolve(
+      ref,
+      'device',
+      () =>
+        this.#allTracks().flatMap(({ track, key }) =>
+          [...walkDeviceTree(track.devices, [key])].map(({ device, locator }) => ({
+            object: device,
+            locator,
+          })),
+        ),
+      (locator) => this.#descend(locator)?.device,
     );
   }
 
   resolveChain(ref: ChainId): HandleBacked {
-    return this.#resolve(ref, 'chain', () =>
-      this.#allTracks().flatMap(({ track, key }) =>
-        [...walkChains(track.devices, [key])].map(({ chain, locator }) => ({
-          object: chain,
-          locator,
-        })),
-      ),
+    return this.#resolve(
+      ref,
+      'chain',
+      () =>
+        this.#allTracks().flatMap(({ track, key }) =>
+          [...walkChains(track.devices, [key])].map(({ chain, locator }) => ({
+            object: chain,
+            locator,
+          })),
+        ),
+      (locator) => this.#descend(locator)?.chain ?? undefined,
     );
+  }
+
+  /** The locator an entry was last confirmed at, or undefined for an unknown reference. */
+  locatorOf(ref: string): readonly number[] | undefined {
+    return this.#entries.get(ref)?.locator;
+  }
+
+  /** Follow a device or chain locator from its track key without walking the Set. */
+  #descend(
+    locator: readonly number[],
+  ): { device: DeviceNode; chain: ChainNode | null; rack: DeviceNode | null } | undefined {
+    const [key, ...rest] = locator;
+    const track = this.#allTracks().find((entry) => entry.key === key)?.track;
+    return track === undefined ? undefined : descendLocator(track.devices, rest);
   }
 
   resolveParameter(ref: ParamId): HandleBacked {
@@ -399,10 +452,29 @@ export class ReferenceService {
     ref: string,
     expected: ReferenceKind,
     candidates: () => readonly Located[],
+    atLocator?: (locator: readonly number[]) => HandleBacked | undefined,
   ): HandleBacked {
     const entry = this.#entries.get(ref);
     if (entry === undefined) throw staleReference(ref);
     if (entry.kind !== expected) throw wrongType(ref, expected);
+    // Fast path: the object is usually still where it was issued. Identity AND handle
+    // fingerprint must both match, exactly as in the full walk, so a moved, replaced or
+    // deleted object falls through to the walk (which finds it again or reports it stale).
+    if (atLocator !== undefined) {
+      try {
+        const there = atLocator(entry.locator);
+        if (
+          there !== undefined &&
+          there === entry.object &&
+          there.handle.id === entry.fingerprint
+        ) {
+          this.#touch(ref);
+          return there;
+        }
+      } catch {
+        // A host getter threw on a dead handle: let the full walk decide.
+      }
+    }
     try {
       const found = candidates().find(
         ({ object }) => object === entry.object && object.handle.id === entry.fingerprint,
