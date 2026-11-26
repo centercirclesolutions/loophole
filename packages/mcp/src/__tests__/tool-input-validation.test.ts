@@ -558,6 +558,11 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
     },
     invalid: [
       { label: 'no field to write', args: { trackId: TRACK_REFERENCE } },
+      {
+        label: 'volume and volumeDb together',
+        args: { trackId: TRACK_REFERENCE, volume: 0.5, volumeDb: -6 },
+      },
+      { label: 'a non-finite volumeDb', args: { trackId: TRACK_REFERENCE, volumeDb: 'loud' } },
       { label: 'an empty sends list alone', args: { trackId: TRACK_REFERENCE, sends: [] } },
       {
         label: 'a negative send index',

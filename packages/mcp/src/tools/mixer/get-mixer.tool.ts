@@ -48,7 +48,11 @@ export const getMixerTool = defineTool({
     'omitted: regular tracks, then return tracks, then the main track. Each entry has trackId, name, role ' +
     '(track / return / main), volume and panning ({ paramId, value, min, max, defaultValue }), and sends ' +
     '(each with index, paramId, value, min, max and the returnTrackId and returnTrackName it feeds). Values ' +
-    'are Live internal units, not dB. Send i feeding return i is how Live orders them but the SDK does not ' +
+    'are Live internal units, not dB, except volumeDb: volume also carries volumeDb, the fader level in dB ' +
+    '(null means -Infinity, value 0), from the fader curve measured in Live 12.4.25 on 2026-11-26 (accurate to ' +
+    'about 0.05 dB down to -48 dB, extrapolated below). ONLY TRACK VOLUME WAS MEASURED: volumeDb is also given ' +
+    'for return and main tracks when their volume has the same 0..1 range, but that is an assumption, not a ' +
+    'measurement. Sends have no dB. Send i feeding return i is how Live orders them but the SDK does not ' +
     'state it. The main track has no sends. Without trackId the regular tracks come in pages (offset and limit; ' +
     'a page also shrinks to stay under the result size cap) and every return track and the main track are ' +
     'always included, so they are never cut. The result has totalTracks, regularTotal, offset, returned and ' +

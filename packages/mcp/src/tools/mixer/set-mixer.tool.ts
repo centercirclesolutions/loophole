@@ -7,7 +7,12 @@
 
 import { z } from 'zod';
 
-import type { MixerPatch } from '@othmanadi/loophole-core';
+import {
+  badInput,
+  dbToParamValue,
+  isMeasuredVolumeRange,
+  type MixerPatch,
+} from '@othmanadi/loophole-core';
 
 import { defineTool } from '../registry.js';
 import { ok } from '../../result/ok.js';
@@ -22,6 +27,15 @@ const inputSchema = z
       .finite()
       .optional()
       .describe('Volume in Live internal units (see live_get_mixer min and max)'),
+    volumeDb: z
+      .number()
+      .finite()
+      .optional()
+      .describe(
+        'Volume as a fader level in dB, instead of volume (give one, not both). From the fader curve measured on ' +
+          'track volume in Live 12.4.25: above +6 dB clamps to the top (1.0), very low dB clamps toward 0. For -Infinity ' +
+          'pass volume 0.',
+      ),
     panning: z
       .number()
       .finite()
@@ -42,9 +56,16 @@ const inputSchema = z
   })
   .strict()
   .refine(
+    (args) => args.volume === undefined || args.volumeDb === undefined,
+    'Provide volume or volumeDb, not both',
+  )
+  .refine(
     (args) =>
-      args.volume !== undefined || args.panning !== undefined || (args.sends?.length ?? 0) > 0,
-    'Provide at least one of volume, panning or sends',
+      args.volume !== undefined ||
+      args.volumeDb !== undefined ||
+      args.panning !== undefined ||
+      (args.sends?.length ?? 0) > 0,
+    'Provide at least one of volume, volumeDb, panning or sends',
   );
 
 export const setMixerTool = defineTool({
@@ -52,10 +73,12 @@ export const setMixerTool = defineTool({
   title: 'Set mixer',
   description:
     'Set volume, panning and / or send levels of one track reference (regular, return or main). Values are Live ' +
-    'internal units; read each range with live_get_mixer. Every value and send index is validated before any ' +
+    'internal units; read each range with live_get_mixer. Volume can instead be given as volumeDb (fader dB, ' +
+    'converted with the curve measured on track volume in Live 12.4.25; refused together with volume, and refused ' +
+    'when the track volume range is not 0..1). Every value and send index is validated before any ' +
     'write, so a bad value or a send index that does not exist changes nothing. One call is ONE undo step ' +
     'however many values it writes (volume, pan and two sends reverted with a single undo; proven in Live ' +
-    '12.4.25). Returns the post-write mixer of that track.',
+    '12.4.25). Returns the post-write mixer of that track; its volume has the resulting internal value and volumeDb.',
   inputSchema,
   annotations: {
     readOnlyHint: false,
@@ -64,8 +87,19 @@ export const setMixerTool = defineTool({
     openWorldHint: false,
   },
   handle: async (args, bridge) => {
+    let volume = args.volume;
+    if (args.volumeDb !== undefined) {
+      const current = (await bridge.getTrackMixer(args.trackId)).volume;
+      if (!isMeasuredVolumeRange(current)) {
+        throw badInput(
+          `volumeDb needs a volume range of 0..1; this track's is ${String(current.min)}..${String(current.max)}.`,
+          'Pass volume in internal units instead.',
+        );
+      }
+      volume = dbToParamValue(args.volumeDb, current);
+    }
     const patch: MixerPatch = {
-      ...(args.volume === undefined ? {} : { volume: args.volume }),
+      ...(volume === undefined ? {} : { volume }),
       ...(args.panning === undefined ? {} : { panning: args.panning }),
       ...(args.sends === undefined ? {} : { sends: args.sends }),
     };

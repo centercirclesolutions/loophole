@@ -16,7 +16,14 @@ interface MixerEntry {
   trackId: string;
   name: string;
   role: string;
-  volume: { paramId: string; value: number; min: number; max: number; defaultValue: number };
+  volume: {
+    paramId: string;
+    value: number;
+    min: number;
+    max: number;
+    defaultValue: number;
+    volumeDb?: number | null;
+  };
   panning: { paramId: string; value: number; min: number; max: number };
   sends: {
     index: number;
@@ -171,6 +178,70 @@ describe('mixer tools over MCP', () => {
     // Volume, pan and two sends in one call were ONE undo step (proven in Live 12.4.25).
     expect(live.transactionCount).toBe(1);
     assertNoForbiddenShapes(res);
+  });
+
+  it('live_get_mixer gives volumeDb on volume only, from the measured curve, null at value 0', async () => {
+    await live.setMixer(bass, { volume: 0.5 });
+    await live.setMixer(delay, { volume: 0 });
+    const res = await callTool(conn.client, 'live_get_mixer', {});
+    const tracks = (res.structuredContent as { tracks: MixerEntry[] }).tracks;
+    const byName = new Map(tracks.map((t) => [t.name, t]));
+    expect(byName.get('Bass')?.volume.volumeDb).toBe(-14);
+    expect(byName.get('Drums')?.volume.volumeDb).toBe(0); // 0.85 is unity
+    expect(byName.get('B-Delay')?.volume.volumeDb).toBeNull();
+    expect(byName.get('Main')?.volume.volumeDb).toBe(0);
+    // Panning and sends never get dB.
+    const bassEntry = byName.get('Bass')!;
+    expect(bassEntry.panning).not.toHaveProperty('volumeDb');
+    for (const send of bassEntry.sends) expect(send).not.toHaveProperty('volumeDb');
+  });
+
+  it('live_set_mixer volumeDb writes the internal value and returns both', async () => {
+    const res = await callTool(conn.client, 'live_set_mixer', { trackId: bass, volumeDb: -6 });
+    expect(res.isError).toBeFalsy();
+    const entry = res.structuredContent as unknown as MixerEntry;
+    expect(entry.volume.value).toBeCloseTo(0.7, 12);
+    expect(entry.volume.volumeDb).toBe(-6);
+    expect((await live.getTrackMixer(bass)).volume.value).toBeCloseTo(0.7, 12);
+    expect(live.transactionCount).toBe(1);
+  });
+
+  it('live_set_mixer volumeDb clamps: +12 dB to the top, -200 dB to 0 (null dB)', async () => {
+    const top = await callTool(conn.client, 'live_set_mixer', { trackId: bass, volumeDb: 12 });
+    expect((top.structuredContent as unknown as MixerEntry).volume).toMatchObject({
+      value: 1,
+      volumeDb: 6,
+    });
+    const low = await callTool(conn.client, 'live_set_mixer', { trackId: bass, volumeDb: -200 });
+    expect((low.structuredContent as unknown as MixerEntry).volume).toMatchObject({
+      value: 0,
+      volumeDb: null,
+    });
+  });
+
+  it('live_set_mixer volumeDb combines with panning in one write', async () => {
+    const res = await callTool(conn.client, 'live_set_mixer', {
+      trackId: bass,
+      volumeDb: 0,
+      panning: 0.25,
+    });
+    const entry = res.structuredContent as unknown as MixerEntry;
+    expect(entry.volume.value).toBeCloseTo(0.85, 12);
+    expect(entry.panning.value).toBe(0.25);
+    expect(live.transactionCount).toBe(1);
+  });
+
+  it('live_set_mixer refuses volume and volumeDb together, writing nothing', async () => {
+    const before = await live.getTrackMixer(bass);
+    const res = await callTool(conn.client, 'live_set_mixer', {
+      trackId: bass,
+      volume: 0.5,
+      volumeDb: -6,
+    });
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res.content)).toContain('volume or volumeDb, not both');
+    expect(await live.getTrackMixer(bass)).toEqual(before);
+    expect(live.transactionCount).toBe(0);
   });
 
   it('live_set_mixer works on a return track and on the main track', async () => {

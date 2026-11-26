@@ -16,9 +16,10 @@ import { describe, expect, it } from 'vitest';
 import { BridgeError } from '../errors.js';
 import type { MixerParam } from '../dtos.js';
 import {
-  ASSUMED_DB_FROM_MIN_TO_UNITY,
   analyzeLoudness,
   dbToParamValue,
+  isMeasuredVolumeRange,
+  paramValueToDb,
   SILENCE_FLOOR_DB,
   suggestTrimDb,
 } from '../transforms/loudness.js';
@@ -169,17 +170,110 @@ describe('dbToParamValue: monotonic, anchored at unity, clamped', () => {
     expect(dbToParamValue(1000, vol)).toBe(1);
   });
 
-  it('uses the documented linear slope: -ASSUMED_DB_FROM_MIN_TO_UNITY dB reaches min', () => {
-    // span = defaultValue - min = 0.85; slope = span / ASSUMED_DB_FROM_MIN_TO_UNITY.
-    // At db = -ASSUMED_DB_FROM_MIN_TO_UNITY the model lands exactly on min (0).
-    expect(dbToParamValue(-ASSUMED_DB_FROM_MIN_TO_UNITY, vol)).toBeCloseTo(0, 10);
-    // Halfway down is halfway between min and unity.
-    expect(dbToParamValue(-ASSUMED_DB_FROM_MIN_TO_UNITY / 2, vol)).toBeCloseTo(0.425, 10);
-  });
-
   it('holds unity when there is no usable lower span (defaultValue == min)', () => {
     const degenerate: MixerParam = { min: 0.5, max: 1, defaultValue: 0.5 };
-    expect(dbToParamValue(-12, degenerate)).toBe(0.5);
-    expect(dbToParamValue(12, degenerate)).toBeGreaterThanOrEqual(0.5);
+    // The measured curve applies; the clamp keeps the result inside [min, max].
+    expect(dbToParamValue(-12, degenerate)).toBeCloseTo(0.55, 10);
+    expect(dbToParamValue(-60, degenerate)).toBe(0.5);
+    expect(dbToParamValue(12, degenerate)).toBe(1);
+  });
+});
+
+/** Measured in Live 12.4.25 on 2026-11-26: [internal volume, fader dB]. */
+const MEASURED: readonly (readonly [number, number])[] = [
+  [1.0, 6.0],
+  [0.95, 4.0],
+  [0.9, 2.0],
+  [0.875, 1.0],
+  [0.85, -0.01],
+  [0.825, -1.0],
+  [0.8, -2.01],
+  [0.75, -4.01],
+  [0.7, -6.01],
+  [0.65, -8.01],
+  [0.6, -10.01],
+  [0.55, -12.02],
+  [0.5, -14.02],
+  [0.45, -16.02],
+  [0.4, -18.02],
+  [0.35, -20.62],
+  [0.3, -24.23],
+  [0.25, -28.83],
+  [0.2, -34.43],
+  [0.15, -41.04],
+  [0.1, -48.65],
+  [0.05, -57.25],
+];
+
+describe('measured fader curve (Live 12.4.25)', () => {
+  const vol: MixerParam = { min: 0, max: 1, defaultValue: 0.85 };
+
+  it('has all 22 measured points', () => {
+    expect(MEASURED).toHaveLength(22);
+  });
+
+  it.each(MEASURED)('paramValueToDb(%f) is within 0.05 dB of the measured %f dB', (v, db) => {
+    expect(Math.abs(paramValueToDb(v) - db)).toBeLessThan(0.05);
+  });
+
+  it.each(MEASURED)('dbToParamValue inverts the measured point at %f', (v, db) => {
+    // 0.05 dB is at most 0.00125 in internal units on the linear part and about 0.0006
+    // on the steepest quadratic part used here.
+    expect(Math.abs(dbToParamValue(db, vol) - v)).toBeLessThan(0.002);
+  });
+
+  it('maps 0 dB to 0.85 and +6 dB to 1.0', () => {
+    expect(dbToParamValue(0, vol)).toBeCloseTo(0.85, 12);
+    expect(dbToParamValue(6, vol)).toBeCloseTo(1, 12);
+    expect(paramValueToDb(0.85)).toBeCloseTo(0, 12);
+  });
+
+  it('round-trips internal value -> dB -> internal value', () => {
+    for (let v = 0.01; v <= 1.0001; v += 0.01) {
+      const x = Math.min(v, 1);
+      expect(dbToParamValue(paramValueToDb(x), vol)).toBeCloseTo(x, 9);
+    }
+  });
+
+  it('is monotonic in both directions, including across the knee', () => {
+    let prevDb = -Infinity;
+    for (let v = 0.001; v <= 1; v += 0.001) {
+      const db = paramValueToDb(v);
+      expect(db).toBeGreaterThan(prevDb);
+      prevDb = db;
+    }
+    let prevV = -1;
+    for (let db = -70; db <= 8; db += 0.01) {
+      const v = dbToParamValue(db, vol);
+      expect(v).toBeGreaterThanOrEqual(prevV);
+      prevV = v;
+    }
+  });
+
+  it('clamps: above +6 dB to 1.0, very low dB to 0, and to a narrower param range', () => {
+    expect(dbToParamValue(6.5, vol)).toBe(1);
+    expect(dbToParamValue(40, vol)).toBe(1);
+    expect(dbToParamValue(-66.9, vol)).toBe(0);
+    expect(dbToParamValue(-120, vol)).toBe(0);
+    expect(dbToParamValue(-70, { min: 0.1, max: 0.9, defaultValue: 0.5 })).toBe(0.1);
+    expect(dbToParamValue(5, { min: 0.1, max: 0.9, defaultValue: 0.5 })).toBe(0.9);
+  });
+
+  it('value 0 is -Infinity dB, values above 1 read as +6 dB', () => {
+    expect(paramValueToDb(0)).toBe(Number.NEGATIVE_INFINITY);
+    expect(paramValueToDb(-1)).toBe(Number.NEGATIVE_INFINITY);
+    expect(paramValueToDb(1.5)).toBeCloseTo(6, 12);
+  });
+
+  it('rejects NaN and non-finite dB input', () => {
+    expect(() => paramValueToDb(Number.NaN)).toThrowError(BridgeError);
+    expect(() => dbToParamValue(Number.NEGATIVE_INFINITY, vol)).toThrowError(BridgeError);
+    expect(() => dbToParamValue(Number.NaN, vol)).toThrowError(BridgeError);
+  });
+
+  it('isMeasuredVolumeRange is true only for 0..1', () => {
+    expect(isMeasuredVolumeRange({ min: 0, max: 1 })).toBe(true);
+    expect(isMeasuredVolumeRange({ min: 0, max: 2 })).toBe(false);
+    expect(isMeasuredVolumeRange({ min: -1, max: 1 })).toBe(false);
   });
 });

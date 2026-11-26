@@ -11,11 +11,12 @@
  * Three jobs, one per exported function:
  *  - {@link analyzeLoudness}: measure peak / RMS / crest of a rendered region.
  *  - {@link suggestTrimDb}: how much gain change reaches a target RMS staging level.
- *  - {@link dbToParamValue}: turn that dB delta into the mixer volume's INTERNAL value.
+ *  - {@link dbToParamValue} / {@link paramValueToDb}: convert between dB and the mixer
+ *    volume's INTERNAL value on the measured fader curve.
  *
- * The dB model in {@link dbToParamValue} is a defensible monotonic stand-in, NOT the
- * measured Live curve: see the calibration limitation on that function. Everything else
- * (analyze, suggest) is exact dB arithmetic with no unknowns.
+ * {@link dbToParamValue} and {@link paramValueToDb} use the fader curve measured in Live
+ * 12.4.25 (see {@link FADER_KNEE_VALUE}). Everything else (analyze, suggest) is exact dB
+ * arithmetic with no unknowns.
  */
 
 import { badInput } from '../errors.js';
@@ -123,68 +124,90 @@ export function suggestTrimDb(rmsDb: number, targetDb: number): number {
 }
 
 /**
- * The assumed dB span from the mixer volume's INTERNAL minimum up to unity
- * (`defaultValue`), used to derive the model slope in {@link dbToParamValue}.
+ * Measured track-volume fader curve (internal value 0..1 to dB).
  *
- * Live's volume fader runs from a practical floor near silence up through 0 dB
- * (unity) to roughly +6 dB at the top, but the EXACT internal-value-to-dB curve is
- * not exposed by the SDK, so this mapping remains an explicit calibration limitation.
- * 70 dB is a deliberately conservative stand-in for "min to unity" so the slope is
- * defensible and gentle; it MUST be replaced with a value fit to the measured curve
- * (sweep `setValue`/`getValue` across `min..max` in real Live) before any dB label in
- * the UI is trusted. Changing this constant changes only the magnitude of the mapping,
- * never its monotonicity or the `0 dB → defaultValue` anchor.
+ * Source: Live 12.4.25, measured 2026-11-26 on a scratch audio track with a -6 dBFS 1 kHz
+ * sine and a calibrated meter (dBFS = (raw - 0.92105) / 0.013147), 22 points from 0.05 to
+ * 1.0. Fit: for v >= 0.4, `dB = 40 v - 34` (exact to 0.02 dB); for v < 0.4, the quadratic
+ * below (max residual 0.005 dB); v = 0 is -Infinity. The 0.1 and 0.05 points read the meter
+ * below its verified range (-50..-3 dBFS), so the curve under about -48 dB rests on the
+ * meter's extrapolation. ONLY TRACK VOLUME WAS MEASURED: return, main, chain volume and
+ * sends were not.
  */
-export const ASSUMED_DB_FROM_MIN_TO_UNITY = 70;
+export const FADER_KNEE_VALUE = 0.4;
+const LINEAR_SLOPE_DB = 40;
+const LINEAR_OFFSET_DB = -34;
+const QUAD_A = -200.119;
+const QUAD_B = 202.146;
+const QUAD_C = -66.859;
+/** dB at the top of the fader (internal 1.0). */
+export const FADER_MAX_DB = LINEAR_SLOPE_DB * 1 + LINEAR_OFFSET_DB;
 
 /**
- * Map a dB gain delta to the mixer volume `DeviceParameter`'s INTERNAL value.
+ * Convert a track-volume internal value (0..1) to dB on the measured Live fader curve.
+ * `0` (or below) is `-Infinity`; values above 1 are treated as 1 (+6 dB). Round trips with
+ * {@link dbToParamValue}.
+ */
+export function paramValueToDb(value: number): number {
+  if (typeof value !== 'number' || Number.isNaN(value)) {
+    throw badInput('Mixer volume value must be a number.');
+  }
+  if (value <= 0) {
+    return Number.NEGATIVE_INFINITY;
+  }
+  const v = value > 1 ? 1 : value;
+  if (v >= FADER_KNEE_VALUE) {
+    return LINEAR_SLOPE_DB * v + LINEAR_OFFSET_DB;
+  }
+  return QUAD_A * v * v + QUAD_B * v + QUAD_C;
+}
+
+/**
+ * Map a dB level to the track mixer volume's INTERNAL value on the measured Live fader
+ * curve (see {@link FADER_KNEE_VALUE} for the source and its limits), clamped to the
+ * parameter's `[min, max]`.
  *
- * **The model (documented stand-in, NOT the measured Live curve).** A single linear
- * slope in internal-units-per-dB, anchored so that a `0 dB` delta maps exactly to the
- * parameter's `defaultValue` (its unity-gain point). The slope is derived from the
- * lower half of the range, `(defaultValue - min) / ASSUMED_DB_FROM_MIN_TO_UNITY`, and
- * applied symmetrically; the result is clamped to `[min, max]`. This makes the map:
- *  - **monotonic:** more dB never decreases the value (a positive slope, then a clamp),
- *  - **anchored:** `dbToParamValue(0, p) === p.defaultValue` exactly (the unity point),
- *  - **bounded:** a large trim cannot push the fader past its rails.
+ * - `0 dB` maps to 0.85, which is Live's volume default (the anchor Gain Stage Doctor relies
+ *   on, since it passes a dB trim measured from unity).
+ * - dB above +6 clamps to 1.0 (the fader top); dB at or below about -66.9 clamps to 0 (the
+ *   quadratic's value at 0; Live's own floor is -Infinity at exactly 0).
+ * - Monotonic non-decreasing. The fitted curve has a 0.02 dB step at the knee (v = 0.4); dB
+ *   in that gap maps to 0.4.
  *
- * **Why this is a stand-in.** The
- * SDK exposes `min` / `max` / `defaultValue` and `get/setValue` in INTERNAL units, but
- * NOT the internal-value↔dB curve, which is non-linear on a real Live fader. Before any
- * dB label in the UI is trusted, the curve MUST be swept on the build machine (read the
- * three bounds, call `setValue`/`getValue` across the range, fit this function to the
- * measurements). Until then this monotonic linear model is a safe, predictable
- * placeholder: directionally correct (down-trims lower the fader, up-trims raise it) and
- * never out of range, but its exact dB-per-step remains approximate until verified
- * against calibrated host measurements.
+ * The curve is the measured TRACK volume curve and is applied to whatever `p` is passed;
+ * `p` only supplies the clamp bounds. Callers should apply it only to a parameter with the
+ * 0..1 range (see {@link isMeasuredVolumeRange}).
  *
- * Degenerate guard: if the slope cannot be formed (a zero or negative `defaultValue -
- * min`, i.e. unity sits at or below the floor), the function returns `defaultValue`
- * clamped into range, so it still honours the `0 dB → unity` contract without dividing
- * by zero.
- *
- * @param db The dB gain delta to apply (e.g. the output of {@link suggestTrimDb}).
- * @param p The mixer volume's internal `min` / `max` / `defaultValue`
- *   ({@link MixerParam}); a structural subset of the volume {@link DeviceParamInfo}, so
- *   a handler passes the read-back volume parameter straight in.
+ * @param db dB to convert; must be finite (use the parameter minimum for silence).
+ * @param p The mixer volume's internal `min` / `max` / `defaultValue` ({@link MixerParam}).
  */
 export function dbToParamValue(db: number, p: MixerParam): number {
   if (![db, p.min, p.max, p.defaultValue].every(Number.isFinite) || p.min > p.max) {
     throw badInput('Mixer volume bounds and gain trim must be finite and ordered.');
   }
-  const unity = p.defaultValue;
-  const span = unity - p.min;
-  // No usable lower span to derive a slope from: hold unity (still clamped to range).
-  if (!(span > 0)) {
-    return clampToRange(unity, p.min, p.max);
+  let raw: number;
+  if (db >= LINEAR_SLOPE_DB * FADER_KNEE_VALUE + LINEAR_OFFSET_DB) {
+    raw = (db - LINEAR_OFFSET_DB) / LINEAR_SLOPE_DB;
+  } else {
+    // Smaller root of QUAD_A v^2 + QUAD_B v + (QUAD_C - db) = 0: the rising branch left of
+    // the vertex at v = 0.505.
+    const disc = QUAD_B * QUAD_B - 4 * QUAD_A * (QUAD_C - db);
+    raw = disc <= 0 ? 0 : (Math.sqrt(disc) - QUAD_B) / (2 * QUAD_A);
+    if (raw < 0) raw = 0;
+    if (raw > FADER_KNEE_VALUE) raw = FADER_KNEE_VALUE;
   }
-  const unitsPerDb = span / ASSUMED_DB_FROM_MIN_TO_UNITY;
-  const raw = unity + db * unitsPerDb;
   if (!Number.isFinite(raw)) {
     throw badInput('Mixer value calculation produced a non-finite result.');
   }
   return clampToRange(raw, p.min, p.max);
+}
+
+/**
+ * True when a volume parameter has the 0..1 internal range the fader curve was measured on.
+ * The dB fields in the mixer tools are only produced for such parameters.
+ */
+export function isMeasuredVolumeRange(p: { readonly min: number; readonly max: number }): boolean {
+  return p.min === 0 && p.max === 1;
 }
 
 /** Clamp `value` into the inclusive `[min, max]` internal range. */

@@ -495,6 +495,9 @@ function deviceTypeOf(device: DeviceModel): DeviceType {
  * {@link ParamModel}. Its internal range is `0..1` with unity (`defaultValue`) at
  * `0.85`, matching the unity value the seeds already used when `volume` was a bare
  * number, so existing levels stay coherent. `value` defaults to that unity point.
+ * Real Live 12.4.25 reports the same 0..1 range and default 0.85 for track volume (measured
+ * 2026-11-26); `volumeDb` in the mixer tools is derived from `value` by the fader curve in
+ * `transforms/loudness.ts`, so the fake needs no dB state of its own.
  */
 function makeMixer(volume = 0.85, panning = 0.5, sendCount = 0): MixerModel {
   return {

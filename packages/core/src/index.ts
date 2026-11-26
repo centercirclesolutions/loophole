@@ -201,8 +201,11 @@ export {
 // Gain Stage Doctor loudness math.
 export {
   analyzeLoudness,
-  ASSUMED_DB_FROM_MIN_TO_UNITY,
   dbToParamValue,
+  FADER_KNEE_VALUE,
+  FADER_MAX_DB,
+  isMeasuredVolumeRange,
+  paramValueToDb,
   SILENCE_FLOOR_DB,
   suggestTrimDb,
 } from './transforms/loudness.js';
