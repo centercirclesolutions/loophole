@@ -18,7 +18,7 @@ export const ImportFlag = z
   .optional()
   .describe(
     'Default true: copy the file into the Live project folder first and use the copy (Live manages it). ' +
-      'Set false to use the file where it is. The copy is not removed by undo.',
+      'Set false to use the file where it is. Whether undo removes the copy is not verified.',
   );
 
 export const IsWarped = z

@@ -505,7 +505,7 @@ export interface LiveBridge {
    * natural length at the current tempo. The path and the loop settings are validated
    * (see `assertValidAudioClipArgs`) before anything is queued, and the adapter also
    * requires the file to exist. Backs Session-to-Song's audio placements and
-   * `live_create_arrangement_audio_clip`. One undo step.
+   * `live_create_arrangement_audio_clip`. Expected to be one undo step (not verified in Live).
    *
    * @throws BridgeError `STALE_REFERENCE` if the track is gone, `WRONG_TYPE` if it is
    *   not an audio track, `BAD_INPUT` for a bad path, a negative `startTime`, a
@@ -516,7 +516,7 @@ export interface LiveBridge {
   /**
    * Create an audio clip in an empty Session clip slot of an audio track. Mirrors
    * `ClipSlot.createAudioClip({ filePath, isWarped?, loopSettings? })`. Validated like
-   * {@link LiveBridge.createArrangementAudioClip}. One undo step.
+   * {@link LiveBridge.createArrangementAudioClip}. Expected to be one undo step (not verified in Live).
    *
    * @throws BridgeError `STALE_REFERENCE` if the slot is gone, `WRONG_TYPE` if it is on a
    *   MIDI track, `SDK_REJECTED` if the slot is occupied, `BAD_INPUT` as above.

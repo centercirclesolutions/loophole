@@ -59,8 +59,9 @@ export const buildDrumKitTool = defineTool({
     'are copied into the project folder first by default (importIntoProject), each distinct file once, ' +
     'and the Simplers load the copies. The build is many separate writes (insert the rack, then per pad ' +
     'insert a chain, set its note, insert a Simpler, load the sample); the undo step count is not ' +
-    'known, so undo until the rack is gone and check with live_list_devices. If Live refuses a step ' +
-    'part way, the error names the pad it stopped at and the Drum Rack it left, which you can delete with ' +
+    'verified, so undo until the rack is gone and check with live_list_devices. If Live refuses a step ' +
+    "part way, the error is SDK_REJECTED with Live's message and names the pad it stopped at, the chain and " +
+    'Simpler that pad had made, and the Drum Rack it left, which you can delete with ' +
     'live_delete_device. It always creates a new rack; it does not add pads to an existing one. A large ' +
     'kit takes a while. Returns the rack reference and, per pad, note, chain reference and Simpler reference.',
   inputSchema,

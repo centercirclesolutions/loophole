@@ -40,8 +40,8 @@ export const createSessionAudioClipTool = defineTool({
     'audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a); loopSettings must satisfy the loop rules ' +
     '(needs isWarped; startMarker <= endMarker; loop at least 0.25 beats; looping false means loop equals the ' +
     'markers; an unwarped clip cannot loop). A slot on a MIDI track gives WRONG_TYPE and an occupied slot ' +
-    'SDK_REJECTED. The clip creation is one undo step; the import adds none, and the imported copy stays ' +
-    'after an undo. Change warping afterwards with live_set_audio_warp. Returns the clip, slot, file path, ' +
+    'SDK_REJECTED. The clip creation is expected to be one undo step (not verified), and whether undo removes ' +
+    'the imported copy is not verified. Change warping afterwards with live_set_audio_warp. Returns the clip, slot, file path, ' +
     'length in beats, warping and warpMode.',
   inputSchema,
   annotations: {

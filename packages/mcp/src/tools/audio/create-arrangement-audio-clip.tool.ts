@@ -48,7 +48,8 @@ export const createArrangementAudioClipTool = defineTool({
     'existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a); loopSettings follow the same ' +
     'rules as live_create_session_audio_clip. What Live does with a clip that overlaps an existing one is ' +
     'not verified: clear the range first with live_clear_arrangement_range. A MIDI, return or main track ' +
-    'gives WRONG_TYPE. The clip creation is one undo step; the import adds none. Returns the clip reference, ' +
+    'gives WRONG_TYPE. The clip creation is expected to be one undo step (not verified), and whether undo ' +
+    'removes the imported copy is not verified. Returns the clip reference, ' +
     'start and end beats, the file path and the warp state.',
   inputSchema,
   annotations: {

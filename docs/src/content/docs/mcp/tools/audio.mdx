@@ -18,22 +18,25 @@ and other file types are refused with `BAD_INPUT`. Loop settings follow the SDK
 rules: they need `isWarped`, the loop is at least 0.25 beats, and an unwarped clip
 cannot loop.
 
-The import is a file copy, so it adds no undo step, and the copy stays in the project
-folder after an undo. Creating the clip is one undo step. Warp markers cannot be
-edited with this SDK.
+The import is a file copy. Whether it adds an undo step, and whether undo removes the
+copy, is not verified in Live. Creating the clip is expected to be one undo step, also
+not verified. Warp markers cannot be edited with this SDK.
 
 `live_load_sample` puts a file into a Simpler: it replaces the sample of an existing
 Simpler (`deviceId`), or inserts a new Simpler on a track or in a rack chain first
 (`trackId` or `chainId`) and loads the file into it. The same path checks apply and the
-file is imported by default. Inserting and loading are two writes, so two undo steps; the
-count is modelled on the fake and not yet measured in Live.
+file is imported by default. Inserting and loading are two writes, so two undo steps are
+expected; that count is modelled on the fake and not verified in Live. A target that cannot
+hold an instrument (an audio, return or main track, or a chain of a rack on one) is refused
+before the file is copied.
 
 `live_build_drum_kit` builds a new Drum Rack on a MIDI track from `{ note, filePath }`
 pairs: one chain per pad, triggered by the note, each holding a Simpler with the file
 loaded. The notes, every path and the track kind are checked before anything changes,
 and every file is imported before the rack is inserted, so a bad input leaves nothing
-behind. The build itself is many separate writes with no known undo count; undo until
-the rack is gone. If Live refuses a step, the error names the pad it stopped at and the
+behind. The build itself is many separate writes with no verified undo count; undo until
+the rack is gone. If Live refuses a step, the error is `SDK_REJECTED` with Live's message
+and names the pad it stopped at, the chain and Simpler that pad had made, and the
 rack it left, which `live_delete_device` removes. It always creates a new rack and does
 not add pads to an existing one.
 

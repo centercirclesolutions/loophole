@@ -372,7 +372,7 @@
   {
     "name": "live_build_drum_kit",
     "title": "Build drum kit",
-    "description": "Build a new Drum Rack on a regular MIDI track from {note, filePath} pairs: one pad (chain) per pair, triggered by note, each holding a Simpler with the file loaded. Pads are built in note order. Everything that can be checked without Live is checked first and nothing is changed if it fails: note range and duplicate notes, every path (absolute, existing file, audio extension .wav .aif .aiff .flac .mp3 .ogg .m4a), and the track kind (an audio, return or main track gives WRONG_TYPE). Files are copied into the project folder first by default (importIntoProject), each distinct file once, and the Simplers load the copies. The build is many separate writes (insert the rack, then per pad insert a chain, set its note, insert a Simpler, load the sample); the undo step count is not known, so undo until the rack is gone and check with live_list_devices. If Live refuses a step part way, the error names the pad it stopped at and the Drum Rack it left, which you can delete with live_delete_device. It always creates a new rack; it does not add pads to an existing one. A large kit takes a while. Returns the rack reference and, per pad, note, chain reference and Simpler reference.",
+    "description": "Build a new Drum Rack on a regular MIDI track from {note, filePath} pairs: one pad (chain) per pair, triggered by note, each holding a Simpler with the file loaded. Pads are built in note order. Everything that can be checked without Live is checked first and nothing is changed if it fails: note range and duplicate notes, every path (absolute, existing file, audio extension .wav .aif .aiff .flac .mp3 .ogg .m4a), and the track kind (an audio, return or main track gives WRONG_TYPE). Files are copied into the project folder first by default (importIntoProject), each distinct file once, and the Simplers load the copies. The build is many separate writes (insert the rack, then per pad insert a chain, set its note, insert a Simpler, load the sample); the undo step count is not verified, so undo until the rack is gone and check with live_list_devices. If Live refuses a step part way, the error is SDK_REJECTED with Live's message and names the pad it stopped at, the chain and Simpler that pad had made, and the Drum Rack it left, which you can delete with live_delete_device. It always creates a new rack; it does not add pads to an existing one. A large kit takes a while. Returns the rack reference and, per pad, note, chain reference and Simpler reference.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -416,7 +416,7 @@
           "maximum": 9007199254740991
         },
         "importIntoProject": {
-          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. The copy is not removed by undo.",
+          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
           "type": "boolean"
         }
       },
@@ -481,7 +481,7 @@
   {
     "name": "live_create_arrangement_audio_clip",
     "title": "Create Arrangement audio clip",
-    "description": "Create an audio clip from a file on the Arrangement timeline of an audio track, starting at startBeat. lengthBeats is optional: omitted, Live uses the sample length at the current tempo; a non-looping clip is capped at the sample length. By default the file is first copied into the project folder (importIntoProject) and the clip uses the copy. The path is checked before anything happens: absolute, existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a); loopSettings follow the same rules as live_create_session_audio_clip. What Live does with a clip that overlaps an existing one is not verified: clear the range first with live_clear_arrangement_range. A MIDI, return or main track gives WRONG_TYPE. The clip creation is one undo step; the import adds none. Returns the clip reference, start and end beats, the file path and the warp state.",
+    "description": "Create an audio clip from a file on the Arrangement timeline of an audio track, starting at startBeat. lengthBeats is optional: omitted, Live uses the sample length at the current tempo; a non-looping clip is capped at the sample length. By default the file is first copied into the project folder (importIntoProject) and the clip uses the copy. The path is checked before anything happens: absolute, existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a); loopSettings follow the same rules as live_create_session_audio_clip. What Live does with a clip that overlaps an existing one is not verified: clear the range first with live_clear_arrangement_range. A MIDI, return or main track gives WRONG_TYPE. The clip creation is expected to be one undo step (not verified), and whether undo removes the imported copy is not verified. Returns the clip reference, start and end beats, the file path and the warp state.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -507,7 +507,7 @@
           "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
         },
         "importIntoProject": {
-          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. The copy is not removed by undo.",
+          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
           "type": "boolean"
         },
         "isWarped": {
@@ -707,7 +707,7 @@
   {
     "name": "live_create_session_audio_clip",
     "title": "Create Session audio clip",
-    "description": "Create an audio clip from a file in an empty Session clip slot of an audio track (slot references come from live_list_clips). By default the file is first copied into the project folder (importIntoProject), and the clip uses the copy. The path is checked before anything happens: absolute, existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a); loopSettings must satisfy the loop rules (needs isWarped; startMarker <= endMarker; loop at least 0.25 beats; looping false means loop equals the markers; an unwarped clip cannot loop). A slot on a MIDI track gives WRONG_TYPE and an occupied slot SDK_REJECTED. The clip creation is one undo step; the import adds none, and the imported copy stays after an undo. Change warping afterwards with live_set_audio_warp. Returns the clip, slot, file path, length in beats, warping and warpMode.",
+    "description": "Create an audio clip from a file in an empty Session clip slot of an audio track (slot references come from live_list_clips). By default the file is first copied into the project folder (importIntoProject), and the clip uses the copy. The path is checked before anything happens: absolute, existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a); loopSettings must satisfy the loop rules (needs isWarped; startMarker <= endMarker; loop at least 0.25 beats; looping false means loop equals the markers; an unwarped clip cannot loop). A slot on a MIDI track gives WRONG_TYPE and an occupied slot SDK_REJECTED. The clip creation is expected to be one undo step (not verified), and whether undo removes the imported copy is not verified. Change warping afterwards with live_set_audio_warp. Returns the clip, slot, file path, length in beats, warping and warpMode.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -723,7 +723,7 @@
           "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
         },
         "importIntoProject": {
-          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. The copy is not removed by undo.",
+          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
           "type": "boolean"
         },
         "isWarped": {
@@ -1251,7 +1251,7 @@
   {
     "name": "live_import_audio",
     "title": "Import audio file",
-    "description": "Copy an audio file into the Live project folder so Live manages it, and return importedPath, the path to use in later calls. The path must be absolute, point at an existing file and end in .wav .aif .aiff .flac .mp3 .ogg or .m4a; anything else is refused before Live is called (BAD_INPUT). This is a file copy, not a Set edit: it adds no undo step and a copy stays in the project folder after an undo. The audio clip tools do this import for you by default, so call this only to import a file without creating a clip. Importing the same file twice makes Live pick the copy name.",
+    "description": "Copy an audio file into the Live project folder so Live manages it, and return importedPath, the path to use in later calls. The path must be absolute, point at an existing file and end in .wav .aif .aiff .flac .mp3 .ogg or .m4a; anything else is refused before Live is called (BAD_INPUT). This is a file copy, not a Set edit: whether it adds an undo step, and whether undo removes the copy, is not verified. The audio clip tools do this import for you by default, so call this only to import a file without creating a clip. Importing the same file twice makes Live pick the copy name.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1437,7 +1437,7 @@
   {
     "name": "live_load_sample",
     "title": "Load sample into Simpler",
-    "description": "Load an audio file into a Simpler without the browser. Name exactly one target: deviceId replaces the sample of an existing Simpler; trackId or chainId first inserts a new Simpler (at index, default 0) and then loads the file into it. By default the file is first copied into the project folder (importIntoProject) and the Simpler loads the copy. The path is checked before anything is changed: absolute, existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a). Replacing a sample is one write; inserting a Simpler and loading it are two writes, so two undo steps (the step count is modelled, not measured in Live); the import adds none and its copy stays after an undo. If the load fails after a new Simpler was inserted, the error says so and gives its reference. Third-party plug-ins cannot be loaded this way. Returns the Simpler reference, its name and samplePath.",
+    "description": "Load an audio file into a Simpler without the browser. Name exactly one target: deviceId replaces the sample of an existing Simpler; trackId or chainId first inserts a new Simpler (at index, default 0) and then loads the file into it. By default the file is first copied into the project folder (importIntoProject) and the Simpler loads the copy. The path is checked before anything is changed: absolute, existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a). Replacing a sample is one write; inserting a Simpler and loading it are two writes, so expected to be two undo steps (not verified); whether undo removes the imported copy is not verified. If the load fails after a new Simpler was inserted, the error says so, gives its reference and names the copy. Third-party plug-ins cannot be loaded this way. Returns the Simpler reference, its name and samplePath.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1448,7 +1448,7 @@
           "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
         },
         "importIntoProject": {
-          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. The copy is not removed by undo.",
+          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
           "type": "boolean"
         },
         "deviceId": {
@@ -1603,7 +1603,7 @@
   {
     "name": "live_set_audio_warp",
     "title": "Set audio warp",
-    "description": "Set warping and / or the warp mode (beats, tones, texture, repitch, complex, complex-pro) of one audio clip, Session or Arrangement. At least one of the two. A MIDI clip gives WRONG_TYPE. The two writes go in one transaction; that this is one undo step is modelled on clip properties and not yet measured in Live for warp. Idempotent. Warp markers cannot be edited with this SDK. Returns the clip reference, warping and warpMode.",
+    "description": "Set warping and / or the warp mode (beats, tones, texture, repitch, complex, complex-pro) of one audio clip, Session or Arrangement. At least one of the two. A MIDI clip gives WRONG_TYPE. The two writes go in one transaction; whether the two writes make one undo step is modelled on clip properties and not verified in Live for warp. Idempotent. Warp markers cannot be edited with this SDK. Returns the clip reference, warping and warpMode.",
     "inputSchema": {
       "type": "object",
       "properties": {

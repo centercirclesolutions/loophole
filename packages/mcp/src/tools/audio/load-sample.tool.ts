@@ -48,9 +48,9 @@ export const loadSampleTool = defineTool({
     'then loads the file into it. By default the file is first copied into the project folder ' +
     '(importIntoProject) and the Simpler loads the copy. The path is checked before anything is changed: ' +
     'absolute, existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a). Replacing a sample is ' +
-    'one write; inserting a Simpler and loading it are two writes, so two undo steps (the step count is ' +
-    'modelled, not measured in Live); the import adds none and its copy stays after an undo. If the load ' +
-    'fails after a new Simpler was inserted, the error says so and gives its reference. Third-party plug-ins ' +
+    'one write; inserting a Simpler and loading it are two writes, so expected to be two undo steps (not ' +
+    'verified); whether undo removes the imported copy is not verified. If the load ' +
+    'fails after a new Simpler was inserted, the error says so, gives its reference and names the copy. Third-party plug-ins ' +
     'cannot be loaded this way. Returns the Simpler reference, its name and samplePath.',
   inputSchema,
   annotations: {

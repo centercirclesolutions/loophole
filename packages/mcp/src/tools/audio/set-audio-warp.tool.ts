@@ -31,7 +31,7 @@ export const setAudioWarpTool = defineTool({
   description:
     'Set warping and / or the warp mode (beats, tones, texture, repitch, complex, complex-pro) of one audio ' +
     'clip, Session or Arrangement. At least one of the two. A MIDI clip gives WRONG_TYPE. The two writes go in ' +
-    'one transaction; that this is one undo step is modelled on clip properties and not yet measured in Live ' +
+    'one transaction; whether the two writes make one undo step is modelled on clip properties and not verified in Live ' +
     'for warp. Idempotent. Warp markers cannot be edited with this SDK. Returns the clip reference, warping ' +
     'and warpMode.',
   inputSchema,

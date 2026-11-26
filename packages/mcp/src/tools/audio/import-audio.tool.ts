@@ -19,7 +19,7 @@ export const importAudioTool = defineTool({
     'Copy an audio file into the Live project folder so Live manages it, and return importedPath, the path to ' +
     'use in later calls. The path must be absolute, point at an existing file and end in .wav .aif .aiff ' +
     '.flac .mp3 .ogg or .m4a; anything else is refused before Live is called (BAD_INPUT). This is a file ' +
-    'copy, not a Set edit: it adds no undo step and a copy stays in the project folder after an undo. ' +
+    'copy, not a Set edit: whether it adds an undo step, and whether undo removes the copy, is not verified. ' +
     'The audio clip tools do this import for you by default, so call this only to import a file without ' +
     'creating a clip. Importing the same file twice makes Live pick the copy name.',
   inputSchema,
