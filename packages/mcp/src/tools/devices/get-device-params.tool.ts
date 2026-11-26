@@ -18,7 +18,7 @@ export const getDeviceParamsTool = defineTool({
   name: 'live_get_device_params',
   title: 'Get device parameters',
   description:
-    'Read one device (from live_list_devices or live_insert_device) and all its parameters. Each parameter has ' +
+    'Read one device (from live_list_devices, including a device inside a rack chain, or from live_insert_device) and all its parameters. Each parameter has ' +
     'a parameter reference (paramId), name, current value, min, max, defaultValue and isQuantized; a quantized ' +
     'parameter also lists its valueItems labels (index = value). Pass a paramId to live_set_param.',
   inputSchema,
@@ -41,7 +41,13 @@ export const getDeviceParamsTool = defineTool({
       ...(param.valueItems === undefined ? {} : { valueItems: param.valueItems }),
     }));
     return ok(
-      { deviceId: device.id, name: device.name, type: device.type, params },
+      {
+        deviceId: device.id,
+        name: device.name,
+        type: device.type,
+        ...(device.samplePath === undefined ? {} : { samplePath: device.samplePath }),
+        params,
+      },
       `Device "${device.name}": ${String(params.length)} parameter(s).`,
     );
   },

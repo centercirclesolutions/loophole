@@ -10,7 +10,16 @@
  * the `AbletonLiveBridge` adapter stays a near-mechanical translation.
  */
 
-import type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, SceneId, TrackId } from './ids.js';
+import type {
+  ChainId,
+  ClipId,
+  ClipSlotId,
+  CuePointId,
+  DeviceId,
+  ParamId,
+  SceneId,
+  TrackId,
+} from './ids.js';
 
 /** A track is one of these two concrete kinds in the SDK. */
 export type TrackKind = 'audio' | 'midi';
@@ -335,14 +344,67 @@ export interface DeviceInfo {
   readonly name: string;
   readonly type: DeviceType;
   readonly parameters: readonly DeviceParamInfo[];
+  /** Simpler only: the loaded sample's file path, or null when no sample is loaded. */
+  readonly samplePath?: string | null;
 }
 
-/** A top-level device on a track, without its parameters. */
+/**
+ * A device, without its parameters: a top-level device on a track or a device inside a
+ * rack chain. A rack type carries `chainCount`; its `chains` are listed only when the
+ * caller asked for them and the nesting depth allows (see `MAX_CHAIN_DEPTH`).
+ */
 export interface DeviceSummary {
   readonly id: DeviceId;
   readonly name: string;
   readonly type: DeviceType;
   readonly parameterCount: number;
+  /** Rack and drum-rack types only: how many chains the rack has. */
+  readonly chainCount?: number;
+  /** Rack types only, and only when chains were requested and the depth cap allows. */
+  readonly chains?: readonly ChainSummary[];
+  /** True when chains were requested but this rack sits at the depth cap, so they are not listed. */
+  readonly chainsTruncated?: boolean;
+  /** Simpler only: the loaded sample's file path, or null when no sample is loaded. */
+  readonly samplePath?: string | null;
+}
+
+/**
+ * One chain of a rack. `index` is its position in the rack. `receivingNote` is the MIDI
+ * note that triggers the chain and exists on Drum Rack chains only. The SDK has no chain
+ * name.
+ */
+export interface ChainSummary {
+  readonly id: ChainId;
+  readonly index: number;
+  readonly receivingNote?: number;
+  readonly devices: readonly DeviceSummary[];
+}
+
+/** Options for {@link import("./live-bridge.js").LiveBridge.listDevices}. */
+export interface ListDevicesOptions {
+  /** List rack chains (and the devices in them) down to `MAX_CHAIN_DEPTH` levels. */
+  readonly includeChains?: boolean;
+}
+
+/** One send of a chain mixer. Unlike a track send it names no return track. */
+export interface ChainSendInfo extends DeviceParamInfo {
+  readonly sendIndex: number;
+}
+
+/**
+ * The mixer of one rack chain: volume, panning and sends, each an addressable
+ * {@link DeviceParamInfo}. Result of
+ * {@link import("./live-bridge.js").LiveBridge.getChainMixer}.
+ */
+export interface ChainMixerInfo {
+  readonly chainId: ChainId;
+  /** Position of the chain in its rack. */
+  readonly index: number;
+  /** Drum Rack chains only. */
+  readonly receivingNote?: number;
+  readonly volume: DeviceParamInfo;
+  readonly panning: DeviceParamInfo;
+  readonly sends: readonly ChainSendInfo[];
 }
 
 /** A Session/Arrangement scene summary. */

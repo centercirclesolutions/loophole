@@ -127,6 +127,7 @@ const REFERENCE_FIELD_NAMES = new Set([
   'slotId',
   'clipId',
   'deviceId',
+  'chainId',
   'paramId',
   'parameterId',
   'returnTrackId',
@@ -137,7 +138,8 @@ const REFERENCE_FIELD_NAMES = new Set([
   'deletedDeviceId',
 ]);
 
-const OPAQUE_REFERENCE_PATTERN = /^lhref_(trk|scn|cue|slot|clip|dev|param)_[A-Za-z0-9_-]{16,128}$/;
+const OPAQUE_REFERENCE_PATTERN =
+  /^lhref_(trk|scn|cue|slot|clip|dev|chn|param)_[A-Za-z0-9_-]{16,128}$/;
 
 /** Validate all object-reference fields while leaving numeric domain metadata intact. */
 function assertOpaqueReference(value: unknown, path: string): void {
@@ -167,11 +169,13 @@ export const EXPECTED_TOOL_NAMES = [
   'live_list_devices',
   'live_get_device_params',
   'live_get_mixer',
+  'live_get_chain_mixer',
   'live_list_scenes',
   'live_list_cue_points',
   'live_set_tempo',
   'live_set_track_props',
   'live_set_mixer',
+  'live_set_chain_mixer',
   'live_set_notes',
   'live_create_track',
   'live_duplicate_track',

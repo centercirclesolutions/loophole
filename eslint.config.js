@@ -29,6 +29,7 @@ export default tseslint.config(
       // This test supplies a local runtime mock for those licensed SDK modules. Vitest
       // runs it, while SDK-free type-aware lint intentionally excludes it.
       'packages/extension/src/adapter/identity-recovery.test.ts',
+      'packages/extension/src/adapter/chains.adapter.test.ts',
       'packages/extension/src/commands/*.command.ts',
       'packages/extension/src/extension.ts',
     ],

@@ -2,6 +2,7 @@
 
 import {
   AudioTrack,
+  type Chain,
   type Clip,
   type ClipSlot,
   type Device,
@@ -13,6 +14,7 @@ import {
   type Track,
 } from '@ableton-extensions/sdk';
 import {
+  type ChainId,
   type ClipId,
   type ClipSlotId,
   type DeviceId,
@@ -23,7 +25,12 @@ import {
   type TrackRole,
   wrongType,
 } from '@othmanadi/loophole-core';
-import { ReferenceService, trackLocatorKey } from './reference-service.js';
+import {
+  ReferenceService,
+  trackLocatorKey,
+  walkChains,
+  walkDeviceTree,
+} from './reference-service.js';
 
 /** The API version the extension pins in `initialize`. */
 export type V = '1.0.0';
@@ -153,19 +160,54 @@ export class Resolver {
   }
 
   /**
-   * Resolve a device to itself and its container. Today the container is always a track
-   * (regular, return or main); devices inside rack chains are not addressable until the
-   * chain reference kind lands, at which point this is where `device.parent` or a
-   * recursive scan would pick the chain. `trackIndex` is the track's locator key.
+   * Resolve a device to itself and its container, anywhere in a rack tree. The container
+   * is the track whose device list holds it, or the rack chain that does; both have
+   * `deleteDevice`, `duplicateDevice` and `insertDevice`. `locator` is the private locator
+   * to issue references under this device with. `trackIndex` is the locator key of the
+   * track (or of the track the rack tree hangs off) and `deviceIndex` the device's index
+   * in its container.
    */
   resolveDevice(id: DeviceId): {
     device: Device<V>;
+    container: Track<V> | Chain<V>;
     track: Track<V>;
+    locator: readonly number[];
     trackIndex: number;
     deviceIndex: number;
   } {
     const device = this.#references.resolveDevice(id) as Device<V>;
-    const groups: { track: Track<V>; key: number }[] = [
+    for (const { track, key } of this.#allTrackGroups()) {
+      for (const found of walkDeviceTree(track.devices, [key])) {
+        if (found.device === device && found.device.handle.id === device.handle.id) {
+          return {
+            device,
+            container: (found.chain as unknown as Chain<V> | null) ?? track,
+            track,
+            locator: found.locator,
+            trackIndex: key,
+            deviceIndex: found.locator[found.locator.length - 1]!,
+          };
+        }
+      }
+    }
+    throw staleReference(id);
+  }
+
+  /** Resolve a rack chain to itself, its rack and its private locator. */
+  resolveChain(id: ChainId): { chain: Chain<V>; rack: Device<V>; locator: readonly number[] } {
+    const chain = this.#references.resolveChain(id) as Chain<V>;
+    for (const { track, key } of this.#allTrackGroups()) {
+      for (const found of walkChains(track.devices, [key])) {
+        if (found.chain === chain && found.chain.handle.id === chain.handle.id) {
+          return { chain, rack: found.rack as unknown as Device<V>, locator: found.locator };
+        }
+      }
+    }
+    throw staleReference(id);
+  }
+
+  #allTrackGroups(): { track: Track<V>; key: number }[] {
+    return [
       ...this.song.tracks.map((track, index) => ({ track, key: index })),
       ...this.song.returnTracks.map((track, index) => ({
         track,
@@ -173,11 +215,6 @@ export class Resolver {
       })),
       { track: this.song.mainTrack, key: trackLocatorKey('main', 0) },
     ];
-    for (const { track, key } of groups) {
-      const deviceIndex = this.#indexOf(track.devices, device);
-      if (deviceIndex >= 0) return { device, track, trackIndex: key, deviceIndex };
-    }
-    throw staleReference(id);
   }
 
   resolveParam(id: ParamId): DeviceParameter<V> {

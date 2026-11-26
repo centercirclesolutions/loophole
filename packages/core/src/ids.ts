@@ -7,6 +7,7 @@
  */
 
 import type {
+  ChainReference,
   ClipReference,
   ClipSlotReference,
   CuePointReference,
@@ -23,3 +24,4 @@ export type SceneId = SceneReference;
 export type DeviceId = DeviceReference;
 export type ParamId = ParameterReference;
 export type CuePointId = CuePointReference;
+export type ChainId = ChainReference;

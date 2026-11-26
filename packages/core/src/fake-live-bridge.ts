@@ -29,6 +29,9 @@
 
 import type {
   ArrangementClipInfo,
+  ChainMixerInfo,
+  ChainSendInfo,
+  ChainSummary,
   ClipInfo,
   ClipLocation,
   ClipPropsPatch,
@@ -38,6 +41,7 @@ import type {
   DeviceParamInfo,
   DeviceSummary,
   DeviceType,
+  ListDevicesOptions,
   MixerInfo,
   MixerPatch,
   MixerSendInfo,
@@ -62,7 +66,16 @@ import { badInput, sdkRejected, staleReference, wrongType } from './errors.js';
 import { assertValidClipProps } from './handlers/clip-props.js';
 import { mixerRangesOf, validateMixerPatch } from './handlers/mixer.js';
 import { assertValidSceneIndex } from './handlers/structure.js';
-import type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, SceneId, TrackId } from './ids.js';
+import type {
+  ChainId,
+  ClipId,
+  ClipSlotId,
+  CuePointId,
+  DeviceId,
+  ParamId,
+  SceneId,
+  TrackId,
+} from './ids.js';
 import type { LiveBridge } from './live-bridge.js';
 import {
   SessionReferenceRegistry,
@@ -70,6 +83,7 @@ import {
   type SessionReferenceKind,
 } from './references.js';
 import { sceneInfoFromSdk } from './sdk-numbers.js';
+import { mayExpandChains } from './transforms/chains.js';
 import { mapSendsToReturns, sortCuePointsByTime } from './transforms/live-order.js';
 import { assertValidNote, clampPitch, clampVelocity } from './transforms/notes.js';
 
@@ -137,6 +151,37 @@ interface DeviceModel extends IdentityModel {
   name: string;
   type?: DeviceType;
   parameters: ParamModel[];
+  /** Present on a rack: its chains, in order. */
+  chains?: ChainModel[];
+  /** Simpler only: the loaded sample path, or null for none. */
+  samplePath?: string | null;
+}
+
+/** One rack chain: a device list and a mixer, plus the receiving note on a Drum Rack. */
+interface ChainModel extends IdentityModel {
+  devices: DeviceModel[];
+  mixer: MixerModel;
+  receivingNote?: number;
+}
+
+/**
+ * Describes a rack for {@link FakeLiveBridge.withRack}: a test builds an arbitrarily nested
+ * rack from this instead of reaching into the model.
+ */
+export interface FakeRackSpec {
+  /** Device name; defaults to `Drum Rack` when `drum` is set, else `Instrument Rack`. */
+  readonly name?: string;
+  readonly drum?: boolean;
+  readonly chains: readonly FakeChainSpec[];
+}
+
+export interface FakeChainSpec {
+  /** Drum chains only. */
+  readonly receivingNote?: number;
+  /** Built-in device names (as `insertDevice` accepts) or nested racks. */
+  readonly devices: readonly (string | FakeRackSpec)[];
+  /** Number of sends on the chain mixer; defaults to 2. */
+  readonly sendCount?: number;
 }
 
 /**
@@ -263,7 +308,26 @@ const KNOWN_BUILTIN_DEVICES: ReadonlyMap<string, () => ParamModel[]> = new Map([
   ['Compressor', () => [makeParam('Threshold', -60, 0, -12)]],
   ['Delay', () => [makeParam('Dry/Wet', 0, 1, 0.35)]],
   ['Utility', () => [makeParam('Gain', -35, 35, 0)]],
+  ['Simpler', () => [makeParam('Volume', -36, 36, 0)]],
+  ['Instrument Rack', () => [makeParam('Macro 1', 0, 127, 0)]],
+  ['Audio Effect Rack', () => [makeParam('Macro 1', 0, 127, 0)]],
+  ['Drum Rack', () => [makeParam('Macro 1', 0, 127, 0)]],
 ]);
+
+/** Names of the built-in devices that are racks (they own chains). */
+const RACK_DEVICE_NAMES: ReadonlySet<string> = new Set([
+  'Instrument Rack',
+  'Audio Effect Rack',
+  'Drum Rack',
+]);
+
+/** Build a fresh device model for a known built-in name (a rack starts with no chains). */
+function makeBuiltinDevice(name: string, makeParams: () => ParamModel[]): DeviceModel {
+  const device: DeviceModel = { name, parameters: makeParams() };
+  if (RACK_DEVICE_NAMES.has(name)) device.chains = [];
+  if (name === 'Simpler') device.samplePath = null;
+  return device;
+}
 
 function makeParam(
   name: string,
@@ -293,10 +357,92 @@ function makeQuantizedParam(
   };
 }
 
+/** A chain with a mixer (`sendCount` sends) holding `devices`. */
+function makeChain(devices: DeviceModel[], receivingNote?: number, sendCount = 2): ChainModel {
+  return {
+    devices,
+    mixer: makeMixer(0.85, 0, sendCount),
+    ...(receivingNote === undefined ? {} : { receivingNote }),
+  };
+}
+
+/** A Simpler with a sample loaded, as a Drum Rack pad holds it. */
+function simplerWith(samplePath: string): DeviceModel {
+  return {
+    name: 'Simpler',
+    parameters: [makeParam('Volume', -36, 36, 0)],
+    samplePath,
+  };
+}
+
+/**
+ * The seeded Drum Rack: a kick pad (note 36) and a snare pad (note 38), each a chain with
+ * a Simpler, and a third chain holding an Instrument Rack with one chain of its own, so a
+ * test can resolve a device two levels down.
+ */
+function seedDrumRack(): DeviceModel {
+  const nested: DeviceModel = {
+    name: 'Instrument Rack',
+    parameters: [makeParam('Macro 1', 0, 127, 0)],
+    chains: [
+      makeChain([{ name: 'Reverb', parameters: [makeParam('Dry/Wet', 0, 1, 0.5)] }], undefined, 1),
+    ],
+  };
+  return {
+    name: 'Drum Rack',
+    parameters: [makeParam('Macro 1', 0, 127, 0)],
+    chains: [
+      makeChain([simplerWith('/samples/kick.wav')], 36),
+      makeChain([simplerWith('/samples/snare.wav')], 38),
+      makeChain([nested], 40),
+    ],
+  };
+}
+
+/** Build a device model from a {@link FakeRackSpec} or a built-in device name. */
+function deviceFromSpec(spec: string | FakeRackSpec): DeviceModel {
+  if (typeof spec === 'string') {
+    const makeParams = KNOWN_BUILTIN_DEVICES.get(spec);
+    if (makeParams === undefined)
+      throw new Error(`FakeLiveBridge.withRack: unknown device "${spec}".`);
+    return makeBuiltinDevice(spec, makeParams);
+  }
+  const name = spec.name ?? (spec.drum === true ? 'Drum Rack' : 'Instrument Rack');
+  return {
+    name,
+    ...(spec.drum === true ? { type: 'drum-rack' as const } : {}),
+    parameters: [makeParam('Macro 1', 0, 127, 0)],
+    chains: spec.chains.map((chain) =>
+      makeChain(chain.devices.map(deviceFromSpec), chain.receivingNote, chain.sendCount),
+    ),
+  };
+}
+
+/** Walk a device list and every device in every chain below it, with each one's sibling list. */
+function* walkDevices(
+  devices: DeviceModel[],
+): Generator<{ device: DeviceModel; siblings: DeviceModel[] }> {
+  for (const device of devices) {
+    yield { device, siblings: devices };
+    for (const chain of device.chains ?? []) yield* walkDevices(chain.devices);
+  }
+}
+
+/** Walk every chain below a device list, with the rack that owns it. */
+function* walkChains(devices: DeviceModel[]): Generator<{ chain: ChainModel; rack: DeviceModel }> {
+  for (const device of devices) {
+    for (const chain of device.chains ?? []) {
+      yield { chain, rack: device };
+      yield* walkChains(chain.devices);
+    }
+  }
+}
+
 /** Device type of a built-in device name (everything else is a plain `device`). */
 function deviceTypeOf(device: DeviceModel): DeviceType {
   if (device.type !== undefined) return device.type;
   if (device.name === 'Drum Rack') return 'drum-rack';
+  if (device.chains !== undefined) return 'rack';
   if (device.name === 'Simpler') return 'simpler';
   if (device.name.endsWith(' Rack')) return 'rack';
   return 'device';
@@ -496,6 +642,21 @@ export class FakeLiveBridge implements LiveBridge {
    */
   static seeded(): FakeLiveBridge {
     return new FakeLiveBridge(FakeLiveBridge.#seedModel());
+  }
+
+  /**
+   * A Set with one MIDI track whose device chain holds the rack described by `spec`, plus
+   * the track's reference, so a test can build a rack tree of any shape and depth.
+   */
+  static withRack(spec: FakeRackSpec): {
+    readonly bridge: FakeLiveBridge;
+    readonly trackId: TrackId;
+  } {
+    const bridge = FakeLiveBridge.seeded();
+    const track = bridge.#song.tracks.find((candidate) => candidate.kind === 'midi')!;
+    track.devices = [deviceFromSpec(spec)];
+    bridge.#hydrateIdentities();
+    return { bridge, trackId: bridge.#referenceFor('track', track) };
   }
 
   /**
@@ -721,7 +882,7 @@ export class FakeLiveBridge implements LiveBridge {
         { clip: null },
       ],
       arrangementClips: [],
-      devices: [{ name: 'Drum Rack', parameters: [makeParam('Macro 1', 0, 127, 0)] }],
+      devices: [seedDrumRack()],
       mixer: makeMixer(0.85, 0.5, 2),
     };
     const bass: TrackModel = {
@@ -971,6 +1132,10 @@ export class FakeLiveBridge implements LiveBridge {
     return [track.mixer.volume, track.mixer.panning, ...track.mixer.sends];
   }
 
+  static #chainParams(chain: ChainModel): ParamModel[] {
+    return [chain.mixer.volume, chain.mixer.panning, ...chain.mixer.sends];
+  }
+
   /** Resolve any clip id (session or arrangement) to its mutable model. */
   #resolveClip(id: ClipId): ClipModel {
     return this.#resolveClipLocation(id).clip;
@@ -1042,8 +1207,12 @@ export class FakeLiveBridge implements LiveBridge {
     );
   }
 
-  #resolveDevice(id: DeviceId): { device: DeviceModel } {
+  #resolveDevice(id: DeviceId): { device: DeviceModel; siblings: DeviceModel[] } {
     return this.#resolveReference(id, 'device', (identity) => this.#findDevice(identity), 'device');
+  }
+
+  #resolveChain(id: ChainId): { chain: ChainModel; rack: DeviceModel } {
+    return this.#resolveReference(id, 'chain', (identity) => this.#findChain(identity), 'chain');
   }
 
   #resolveCuePoint(id: CuePointId): CuePointModel {
@@ -1125,9 +1294,15 @@ export class FakeLiveBridge implements LiveBridge {
         if (slot.clip !== null) this.#identity(slot.clip);
       }
       for (const clip of track.arrangementClips) this.#identity(clip);
-      for (const device of track.devices) {
+      for (const { device } of walkDevices(track.devices)) {
         this.#identity(device);
         for (const parameter of device.parameters) this.#identity(parameter);
+      }
+      for (const { chain } of walkChains(track.devices)) {
+        this.#identity(chain);
+        for (const param of [chain.mixer.volume, chain.mixer.panning, ...chain.mixer.sends]) {
+          this.#identity(param);
+        }
       }
     }
     for (const scene of this.#song.scenes) this.#identity(scene);
@@ -1164,10 +1339,21 @@ export class FakeLiveBridge implements LiveBridge {
     return null;
   }
 
-  #findDevice(identity: number): { device: DeviceModel } | null {
+  /** A device on a track or inside any rack chain below it, with the list that holds it. */
+  #findDevice(identity: number): { device: DeviceModel; siblings: DeviceModel[] } | null {
     for (const { track } of this.#allTracks()) {
-      const device = track.devices.find((candidate) => candidate.identity === identity);
-      if (device !== undefined) return { device };
+      for (const found of walkDevices(track.devices)) {
+        if (found.device.identity === identity) return found;
+      }
+    }
+    return null;
+  }
+
+  #findChain(identity: number): { chain: ChainModel; rack: DeviceModel } | null {
+    for (const { track } of this.#allTracks()) {
+      for (const found of walkChains(track.devices)) {
+        if (found.chain.identity === identity) return found;
+      }
     }
     return null;
   }
@@ -1176,8 +1362,12 @@ export class FakeLiveBridge implements LiveBridge {
     for (const { track } of this.#allTracks()) {
       const mixerParam = FakeLiveBridge.#mixerParams(track).find((p) => p.identity === identity);
       if (mixerParam !== undefined) return { param: mixerParam };
-      for (const device of track.devices) {
+      for (const { device } of walkDevices(track.devices)) {
         const param = device.parameters.find((candidate) => candidate.identity === identity);
+        if (param !== undefined) return { param };
+      }
+      for (const { chain } of walkChains(track.devices)) {
+        const param = FakeLiveBridge.#chainParams(chain).find((p) => p.identity === identity);
         if (param !== undefined) return { param };
       }
     }
@@ -1297,14 +1487,66 @@ export class FakeLiveBridge implements LiveBridge {
     return out;
   }
 
-  listDevices(id: TrackId): readonly DeviceSummary[] {
+  listDevices(id: TrackId, options?: ListDevicesOptions): readonly DeviceSummary[] {
     const { track } = this.#resolveAnyTrack(id);
-    return track.devices.map((device) => ({
+    return track.devices.map((device) =>
+      this.#deviceSummary(device, options?.includeChains === true, 0),
+    );
+  }
+
+  /** `depth` is how many levels of racks lie between this device and its track. */
+  #deviceSummary(device: DeviceModel, includeChains: boolean, depth: number): DeviceSummary {
+    const type = deviceTypeOf(device);
+    const chains = device.chains;
+    let chainFields: Pick<DeviceSummary, 'chainCount' | 'chains' | 'chainsTruncated'> = {};
+    if (chains !== undefined) {
+      chainFields = { chainCount: chains.length };
+      if (includeChains) {
+        chainFields = mayExpandChains(depth)
+          ? {
+              chainCount: chains.length,
+              chains: chains.map((chain, index) => this.#chainSummary(chain, index, depth + 1)),
+            }
+          : { chainCount: chains.length, chainsTruncated: true };
+      }
+    }
+    return {
       id: this.#referenceFor('device', device),
       name: device.name,
-      type: deviceTypeOf(device),
+      type,
       parameterCount: device.parameters.length,
+      ...chainFields,
+      ...(type === 'simpler' ? { samplePath: device.samplePath ?? null } : {}),
+    };
+  }
+
+  #chainSummary(chain: ChainModel, index: number, depth: number): ChainSummary {
+    return {
+      id: this.#referenceFor('chain', chain),
+      index,
+      ...(chain.receivingNote === undefined ? {} : { receivingNote: chain.receivingNote }),
+      devices: chain.devices.map((device) => this.#deviceSummary(device, true, depth)),
+    };
+  }
+
+  async getChainMixer(id: ChainId): Promise<ChainMixerInfo> {
+    const { chain, rack } = this.#resolveChain(id);
+    return this.#chainMixerInfo(chain, rack);
+  }
+
+  #chainMixerInfo(chain: ChainModel, rack: DeviceModel): ChainMixerInfo {
+    const sends: ChainSendInfo[] = chain.mixer.sends.map((send, sendIndex) => ({
+      ...this.#paramInfo(send),
+      sendIndex,
     }));
+    return {
+      chainId: this.#referenceFor('chain', chain),
+      index: (rack.chains ?? []).indexOf(chain),
+      ...(chain.receivingNote === undefined ? {} : { receivingNote: chain.receivingNote }),
+      volume: this.#paramInfo(chain.mixer.volume),
+      panning: this.#paramInfo(chain.mixer.panning),
+      sends,
+    };
   }
 
   async getDeviceParams(id: DeviceId): Promise<DeviceInfo> {
@@ -1419,6 +1661,20 @@ export class FakeLiveBridge implements LiveBridge {
     }, 0);
   }
 
+  async setChainMixer(id: ChainId, patch: MixerPatch): Promise<ChainMixerInfo> {
+    return this.#mutate(() => {
+      const { chain, rack } = this.#resolveChain(id);
+      validateMixerPatch(mixerRangesOf(this.#chainMixerInfo(chain, rack)), patch);
+      if (patch.volume !== undefined) chain.mixer.volume.value = patch.volume;
+      if (patch.panning !== undefined) chain.mixer.panning.value = patch.panning;
+      for (const send of patch.sends ?? []) chain.mixer.sends[send.index]!.value = send.value;
+      // Modelled on the track mixer (one step per call, proven in Live 12.4.25 for tracks).
+      // NOT measured for chain mixers.
+      this.#chargeProperties(1);
+      return this.#chainMixerInfo(chain, rack);
+    }, 0);
+  }
+
   async createTrack(kind: TrackKind): Promise<TrackInfo> {
     return this.#mutate(() => {
       const name = kind === 'midi' ? 'MIDI' : 'Audio';
@@ -1515,24 +1771,17 @@ export class FakeLiveBridge implements LiveBridge {
 
   async deleteDevice(id: DeviceId): Promise<void> {
     return this.#mutate(() => {
-      const { device } = this.#resolveDevice(id);
-      const owner = this.#allTracks().find(({ track }) => track.devices.includes(device))!;
-      owner.track.devices.splice(owner.track.devices.indexOf(device), 1);
+      const { device, siblings } = this.#resolveDevice(id);
+      siblings.splice(siblings.indexOf(device), 1);
     });
   }
 
   async duplicateDevice(id: DeviceId): Promise<DeviceSummary> {
     return this.#mutate(() => {
-      const { device } = this.#resolveDevice(id);
-      const owner = this.#allTracks().find(({ track }) => track.devices.includes(device))!;
+      const { device, siblings } = this.#resolveDevice(id);
       const copy = copyWithFreshIdentity(device);
-      owner.track.devices.splice(owner.track.devices.indexOf(device) + 1, 0, copy);
-      return {
-        id: this.#referenceFor('device', copy),
-        name: copy.name,
-        type: deviceTypeOf(copy),
-        parameterCount: copy.parameters.length,
-      };
+      siblings.splice(siblings.indexOf(device) + 1, 0, copy);
+      return this.#deviceSummary(copy, false, 0);
     });
   }
 
@@ -1766,7 +2015,7 @@ export class FakeLiveBridge implements LiveBridge {
           'Use a built-in Live device name (e.g. "Reverb", "EQ Eight"); third-party / VST is not supported.',
         );
       }
-      const device: DeviceModel = { name: deviceName, parameters: makeParams() };
+      const device = makeBuiltinDevice(deviceName, makeParams);
       const at = Math.min(index, track.devices.length);
       track.devices.splice(at, 0, device);
       return this.#deviceInfo(device);
@@ -2062,6 +2311,7 @@ export class FakeLiveBridge implements LiveBridge {
       name: device.name,
       type: deviceTypeOf(device),
       parameters: device.parameters.map((param) => this.#paramInfo(param)),
+      ...(deviceTypeOf(device) === 'simpler' ? { samplePath: device.samplePath ?? null } : {}),
     };
   }
 

@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { ReferenceService, type ReferenceServiceOptions } from './reference-service.js';
+import {
+  ReferenceService,
+  walkChains,
+  walkDeviceTree,
+  type ReferenceServiceOptions,
+} from './reference-service.js';
 
 type FakeNode = {
   readonly handle: { readonly id: bigint };
 };
 
 type FakeClipSlot = FakeNode & { clip: FakeNode | null };
-type FakeDevice = FakeNode & { readonly parameters: FakeNode[] };
+type FakeChain = FakeNode & {
+  devices: FakeDevice[];
+  mixer: { volume: FakeNode; panning: FakeNode; sends: FakeNode[] };
+};
+type FakeDevice = FakeNode & { readonly parameters: FakeNode[]; chains?: FakeChain[] };
 type FakeTrack = FakeNode & {
   readonly clipSlots: FakeClipSlot[];
   readonly arrangementClips: FakeNode[];
@@ -355,7 +364,157 @@ function mainTrackVolumeFixture(): IdentityFixture {
   };
 }
 
+function fakeChain(id: bigint, devices: FakeDevice[] = []): FakeChain {
+  return {
+    ...fakeNode(id),
+    devices,
+    mixer: {
+      volume: fakeNode(id + 1_000n),
+      panning: fakeNode(id + 2_000n),
+      sends: [fakeNode(id + 3_000n), fakeNode(id + 3_001n)],
+    },
+  };
+}
+
+/** Track 1 holds a rack; its chain 1 holds a device and a second rack with one chain of its own. */
+function rackTree(): {
+  track: FakeTrack;
+  rack: FakeDevice;
+  chain: FakeChain;
+  inner: FakeDevice;
+  deepChain: FakeChain;
+  deepDevice: FakeDevice;
+  references: ReferenceService;
+} {
+  const deepDevice: FakeDevice = {
+    ...fakeNode(901n),
+    parameters: [fakeNode(951n), fakeNode(952n)],
+  };
+  const deepChain = fakeChain(802n, [deepDevice]);
+  const inner: FakeDevice = { ...fakeNode(902n), parameters: [], chains: [deepChain] };
+  const sibling: FakeDevice = { ...fakeNode(903n), parameters: [] };
+  const chain = fakeChain(801n, [sibling, inner]);
+  const rack: FakeDevice = { ...fakeNode(904n), parameters: [], chains: [fakeChain(800n), chain] };
+  const track = fakeTrack(1n);
+  track.devices.push(rack);
+  return {
+    track,
+    rack,
+    chain,
+    inner,
+    deepChain,
+    deepDevice,
+    references: new ReferenceService(fakeContext([track]), tokens(A, B)),
+  };
+}
+
+function chainFixture(): IdentityFixture {
+  const { rack, chain, references } = rackTree();
+  const replacement = fakeChain(801n);
+  return {
+    original: chain,
+    replacement,
+    issueOriginal: () => references.issueChain(chain, [0, 0, rack.chains!.indexOf(chain)]),
+    issueReplacement: () => references.issueChain(replacement, [0, 0, 1]),
+    resolve: (reference) => references.resolveChain(reference as never),
+    reorder: () => rack.chains!.reverse(),
+    replace: () => rack.chains!.splice(rack.chains!.indexOf(chain), 1, replacement),
+  };
+}
+
+function nestedChainFixture(): IdentityFixture {
+  const { inner, deepChain, references } = rackTree();
+  const replacement = fakeChain(802n);
+  return {
+    original: deepChain,
+    replacement,
+    issueOriginal: () => references.issueChain(deepChain, [0, 0, 1, 1, 0]),
+    issueReplacement: () => references.issueChain(replacement, [0, 0, 1, 1, 0]),
+    resolve: (reference) => references.resolveChain(reference as never),
+    reorder: () => undefined,
+    replace: () => inner.chains!.splice(0, 1, replacement),
+  };
+}
+
+function chainDeviceFixture(): IdentityFixture {
+  const { chain, references } = rackTree();
+  const original = chain.devices[0]!;
+  const replacement: FakeDevice = { ...fakeNode(903n), parameters: [] };
+  return {
+    original,
+    replacement,
+    issueOriginal: () =>
+      references.issueDeviceAt(original, [0, 0, 1, chain.devices.indexOf(original)]),
+    issueReplacement: () => references.issueDeviceAt(replacement, [0, 0, 1, 0]),
+    resolve: (reference) => references.resolveDevice(reference as never),
+    reorder: () => chain.devices.reverse(),
+    replace: () => chain.devices.splice(chain.devices.indexOf(original), 1, replacement),
+  };
+}
+
+function deepDeviceFixture(): IdentityFixture {
+  const { deepChain, deepDevice, references } = rackTree();
+  const replacement: FakeDevice = { ...fakeNode(901n), parameters: [] };
+  return {
+    original: deepDevice,
+    replacement,
+    issueOriginal: () => references.issueDeviceAt(deepDevice, [0, 0, 1, 1, 0, 0]),
+    issueReplacement: () => references.issueDeviceAt(replacement, [0, 0, 1, 1, 0, 0]),
+    resolve: (reference) => references.resolveDevice(reference as never),
+    reorder: () => undefined,
+    replace: () => deepChain.devices.splice(0, 1, replacement),
+  };
+}
+
+function deepParameterFixture(): IdentityFixture {
+  const { deepDevice, references } = rackTree();
+  const original = deepDevice.parameters[0]!;
+  const replacement = fakeNode(951n);
+  return {
+    original,
+    replacement,
+    issueOriginal: () => references.issueParameterAt(original, [0, 0, 1, 1, 0, 0], 0),
+    issueReplacement: () => references.issueParameterAt(replacement, [0, 0, 1, 1, 0, 0], 0),
+    resolve: (reference) => references.resolveParameter(reference as never),
+    reorder: () => deepDevice.parameters.reverse(),
+    replace: () => deepDevice.parameters.splice(0, 1, replacement),
+  };
+}
+
+function chainMixerFixture(kind: 'volume' | 'panning' | 'send'): IdentityFixture {
+  const { chain, references } = rackTree();
+  const original = kind === 'send' ? chain.mixer.sends[0]! : chain.mixer[kind];
+  const replacement = fakeNode(original.handle.id);
+  const locator = [0, 0, 1];
+  const issue = (node: FakeNode): string =>
+    kind === 'volume'
+      ? references.issueChainVolume(node, locator)
+      : kind === 'panning'
+        ? references.issueChainPanning(node, locator)
+        : references.issueChainSend(node, locator, 0);
+  return {
+    original,
+    replacement,
+    issueOriginal: () => issue(original),
+    issueReplacement: () => issue(replacement),
+    resolve: (reference) => references.resolveParameter(reference as never),
+    reorder: () => (kind === 'send' ? chain.mixer.sends.reverse() : undefined),
+    replace: () => {
+      if (kind === 'send') chain.mixer.sends.splice(0, 1, replacement);
+      else chain.mixer[kind] = replacement;
+    },
+  };
+}
+
 const identityCases: readonly IdentityCase[] = [
+  { name: 'rack chain', create: chainFixture },
+  { name: 'chain nested in a rack inside a chain', create: nestedChainFixture },
+  { name: 'device in a chain', create: chainDeviceFixture },
+  { name: 'device two racks deep', create: deepDeviceFixture },
+  { name: 'parameter of a device two racks deep', create: deepParameterFixture },
+  { name: 'chain mixer volume', create: () => chainMixerFixture('volume') },
+  { name: 'chain mixer panning', create: () => chainMixerFixture('panning') },
+  { name: 'chain mixer send', create: () => chainMixerFixture('send') },
   { name: 'scene', create: () => topLevelFixture('scene') },
   { name: 'cue point', create: () => topLevelFixture('cue-point') },
   { name: 'clip slot', create: clipSlotFixture },
@@ -508,6 +667,56 @@ describe('ReferenceService', () => {
 
     expectBridgeError(() => references.issueTrack(unavailable, 0), 'SDK_REJECTED');
     expect(references.issueTrack(available, 1)).toBe(`lhref_trk_${A}`);
+  });
+});
+
+describe('ReferenceService rack chains', () => {
+  it('walks devices and chains in depth-first order with distinct locators', () => {
+    const { track, rack, chain, inner, deepChain, deepDevice } = rackTree();
+    expect([...walkDeviceTree(track.devices, [0])].map((entry) => entry.device.handle.id)).toEqual([
+      rack.handle.id,
+      903n,
+      inner.handle.id,
+      deepDevice.handle.id,
+    ]);
+    expect([...walkChains(track.devices, [0])].map((entry) => entry.chain.handle.id)).toEqual([
+      800n,
+      chain.handle.id,
+      deepChain.handle.id,
+    ]);
+    const locators = [...walkDeviceTree(track.devices, [0])].map((entry) =>
+      entry.locator.join('.'),
+    );
+    expect(new Set(locators).size).toBe(locators.length);
+  });
+
+  it('reports which chain holds a device, or null for a device on the track', () => {
+    const { track, rack, inner, chain } = rackTree();
+    const found = new Map(
+      [...walkDeviceTree(track.devices, [0])].map((entry) => [entry.device, entry.chain]),
+    );
+    expect(found.get(rack)).toBeNull();
+    expect(found.get(inner)).toBe(chain);
+  });
+
+  it('keeps a chain reference separate from a device reference of the same object kind', () => {
+    const { chain, rack, references } = rackTree();
+    const chainRef = references.issueChain(chain, [0, 0, 1]);
+    const deviceRef = references.issueDeviceAt(rack, [0, 0]);
+    expectBridgeError(() => references.resolveDevice(chainRef as never), 'WRONG_TYPE');
+    expectBridgeError(() => references.resolveChain(deviceRef as never), 'WRONG_TYPE');
+    expectBridgeError(() => references.resolveParameter(chainRef as never), 'WRONG_TYPE');
+  });
+
+  it('marks everything under a deleted rack stale', () => {
+    const { track, deepDevice, deepChain, references } = rackTree();
+    const deviceRef = references.issueDeviceAt(deepDevice, [0, 0, 1, 1, 0, 0]);
+    const chainRef = references.issueChain(deepChain, [0, 0, 1, 1, 0]);
+    const paramRef = references.issueParameterAt(deepDevice.parameters[0]!, [0, 0, 1, 1, 0, 0], 0);
+    track.devices.length = 0;
+    expectBridgeError(() => references.resolveDevice(deviceRef), 'STALE_REFERENCE');
+    expectBridgeError(() => references.resolveChain(chainRef), 'STALE_REFERENCE');
+    expectBridgeError(() => references.resolveParameter(paramRef), 'STALE_REFERENCE');
   });
 });
 

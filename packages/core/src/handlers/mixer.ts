@@ -6,7 +6,7 @@
  * is the protection).
  */
 
-import type { MixerPatch, TrackMixerInfo } from '../dtos.js';
+import type { DeviceParamInfo, MixerPatch } from '../dtos.js';
 import { badInput } from '../errors.js';
 
 /** The numeric ranges a patch is checked against. */
@@ -18,7 +18,11 @@ export interface MixerRanges {
 }
 
 /** Ranges of a mixer read, for validating before a write. */
-export function mixerRangesOf(mixer: TrackMixerInfo): MixerRanges {
+export function mixerRangesOf(mixer: {
+  readonly volume: DeviceParamInfo;
+  readonly panning: DeviceParamInfo;
+  readonly sends: readonly DeviceParamInfo[];
+}): MixerRanges {
   return {
     volume: { min: mixer.volume.min, max: mixer.volume.max },
     panning: { min: mixer.panning.min, max: mixer.panning.max },
@@ -33,7 +37,7 @@ function checkValue(label: string, value: number, range: { min: number; max: num
   if (value < range.min || value > range.max) {
     throw badInput(
       `${label} ${String(value)} is outside its range ${String(range.min)}..${String(range.max)}.`,
-      'Read the range with live_get_mixer and pass a value inside it.',
+      'Read the range with live_get_mixer (or live_get_chain_mixer) and pass a value inside it.',
     );
   }
 }
@@ -55,7 +59,7 @@ export function validateMixerPatch(ranges: MixerRanges, patch: MixerPatch): void
     if (!Number.isInteger(send.index) || send.index < 0 || send.index >= ranges.sends.length) {
       throw badInput(
         `Send index ${String(send.index)} does not exist: this track has ${String(ranges.sends.length)} send(s).`,
-        'Send indices start at 0; read the send list with live_get_mixer.',
+        'Send indices start at 0; read the send list with live_get_mixer (or live_get_chain_mixer).',
       );
     }
     if (seen.has(send.index)) {

@@ -2,7 +2,7 @@
  * Integration coverage for the tool catalogue over the MCP wire.
  *
  * A real `Client` lists the tools of a real `buildServer(FakeLiveBridge)` over an
- * in-memory transport, and we assert the published catalogue: exactly 35 tools,
+ * in-memory transport, and we assert the published catalogue: exactly 37 tools,
  * the right names, a valid JSON-Schema `inputSchema` per tool, and the annotation
  * hints (readOnly for the reads only; destructive only for the delete and clear tools;
  * always closed-world). This catches tool-registration regressions and
@@ -34,6 +34,7 @@ const READ_TOOLS = new Set([
   'live_list_devices',
   'live_get_device_params',
   'live_get_mixer',
+  'live_get_chain_mixer',
   'live_list_scenes',
   'live_list_cue_points',
 ]);
@@ -48,9 +49,9 @@ describe('listTools over MCP', () => {
     await conn.close();
   });
 
-  it('returns exactly 35 tools with the right names in a stable order', async () => {
+  it('returns exactly 37 tools with the right names in a stable order', async () => {
     const { tools } = await conn.client.listTools();
-    expect(tools).toHaveLength(35);
+    expect(tools).toHaveLength(37);
     expect(tools.map((t) => t.name)).toEqual([...EXPECTED_TOOL_NAMES]);
   });
 
@@ -114,6 +115,7 @@ describe('listTools over MCP', () => {
       'live_set_tempo',
       'live_set_track_props',
       'live_set_mixer',
+      'live_set_chain_mixer',
       'live_set_notes',
       'live_set_param',
       'live_clear_arrangement_range',

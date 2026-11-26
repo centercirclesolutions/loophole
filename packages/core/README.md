@@ -22,7 +22,7 @@ That is why `core` carries the intelligence and stays fully testable without Liv
 
 ## How both consumers share one core
 
-The Bridge and the extension consume `core` at two different layers, and the difference is deliberate. The Bridge's 35 tools sit on the `LiveBridge` **port** directly: each read tool calls one read method and shapes the result, each write tool calls one mutation method. The extension's five context-menu commands sit on the five **handlers**, the thin read-map-write glue that wraps the pure transforms. The extension also supplies the real port implementation (`AbletonLiveBridge`); `FakeLiveBridge` is the implementation the tests and the out-of-Live playground use.
+The Bridge and the extension consume `core` at two different layers, and the difference is deliberate. The Bridge's 37 tools sit on the `LiveBridge` **port** directly: each read tool calls one read method and shapes the result, each write tool calls one mutation method. The extension's five context-menu commands sit on the five **handlers**, the thin read-map-write glue that wraps the pure transforms. The extension also supplies the real port implementation (`AbletonLiveBridge`); `FakeLiveBridge` is the implementation the tests and the out-of-Live playground use.
 
 ```mermaid
 flowchart TB
@@ -38,11 +38,11 @@ flowchart TB
         fake -- "implements" --> port
     end
 
-    bridge["Loophole Bridge (packages/mcp)<br/>MCP server · 35 tools"]
+    bridge["Loophole Bridge (packages/mcp)<br/>MCP server · 37 tools"]
     ext["Loophole Kit (packages/extension)<br/>.ablx · 5 context-menu commands"]
     adapter["AbletonLiveBridge<br/>the only SDK-importing code"]
 
-    bridge -- "35 tools call port methods directly" --> port
+    bridge -- "37 tools call port methods directly" --> port
     ext -- "5 commands call the 5 handlers" --> handlers
     ext -- "ships" --> adapter
     adapter -- "implements (in Live)" --> port
@@ -140,7 +140,7 @@ That runs the full suite with no Ableton license and no running Live. See [CONTR
 
 ## Related packages
 
-- **[`@othmanadi/ableton-mcp`](../mcp)**: the Loophole Bridge, the MCP server whose 35 tools sit on this port.
+- **[`@othmanadi/ableton-mcp`](../mcp)**: the Loophole Bridge, the MCP server whose 37 tools sit on this port.
 - **[`@othmanadi/loophole-extension`](../extension)**: the Loophole Kit `.ablx`, whose five commands call this package's handlers and which ships the one SDK-importing adapter.
 - **[Loophole root README](../../README.md)**: the project map, the honest pitch, and the prior art.
 

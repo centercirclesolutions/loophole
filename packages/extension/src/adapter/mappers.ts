@@ -296,6 +296,15 @@ export function deviceType(device: Device<V>): DeviceType {
 }
 
 /**
+ * The loaded sample path of a Simpler, or null for no sample; undefined for any other
+ * device. `Simpler.sample` is a plain getter that is null when nothing is loaded.
+ */
+export function samplePathOf(device: Device<V>): string | null | undefined {
+  if (!(device instanceof Simpler)) return undefined;
+  return device.sample?.filePath ?? null;
+}
+
+/**
  * Map a live {@link Device} to a {@link DeviceInfo} with all its parameters. ASYNC
  * because each parameter's value is read with `getValue()`; the reads run in parallel
  * with `Promise.all` (order preserved, so the param ids line up with their index).
@@ -305,7 +314,14 @@ export async function deviceInfo(
   id: DeviceId,
   parameters: readonly DeviceParamInfo[],
 ): Promise<DeviceInfo> {
-  return { id, name: device.name, type: deviceType(device), parameters };
+  const samplePath = samplePathOf(device);
+  return {
+    id,
+    name: device.name,
+    type: deviceType(device),
+    parameters,
+    ...(samplePath === undefined ? {} : { samplePath }),
+  };
 }
 
 /** The references a mixer read issues: one per parameter, plus the owning track. */

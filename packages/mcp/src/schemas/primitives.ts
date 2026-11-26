@@ -10,6 +10,7 @@
  */
 
 import {
+  type ChainReference as CoreChainReference,
   type ClipReference as CoreClipReference,
   type ClipSlotReference as CoreClipSlotReference,
   type CuePointReference as CoreCuePointReference,
@@ -65,6 +66,7 @@ function referenceTag(kind: SessionReferenceKind): string {
     'clip-slot': 'slot',
     clip: 'clip',
     device: 'dev',
+    chain: 'chn',
     parameter: 'param',
   };
   return tags[kind];
@@ -92,6 +94,12 @@ export const ClipSlotReference = opaqueReference<'clip-slot', CoreClipSlotRefere
 export const DeviceReference = opaqueReference<'device', CoreDeviceReference>(
   'device',
   'Opaque device reference from a current live read, formatted lhref_dev_<opaque-token>.',
+);
+
+/** A rack chain capability returned by `live_list_devices` with includeChains. */
+export const ChainReference = opaqueReference<'chain', CoreChainReference>(
+  'chain',
+  'Opaque rack chain reference from a current live_list_devices read with includeChains, formatted lhref_chn_<opaque-token>.',
 );
 
 /** A parameter capability returned by a current track resource or insert result. */

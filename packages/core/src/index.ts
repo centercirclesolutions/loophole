@@ -14,9 +14,13 @@
 export { sdkNumber, sceneInfoFromSdk } from './sdk-numbers.js';
 export type { LiveBridge } from './live-bridge.js';
 export { FakeLiveBridge } from './fake-live-bridge.js';
+export type { FakeChainSpec, FakeRackSpec } from './fake-live-bridge.js';
 
 // Serializable DTOs carried across the MCP wire.
 export type {
+  ChainMixerInfo,
+  ChainSendInfo,
+  ChainSummary,
   ClipEntryKind,
   ClipInfo,
   ClipLocation,
@@ -30,6 +34,7 @@ export type {
   DeviceSummary,
   DeviceType,
   GridInfo,
+  ListDevicesOptions,
   MixerInfo,
   MixerPatch,
   MixerSendInfo,
@@ -78,7 +83,16 @@ export type {
 } from './dtos.js';
 
 // Opaque session references (handles and positional locators never cross this boundary).
-export type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, SceneId, TrackId } from './ids.js';
+export type {
+  ChainId,
+  ClipId,
+  ClipSlotId,
+  CuePointId,
+  DeviceId,
+  ParamId,
+  SceneId,
+  TrackId,
+} from './ids.js';
 
 // The bounded registry contains no Node or SDK dependency.
 export {
@@ -95,6 +109,7 @@ export type {
   ClipReference,
   ClipSlotReference,
   CuePointReference,
+  ChainReference,
   DeviceReference,
   ParameterReference,
   ParsedSessionReference,
@@ -146,6 +161,7 @@ export {
 // extensions. Plain data in, plain data out; the handlers below wrap these.
 
 // Scale Lock.
+export { assertValidReceivingNote, MAX_CHAIN_DEPTH, mayExpandChains } from './transforms/chains.js';
 export { snapToScale } from './transforms/scale.js';
 export type { SnapResult } from './transforms/scale.js';
 

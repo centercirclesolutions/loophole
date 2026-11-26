@@ -641,7 +641,7 @@
   {
     "name": "live_delete_device",
     "title": "Delete device",
-    "description": "Delete one device from its track (a regular, return or main track). Devices inside rack chains cannot be addressed yet. One undo step (undo should bring it back in Live; not verified). The device reference and every parameter reference under it are stale afterwards. Returns { deletedDeviceId }.",
+    "description": "Delete one device from its track (a regular, return or main track) or from a rack chain (a device from live_list_devices with includeChains). Deleting a rack deletes its chains and every device in them. One undo step (undo should bring it back in Live; not verified). The device reference and every parameter reference under it are stale afterwards. Returns { deletedDeviceId }.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -728,7 +728,7 @@
   {
     "name": "live_duplicate_device",
     "title": "Duplicate device",
-    "description": "Duplicate one device: the copy sits right after the original in the same track chain and is expected to keep its parameter values (not verified: read them with live_get_device_params), and has its own device and parameter references (read them with live_get_device_params). Devices inside rack chains cannot be addressed yet. Expected to be one undo step (not verified). Returns the copy as { deviceId, name, type, parameterCount }.",
+    "description": "Duplicate one device: the copy sits right after the original in the same track or rack chain and is expected to keep its parameter values (not verified: read them with live_get_device_params), and has its own device and parameter references (read them with live_get_device_params). A device inside a rack chain (from live_list_devices with includeChains) works too. Expected to be one undo step (not verified). Returns the copy as { deviceId, name, type, parameterCount } (a rack copy also has chainCount).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -842,6 +842,35 @@
     }
   },
   {
+    "name": "live_get_chain_mixer",
+    "title": "Get chain mixer",
+    "description": "Read the mixer of one rack chain (a chain reference, chainId, from live_list_devices with includeChains; a Drum Rack pad is a chain). Returns chainId, index (its position in the rack), receivingNote (Drum Rack chains only), volume and panning ({ paramId, value, min, max, defaultValue }) and sends (each with index, name, paramId, value, min, max, defaultValue). Values are Live internal units, not dB. Unlike a track send, a chain send names no return track: the SDK does not expose the rack return chains. Write with live_set_chain_mixer, or pass any paramId to live_set_param.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chainId": {
+          "type": "string",
+          "pattern": "^lhref_chn_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque rack chain reference from a current live_list_devices read with includeChains, formatted lhref_chn_<opaque-token>."
+        }
+      },
+      "required": [
+        "chainId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_get_clip",
     "title": "Get clip",
     "description": "Read one clip reference (Session or Arrangement): location, kind (midi / audio), name, color, muted, looping, start and end beats, length, loop start and end, and the end marker. A Session clip also returns its slotId and sceneIndex. An audio clip also returns warping, warpMode (beats, tones, texture, repitch, complex, complex-pro, or unknown for a mode this server does not recognise) and warpMarkerCount. Notes are not included: use live_get_notes.",
@@ -873,7 +902,7 @@
   {
     "name": "live_get_device_params",
     "title": "Get device parameters",
-    "description": "Read one device (from live_list_devices or live_insert_device) and all its parameters. Each parameter has a parameter reference (paramId), name, current value, min, max, defaultValue and isQuantized; a quantized parameter also lists its valueItems labels (index = value). Pass a paramId to live_set_param.",
+    "description": "Read one device (from live_list_devices, including a device inside a rack chain, or from live_insert_device) and all its parameters. Each parameter has a parameter reference (paramId), name, current value, min, max, defaultValue and isQuantized; a quantized parameter also lists its valueItems labels (index = value). Pass a paramId to live_set_param.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1080,7 +1109,7 @@
   {
     "name": "live_list_devices",
     "title": "List devices",
-    "description": "List the top-level devices on one current track reference, in chain order. Each entry has a device reference (deviceId), name, type (device / rack / drum-rack / simpler) and parameterCount. A VST3 or AU plugin is one device of type \"device\". Devices inside rack chains are not listed. Pass a deviceId to live_get_device_params to read its parameters.",
+    "description": "List the devices on one current track reference, in chain order. Each entry has a device reference (deviceId), name, type (device / rack / drum-rack / simpler) and parameterCount; a rack also has chainCount and a Simpler has samplePath (null when no sample is loaded). A VST3 or AU plugin is one device of type \"device\". With includeChains, every rack lists its chains: each has a chain reference (chainId), its index, the devices in it (which can be racks with chains of their own) and, on a Drum Rack, receivingNote (the MIDI note that triggers it). Nesting is listed down to 4 levels; a rack at that depth shows chainsTruncated and no chains. Chains come in a window per rack (chainOffset, chainLimit) that shrinks to stay under the result size cap: compare chains.length with chainCount and call again with another chainOffset to see the rest. The SDK has no chain name. Pass a deviceId to live_get_device_params to read its parameters (also for a device inside a chain), or a chainId to live_get_chain_mixer.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1088,6 +1117,22 @@
           "type": "string",
           "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
           "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "includeChains": {
+          "description": "List the chains of racks and Drum Racks, and the devices in them, down to 4 levels of nested racks (default false)",
+          "type": "boolean"
+        },
+        "chainOffset": {
+          "description": "Index of the first chain to list in every rack (default 0). Only with includeChains.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "chainLimit": {
+          "description": "Most chains to list in every rack (default 16). The list may hold fewer to stay under the size cap. Only with includeChains.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128
         }
       },
       "required": [
@@ -1223,6 +1268,68 @@
         "trackId",
         "startBeat",
         "endBeat"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_set_chain_mixer",
+    "title": "Set chain mixer",
+    "description": "Set volume, panning and / or send levels of one rack chain reference (chainId from live_list_devices with includeChains). Values are Live internal units; read each range with live_get_chain_mixer. Every value and send index is validated before any write, so a bad value or a send index that does not exist changes nothing. The writes go in one transaction; how many undo steps a chain mixer call takes in Live is not verified (a track mixer call was one step). Returns the post-write chain mixer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chainId": {
+          "type": "string",
+          "pattern": "^lhref_chn_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque rack chain reference from a current live_list_devices read with includeChains, formatted lhref_chn_<opaque-token>."
+        },
+        "volume": {
+          "description": "Volume in Live internal units (see live_get_chain_mixer min and max)",
+          "type": "number"
+        },
+        "panning": {
+          "description": "Pan in Live internal units (see live_get_chain_mixer min and max)",
+          "type": "number"
+        },
+        "sends": {
+          "description": "Send levels to write; each index at most once",
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Send index, from 0"
+              },
+              "value": {
+                "type": "number",
+                "description": "Send level in Live internal units"
+              }
+            },
+            "required": [
+              "index",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "chainId"
       ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false

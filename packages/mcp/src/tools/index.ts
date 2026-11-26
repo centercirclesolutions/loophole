@@ -29,6 +29,8 @@ import { setParamTool } from './devices/set-param.tool.js';
 import { listDevicesTool } from './devices/list-devices.tool.js';
 import { getDeviceParamsTool } from './devices/get-device-params.tool.js';
 import { insertDeviceTool } from './devices/insert-device.tool.js';
+import { getChainMixerTool } from './chains/get-chain-mixer.tool.js';
+import { setChainMixerTool } from './chains/set-chain-mixer.tool.js';
 import { getMixerTool } from './mixer/get-mixer.tool.js';
 import { setMixerTool } from './mixer/set-mixer.tool.js';
 import { duplicateTrackTool } from './structure/duplicate-track.tool.js';
@@ -64,12 +66,14 @@ export function collectTools(): readonly ToolModule[] {
     listDevicesTool,
     getDeviceParamsTool,
     getMixerTool,
+    getChainMixerTool,
     listScenesTool,
     listCuePointsTool,
     // writes
     setTempoTool,
     setTrackPropsTool,
     setMixerTool,
+    setChainMixerTool,
     setNotesTool,
     createTrackTool,
     duplicateTrackTool,

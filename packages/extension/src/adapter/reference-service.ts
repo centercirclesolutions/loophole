@@ -5,6 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { isBridgeError, sdkRejected, staleReference, wrongType } from '@othmanadi/loophole-core';
 import type {
+  ChainId,
   ClipId,
   ClipSlotId,
   CuePointId,
@@ -14,8 +15,9 @@ import type {
   TrackId,
 } from '@othmanadi/loophole-core';
 type ReferenceKind =
-  'track' | 'scene' | 'cue-point' | 'clip-slot' | 'clip' | 'device' | 'parameter';
-type AnyReference = TrackId | SceneId | CuePointId | ClipSlotId | ClipId | DeviceId | ParamId;
+  'track' | 'scene' | 'cue-point' | 'clip-slot' | 'clip' | 'device' | 'chain' | 'parameter';
+type AnyReference =
+  TrackId | SceneId | CuePointId | ClipSlotId | ClipId | DeviceId | ChainId | ParamId;
 type Entry = {
   readonly kind: ReferenceKind;
   readonly fingerprint: bigint;
@@ -25,7 +27,69 @@ type Entry = {
 };
 type HandleBacked = { readonly handle: { readonly id: bigint } };
 type ClipSlotNode = HandleBacked & { readonly clip: HandleBacked | null };
-type DeviceNode = HandleBacked & { readonly parameters: readonly HandleBacked[] };
+type DeviceNode = HandleBacked & {
+  readonly parameters: readonly HandleBacked[];
+  /** Present only on a rack device (the SDK's `RackDevice.chains`). */
+  readonly chains?: readonly ChainNode[];
+};
+type ChainNode = HandleBacked & {
+  readonly devices: readonly DeviceNode[];
+  readonly mixer: {
+    readonly volume: HandleBacked;
+    readonly panning: HandleBacked;
+    readonly sends: readonly HandleBacked[];
+  };
+};
+
+/** A device found by {@link walkDeviceTree}: where it sits, as a private locator. */
+export interface WalkedDevice {
+  readonly device: DeviceNode;
+  readonly locator: readonly number[];
+  /** The chain whose device list holds it, or null for a device directly on a track. */
+  readonly chain: ChainNode | null;
+}
+
+/** A chain found by {@link walkChains}. */
+export interface WalkedChain {
+  readonly chain: ChainNode;
+  readonly locator: readonly number[];
+  readonly rack: DeviceNode;
+}
+
+/**
+ * Every device in a device list and in every rack chain below it, depth first, each with a
+ * private locator (`base` plus the device index, then chain index and device index for each
+ * level down). Duck-typed on `chains`, so a non-rack device is a leaf. The locator is never
+ * sent over the wire: references resolve by object identity and handle fingerprint.
+ */
+export function* walkDeviceTree(
+  devices: readonly DeviceNode[],
+  base: readonly number[],
+  chain: ChainNode | null = null,
+): Generator<WalkedDevice> {
+  for (const [index, device] of devices.entries()) {
+    const locator = [...base, index];
+    yield { device, locator, chain };
+    for (const [chainIndex, inner] of (device.chains ?? []).entries()) {
+      yield* walkDeviceTree(inner.devices, [...locator, chainIndex], inner);
+    }
+  }
+}
+
+/** Every rack chain below a device list, depth first, with the rack that owns it. */
+export function* walkChains(
+  devices: readonly DeviceNode[],
+  base: readonly number[],
+): Generator<WalkedChain> {
+  for (const [index, device] of devices.entries()) {
+    const locator = [...base, index];
+    for (const [chainIndex, chain] of (device.chains ?? []).entries()) {
+      const chainLocator = [...locator, chainIndex];
+      yield { chain, locator: chainLocator, rack: device };
+      yield* walkChains(chain.devices, chainLocator);
+    }
+  }
+}
 type TrackNode = HandleBacked & {
   readonly clipSlots: readonly ClipSlotNode[];
   readonly arrangementClips: readonly HandleBacked[];
@@ -57,6 +121,7 @@ const PREFIX: Record<ReferenceKind, string> = {
   'clip-slot': 'lhref_slot',
   clip: 'lhref_clip',
   device: 'lhref_dev',
+  chain: 'lhref_chn',
   parameter: 'lhref_param',
 };
 /**
@@ -136,8 +201,35 @@ export class ReferenceService {
     return this.#issue('device', device, [track, index]) as DeviceId;
   }
 
+  /** A device anywhere in a rack tree; `locator` comes from {@link walkDeviceTree}. */
+  issueDeviceAt(device: HandleBacked, locator: readonly number[]): DeviceId {
+    return this.#issue('device', device, locator) as DeviceId;
+  }
+
   issueParameter(param: HandleBacked, track: number, device: number, index: number): ParamId {
     return this.#issue('parameter', param, [track, device, index]) as ParamId;
+  }
+
+  /** A parameter of the device at `deviceLocator` (any depth), at parameter `index`. */
+  issueParameterAt(param: HandleBacked, deviceLocator: readonly number[], index: number): ParamId {
+    return this.#issue('parameter', param, [...deviceLocator, index]) as ParamId;
+  }
+
+  /** A rack chain; `locator` comes from {@link walkChains}. */
+  issueChain(chain: HandleBacked, locator: readonly number[]): ChainId {
+    return this.#issue('chain', chain, locator) as ChainId;
+  }
+
+  issueChainVolume(param: HandleBacked, chainLocator: readonly number[]): ParamId {
+    return this.#issue('parameter', param, [...chainLocator, -1, 0]) as ParamId;
+  }
+
+  issueChainPanning(param: HandleBacked, chainLocator: readonly number[]): ParamId {
+    return this.#issue('parameter', param, [...chainLocator, -2, 0]) as ParamId;
+  }
+
+  issueChainSend(param: HandleBacked, chainLocator: readonly number[], sendIndex: number): ParamId {
+    return this.#issue('parameter', param, [...chainLocator, -3, sendIndex]) as ParamId;
   }
 
   /** `track` is a {@link trackLocatorKey}. */
@@ -215,9 +307,20 @@ export class ReferenceService {
   resolveDevice(ref: DeviceId): HandleBacked {
     return this.#resolve(ref, 'device', () =>
       this.#allTracks().flatMap(({ track, key }) =>
-        track.devices.map((object, deviceIndex) => ({
-          object,
-          locator: [key, deviceIndex],
+        [...walkDeviceTree(track.devices, [key])].map(({ device, locator }) => ({
+          object: device,
+          locator,
+        })),
+      ),
+    );
+  }
+
+  resolveChain(ref: ChainId): HandleBacked {
+    return this.#resolve(ref, 'chain', () =>
+      this.#allTracks().flatMap(({ track, key }) =>
+        [...walkChains(track.devices, [key])].map(({ chain, locator }) => ({
+          object: chain,
+          locator,
         })),
       ),
     );
@@ -234,12 +337,20 @@ export class ReferenceService {
           object,
           locator: [key, -3, sendIndex],
         })),
-        ...track.devices.flatMap((device, deviceIndex) =>
+        ...[...walkDeviceTree(track.devices, [key])].flatMap(({ device, locator }) =>
           device.parameters.map((object, parameterIndex) => ({
             object,
-            locator: [key, deviceIndex, parameterIndex],
+            locator: [...locator, parameterIndex],
           })),
         ),
+        ...[...walkChains(track.devices, [key])].flatMap(({ chain, locator }) => [
+          { object: chain.mixer.volume, locator: [...locator, -1, 0] },
+          { object: chain.mixer.panning, locator: [...locator, -2, 0] },
+          ...chain.mixer.sends.map((object, sendIndex) => ({
+            object,
+            locator: [...locator, -3, sendIndex],
+          })),
+        ]),
       ]),
     );
   }

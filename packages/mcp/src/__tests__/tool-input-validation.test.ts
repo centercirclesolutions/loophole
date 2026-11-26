@@ -35,6 +35,7 @@ interface ToolInputCase {
 const TRACK_REFERENCE = 'lhref_trk_0123456789abcdef';
 const CLIP_REFERENCE = 'lhref_clip_0123456789abcdef';
 const CLIP_SLOT_REFERENCE = 'lhref_slot_0123456789abcdef';
+const CHAIN_REFERENCE = 'lhref_chn_0123456789abcdef';
 const DEVICE_REFERENCE = 'lhref_dev_0123456789abcdef';
 const PARAMETER_REFERENCE = 'lhref_param_0123456789abcdef';
 const SCENE_REFERENCE = 'lhref_scn_0123456789abcdef';
@@ -61,8 +62,10 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
     ],
   },
   live_list_devices: {
-    valid: { trackId: TRACK_REFERENCE },
+    valid: { trackId: TRACK_REFERENCE, includeChains: true, chainOffset: 16, chainLimit: 8 },
     invalid: [
+      { label: 'a zero chainLimit', args: { trackId: TRACK_REFERENCE, chainLimit: 0 } },
+      { label: 'a negative chainOffset', args: { trackId: TRACK_REFERENCE, chainOffset: -1 } },
       { label: 'a missing trackId', args: {} },
       {
         label: 'a device reference in place of a track reference',
@@ -409,6 +412,27 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
     invalid: [
       { label: 'a clip reference as the track', args: { trackId: CLIP_REFERENCE } },
       { label: 'an unknown key (strict)', args: { extra: 1 } },
+    ],
+  },
+  live_get_chain_mixer: {
+    valid: { chainId: CHAIN_REFERENCE },
+    invalid: [
+      { label: 'a device reference as the chain', args: { chainId: DEVICE_REFERENCE } },
+      { label: 'a missing chain', args: {} },
+      { label: 'an unknown key (strict)', args: { chainId: CHAIN_REFERENCE, extra: 1 } },
+    ],
+  },
+  live_set_chain_mixer: {
+    valid: { chainId: CHAIN_REFERENCE, volume: 0.5, sends: [{ index: 0, value: 0.3 }] },
+    invalid: [
+      { label: 'no field to write', args: { chainId: CHAIN_REFERENCE } },
+      { label: 'a track reference as the chain', args: { chainId: TRACK_REFERENCE, volume: 0.5 } },
+      {
+        label: 'a negative send index',
+        args: { chainId: CHAIN_REFERENCE, sends: [{ index: -1, value: 0.1 }] },
+        expectedPath: ['sends', 0, 'index'],
+      },
+      { label: 'an unknown key (strict)', args: { chainId: CHAIN_REFERENCE, volume: 1, gain: 1 } },
     ],
   },
   live_set_mixer: {

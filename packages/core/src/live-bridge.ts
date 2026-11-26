@@ -39,6 +39,7 @@
  */
 
 import type {
+  ChainMixerInfo,
   ClipInfo,
   ClipPropsPatch,
   CreateAudioClipArgs,
@@ -46,6 +47,7 @@ import type {
   DeviceInfo,
   DeviceParamInfo,
   DeviceSummary,
+  ListDevicesOptions,
   MixerPatch,
   NoteDTO,
   PopulatedClipInfo,
@@ -60,7 +62,16 @@ import type {
   TrackMixerInfo,
   TrackPropsPatch,
 } from './dtos.js';
-import type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, SceneId, TrackId } from './ids.js';
+import type {
+  ChainId,
+  ClipId,
+  ClipSlotId,
+  CuePointId,
+  DeviceId,
+  ParamId,
+  SceneId,
+  TrackId,
+} from './ids.js';
 
 export interface LiveBridge {
   // --- reads: synchronous handle-backed getters, return a snapshot ---
@@ -139,17 +150,31 @@ export interface LiveBridge {
 
   /**
    * The top-level devices on a track, in chain order, each as a {@link DeviceSummary}
-   * (id, name, type, parameter count). Synchronous: every getter it touches is a sync
-   * snapshot. Rack chains are not listed yet. Pure read, no undo step.
+   * (id, name, type, parameter count). A rack also reports `chainCount`. With
+   * `includeChains`, each rack lists its chains (each with a {@link ChainId}, its index and
+   * its devices, for a Drum Rack also the receiving note) and the devices in them,
+   * recursively, down to `MAX_CHAIN_DEPTH` levels; a rack at the cap is marked
+   * `chainsTruncated` and lists no chains. Synchronous: every getter it touches is a sync
+   * snapshot. Pure read, no undo step.
    */
-  listDevices(trackId: TrackId): readonly DeviceSummary[];
+  listDevices(trackId: TrackId, options?: ListDevicesOptions): readonly DeviceSummary[];
 
   /**
-   * One device with all its parameters. ASYNC for the same reason as
-   * {@link LiveBridge.listDeviceParams}: each value comes from `getValue()`.
-   * Pure read, no undo step.
+   * One device with all its parameters, including a device inside a rack chain (any
+   * depth). ASYNC for the same reason as {@link LiveBridge.listDeviceParams}: each value
+   * comes from `getValue()`. Pure read, no undo step.
    */
   getDeviceParams(deviceId: DeviceId): Promise<DeviceInfo>;
+
+  /**
+   * The mixer of one rack chain: volume, panning and every send, each an addressable
+   * parameter. A chain send names no return track (the SDK exposes none for racks).
+   * ASYNC (`getValue()`). Pure read, no undo step.
+   *
+   * @throws BridgeError `STALE_REFERENCE` if the chain is gone, `WRONG_TYPE` if the id is
+   *   not a chain.
+   */
+  getChainMixer(chainId: ChainId): Promise<ChainMixerInfo>;
 
   /**
    * One parameter's current snapshot, including `valueItems` for a quantized parameter.
@@ -239,6 +264,19 @@ export interface LiveBridge {
   setMixer(trackId: TrackId, patch: MixerPatch): Promise<TrackMixerInfo>;
 
   /**
+   * Write volume, panning and / or send levels of one rack chain, validated against each
+   * parameter's `min..max` and the chain's send count before ANY write, like
+   * {@link LiveBridge.setMixer}. Each field is a `DeviceParameter.setValue` batched in one
+   * `withinTransaction`; whether a mixed patch is one undo step is NOT verified for chain
+   * mixers (a track mixer call was one step in Live 12.4.25). Resolves to the post-write
+   * {@link ChainMixerInfo}.
+   *
+   * @throws BridgeError `STALE_REFERENCE` / `WRONG_TYPE` for a bad `chainId`, `BAD_INPUT`
+   *   for an empty patch, an out-of-range value, or a missing or repeated send index.
+   */
+  setChainMixer(chainId: ChainId, patch: MixerPatch): Promise<ChainMixerInfo>;
+
+  /**
    * Create one new, empty MIDI or audio track. Live inserts it after the last selected
    * track, or appends it when none is selected, and the SDK cannot read or clear the
    * selection, so the position is not controllable: the returned reference is the only
@@ -321,16 +359,16 @@ export interface LiveBridge {
   deleteCuePoint(cuePointId: CuePointId): Promise<void>;
 
   /**
-   * Delete a device from its track (return and main tracks included). Parameter and
-   * device references under it become stale. Devices inside rack chains are not
-   * addressable yet. Mirrors `Track.deleteDevice`.
+   * Delete a device from its track (return and main tracks included) or from a rack
+   * chain. Parameter and device references under it become stale. Mirrors
+   * `Track.deleteDevice` and `Chain.deleteDevice`.
    */
   deleteDevice(deviceId: DeviceId): Promise<void>;
 
   /**
-   * Duplicate a device: the copy sits right after the original in the same track, with
-   * its parameter values copied and fresh references. Resolves to the copy's summary.
-   * Mirrors `Track.duplicateDevice`.
+   * Duplicate a device: the copy sits right after the original in the same track or rack
+   * chain, with its parameter values copied and fresh references. Resolves to the copy's
+   * summary. Mirrors `Track.duplicateDevice` and `Chain.duplicateDevice`.
    */
   duplicateDevice(deviceId: DeviceId): Promise<DeviceSummary>;
 

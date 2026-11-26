@@ -46,10 +46,14 @@
  */
 
 import {
+  type Chain,
+  type Device,
   type ExtensionContext,
   type CuePoint,
+  DrumChain,
   GridQuantization,
   MidiTrack,
+  RackDevice,
   type Scene,
   type Track,
 } from '@ableton-extensions/sdk';
@@ -57,8 +61,12 @@ import {
   assertValidClipProps,
   assertValidNote,
   assertValidSceneIndex,
+  mayExpandChains,
   validateMixerPatch,
   badInput,
+  type ChainId,
+  type ChainMixerInfo,
+  type ChainSummary,
   type ClipId,
   type ClipInfo,
   type ClipPropsPatch,
@@ -69,6 +77,7 @@ import {
   type DeviceId,
   type DeviceInfo,
   type DeviceParamInfo,
+  type ListDevicesOptions,
   type LiveBridge,
   type MixerPatch,
   type NoteDTO,
@@ -107,6 +116,7 @@ import {
   noteToDescription,
   noteToDTO,
   paramInfo,
+  samplePathOf,
   sceneInfo,
   trackInfo,
   trackKind,
@@ -350,6 +360,8 @@ export class AbletonLiveBridge implements LiveBridge {
     // DeviceParameter.getValue(), the one async getter. paramInfo awaits that real value;
     // the reads run in parallel with Promise.all, order preserved so the
     // param ids line up with their index.
+    // Top-level devices only: the track resource stays flat. Devices inside rack chains are
+    // read with live_list_devices (includeChains) and live_get_device_params.
     const { track, key } = this.#resolver.resolveAnyTrack(id);
     const params = track.devices.flatMap((device, deviceIndex) => {
       const deviceId = this.#references.issueDevice(device, key, deviceIndex);
@@ -365,29 +377,105 @@ export class AbletonLiveBridge implements LiveBridge {
     return Promise.all(params);
   }
 
-  listDevices(id: TrackId): readonly DeviceSummary[] {
-    // Sync read: Device.name and Device.parameters are plain getters. Top-level devices
-    // only; rack chains are not walked (the reference service resolves track.devices).
+  listDevices(id: TrackId, options?: ListDevicesOptions): readonly DeviceSummary[] {
+    // Sync read: Device.name, Device.parameters and RackDevice.chains are plain getters.
+    // With includeChains the walk recurses into rack chains to the core depth cap.
     const { track, key } = this.#resolver.resolveAnyTrack(id);
-    return track.devices.map((device, deviceIndex) => ({
-      id: this.#references.issueDevice(device, key, deviceIndex),
+    const includeChains = options?.includeChains === true;
+    return track.devices.map((device, deviceIndex) =>
+      this.#deviceSummary(device, [key, deviceIndex], includeChains, 0),
+    );
+  }
+
+  /** `depth` counts the racks between this device and its track (a top-level rack is 0). */
+  #deviceSummary(
+    device: Device<V>,
+    locator: readonly number[],
+    includeChains: boolean,
+    depth: number,
+  ): DeviceSummary {
+    const chains = device instanceof RackDevice ? (device.chains as Chain<V>[]) : undefined;
+    const samplePath = samplePathOf(device);
+    let chainFields: Pick<DeviceSummary, 'chainCount' | 'chains' | 'chainsTruncated'> = {};
+    if (chains !== undefined) {
+      chainFields = { chainCount: chains.length };
+      if (includeChains) {
+        chainFields = mayExpandChains(depth)
+          ? {
+              chainCount: chains.length,
+              chains: chains.map((chain, index) =>
+                this.#chainSummary(chain, [...locator, index], index, depth + 1),
+              ),
+            }
+          : { chainCount: chains.length, chainsTruncated: true };
+      }
+    }
+    return {
+      id: this.#references.issueDeviceAt(device, locator),
       name: device.name,
       type: deviceType(device),
       parameterCount: device.parameters.length,
-    }));
+      ...chainFields,
+      ...(samplePath === undefined ? {} : { samplePath }),
+    };
+  }
+
+  #chainSummary(
+    chain: Chain<V>,
+    locator: readonly number[],
+    index: number,
+    depth: number,
+  ): ChainSummary {
+    return {
+      id: this.#references.issueChain(chain, locator),
+      index,
+      ...(chain instanceof DrumChain ? { receivingNote: sdkNumber(chain.receivingNote) } : {}),
+      devices: chain.devices.map((device, deviceIndex) =>
+        this.#deviceSummary(device, [...locator, deviceIndex], true, depth),
+      ),
+    };
   }
 
   async getDeviceParams(id: DeviceId): Promise<DeviceInfo> {
-    const { device, trackIndex, deviceIndex } = this.#resolver.resolveDevice(id);
+    const { device, locator } = this.#resolver.resolveDevice(id);
     const parameters = await Promise.all(
       device.parameters.map((param, parameterIndex) =>
-        paramInfo(
-          param,
-          this.#references.issueParameter(param, trackIndex, deviceIndex, parameterIndex),
-        ),
+        paramInfo(param, this.#references.issueParameterAt(param, locator, parameterIndex)),
       ),
     );
     return deviceInfo(device, id, parameters);
+  }
+
+  async getChainMixer(id: ChainId): Promise<ChainMixerInfo> {
+    const { chain, locator } = this.#resolver.resolveChain(id);
+    return this.#chainMixerOf(chain, locator, id);
+  }
+
+  async #chainMixerOf(
+    chain: Chain<V>,
+    locator: readonly number[],
+    id: ChainId,
+  ): Promise<ChainMixerInfo> {
+    const refs = this.#references;
+    const mixer = chain.mixer;
+    const [volume, panning, sends] = await Promise.all([
+      paramInfo(mixer.volume, refs.issueChainVolume(mixer.volume, locator)),
+      paramInfo(mixer.panning, refs.issueChainPanning(mixer.panning, locator)),
+      Promise.all(
+        mixer.sends.map(async (send, sendIndex) => ({
+          ...(await paramInfo(send, refs.issueChainSend(send, locator, sendIndex))),
+          sendIndex,
+        })),
+      ),
+    ]);
+    return {
+      chainId: id,
+      index: locator[locator.length - 1]!,
+      ...(chain instanceof DrumChain ? { receivingNote: sdkNumber(chain.receivingNote) } : {}),
+      volume,
+      panning,
+      sends,
+    };
   }
 
   async getParam(id: ParamId): Promise<DeviceParamInfo> {
@@ -527,6 +615,31 @@ export class AbletonLiveBridge implements LiveBridge {
     return this.#mixerOf(after.track, after.role, after.index, after.key);
   }
 
+  async setChainMixer(id: ChainId, patch: MixerPatch): Promise<ChainMixerInfo> {
+    // Resolve and validate synchronously so a bad patch fails before anything is queued
+    // and #write is the first await, as for setMixer.
+    const resolved = this.#resolver.resolveChain(id);
+    validateMixerPatch(mixerRanges(resolved.chain.mixer), patch);
+    await this.#write(
+      () => {
+        const { chain } = this.#resolver.resolveChain(id);
+        const mixer = chain.mixer;
+        // The queue may have waited: re-check against the live send list before any write.
+        validateMixerPatch(mixerRanges(mixer), patch);
+        const writes: Promise<void>[] = [];
+        if (patch.volume !== undefined) writes.push(mixer.volume.setValue(patch.volume));
+        if (patch.panning !== undefined) writes.push(mixer.panning.setValue(patch.panning));
+        for (const send of patch.sends ?? []) {
+          writes.push(mixer.sends[send.index]!.setValue(send.value));
+        }
+        return Promise.all(writes);
+      },
+      () => this.#resolver.resolveChain(id),
+    );
+    const after = this.#resolver.resolveChain(id);
+    return this.#chainMixerOf(after.chain, after.locator, id);
+  }
+
   async createTrack(kind: TrackKind): Promise<TrackInfo> {
     // The two creators return different concrete subclasses; widen to the base Track so
     // #write's result type is monomorphic (the result is unused — we re-resolve below).
@@ -629,32 +742,32 @@ export class AbletonLiveBridge implements LiveBridge {
   async deleteDevice(id: DeviceId): Promise<void> {
     await this.#write(
       () => {
-        const { track, device } = this.#resolver.resolveDevice(id);
-        return track.deleteDevice(device);
+        const { container, device } = this.#resolver.resolveDevice(id);
+        // Track.deleteDevice and Chain.deleteDevice share one signature.
+        return container.deleteDevice(device);
       },
       () => this.#resolver.resolveDevice(id),
     );
   }
 
   async duplicateDevice(id: DeviceId): Promise<DeviceSummary> {
-    const { created, key, track } = await this.#write(() => {
-      const resolved = this.#resolver.resolveDevice(id);
-      return resolved.track.duplicateDevice(resolved.device).then((copy) => ({
-        created: copy,
-        key: resolved.trackIndex,
-        track: resolved.track,
-      }));
-    });
-    const index = track.devices.findIndex(
+    const { created, container, locator } = await this.#write(
+      () => {
+        const resolved = this.#resolver.resolveDevice(id);
+        return resolved.container.duplicateDevice(resolved.device).then((copy) => ({
+          created: copy,
+          container: resolved.container,
+          locator: resolved.locator,
+        }));
+      },
+      () => this.#resolver.resolveDevice(id),
+    );
+    // The copy sits right after the original in the same container; find where it landed.
+    const index = container.devices.findIndex(
       (device) => device === created && device.handle.id === created.handle.id,
     );
     if (index < 0) throw sdkRejected('Device duplication did not yield a device.');
-    return {
-      id: this.#references.issueDevice(created, key, index),
-      name: created.name,
-      type: deviceType(created),
-      parameterCount: created.parameters.length,
-    };
+    return this.#deviceSummary(created, [...locator.slice(0, -1), index], false, 0);
   }
 
   async createMidiClip(id: ClipSlotId, lengthBeats: number): Promise<ClipInfo> {
@@ -823,19 +936,22 @@ export class AbletonLiveBridge implements LiveBridge {
   }
 
   async setParam(id: ParamId, value: number): Promise<DeviceParamInfo> {
-    await this.#write(() => {
-      const fresh = this.#resolver.resolveParam(id);
-      if (!Number.isFinite(value) || value < fresh.min || value > fresh.max) {
-        throw badInput(
-          `Value ${String(value)} is outside the parameter range ${String(
-            fresh.min,
-          )}..${String(fresh.max)}.`,
-        );
-      }
-      // DeviceParameter.setValue(value) is ASYNC; return it for the transaction to
-      // batch. It rejects with Error(message) on host refusal -> surfaces upstream.
-      return fresh.setValue(value);
-    });
+    await this.#write(
+      () => {
+        const fresh = this.#resolver.resolveParam(id);
+        if (!Number.isFinite(value) || value < fresh.min || value > fresh.max) {
+          throw badInput(
+            `Value ${String(value)} is outside the parameter range ${String(
+              fresh.min,
+            )}..${String(fresh.max)}.`,
+          );
+        }
+        // DeviceParameter.setValue(value) is ASYNC; return it for the transaction to
+        // batch. It rejects with Error(message) on host refusal -> surfaces upstream.
+        return fresh.setValue(value);
+      },
+      () => this.#resolver.resolveParam(id),
+    );
     const fresh = this.#resolver.resolveParam(id);
     return paramInfo(fresh, id);
   }
@@ -850,22 +966,13 @@ export class AbletonLiveBridge implements LiveBridge {
       // unknown name (-> SDK_REJECTED upstream). index is a public number.
       return track.insertDevice(deviceName, index);
     });
-    const { trackIndex, deviceIndex } = this.#resolver.resolveDevice(
-      this.#references.issueDevice(device, -1, -1),
-    );
+    const { locator } = this.#resolver.resolveDevice(this.#references.issueDeviceAt(device, [-1]));
     const parameters = await Promise.all(
       device.parameters.map((param, parameterIndex) =>
-        paramInfo(
-          param,
-          this.#references.issueParameter(param, trackIndex, deviceIndex, parameterIndex),
-        ),
+        paramInfo(param, this.#references.issueParameterAt(param, locator, parameterIndex)),
       ),
     );
-    return deviceInfo(
-      device,
-      this.#references.issueDevice(device, trackIndex, deviceIndex),
-      parameters,
-    );
+    return deviceInfo(device, this.#references.issueDeviceAt(device, locator), parameters);
   }
 
   async renderTrack(id: TrackId, startBeat: number, endBeat: number): Promise<RenderResult> {

@@ -9,7 +9,7 @@
 
 /** Every object kind that may be represented by an opaque session reference. */
 export type SessionReferenceKind =
-  'track' | 'scene' | 'cue-point' | 'clip-slot' | 'clip' | 'device' | 'parameter';
+  'track' | 'scene' | 'cue-point' | 'clip-slot' | 'clip' | 'device' | 'chain' | 'parameter';
 
 const REFERENCE_TAGS = {
   track: 'trk',
@@ -18,6 +18,7 @@ const REFERENCE_TAGS = {
   'clip-slot': 'slot',
   clip: 'clip',
   device: 'dev',
+  chain: 'chn',
   parameter: 'param',
 } as const satisfies Readonly<Record<SessionReferenceKind, string>>;
 
@@ -30,11 +31,12 @@ const KINDS_BY_TAG: Readonly<Record<SessionReferenceTag, SessionReferenceKind>> 
   slot: 'clip-slot',
   clip: 'clip',
   dev: 'device',
+  chn: 'chain',
   param: 'parameter',
 };
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
-const REFERENCE_PATTERN = /^lhref_(trk|scn|cue|slot|clip|dev|param)_([A-Za-z0-9_-]{16,128})$/;
+const REFERENCE_PATTERN = /^lhref_(trk|scn|cue|slot|clip|dev|chn|param)_([A-Za-z0-9_-]{16,128})$/;
 
 declare const SESSION_REFERENCE_BRAND: unique symbol;
 
@@ -49,6 +51,7 @@ export type CuePointReference = SessionReference<'cue-point'>;
 export type ClipSlotReference = SessionReference<'clip-slot'>;
 export type ClipReference = SessionReference<'clip'>;
 export type DeviceReference = SessionReference<'device'>;
+export type ChainReference = SessionReference<'chain'>;
 export type ParameterReference = SessionReference<'parameter'>;
 
 /** The validated parts of an opaque reference. */

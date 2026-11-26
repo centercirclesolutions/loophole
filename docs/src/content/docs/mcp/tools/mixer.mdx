@@ -1,6 +1,6 @@
 ---
 title: Mixer tools
-description: Read and write volume, panning and sends, including return and main tracks.
+description: Read and write volume, panning and sends, including return and main tracks and rack chains.
 ---
 
 import ToolCategory from '../../../../components/ToolCategory.astro';
@@ -13,4 +13,8 @@ nothing. Tools that need a regular track (clips, Arrangement, render, delete) re
 return or main reference with `WRONG_TYPE`; devices, parameters and track properties
 accept them.
 
-<ToolCategory names={['live_get_mixer', 'live_set_mixer']} />
+`live_get_chain_mixer` and `live_set_chain_mixer` do the same for one rack chain, addressed by the `chainId` that `live_list_devices` returns with `includeChains`. A chain send names no return track, because the SDK does not expose a rack's return chains. How many undo steps a chain mixer call takes in Live is not verified.
+
+<ToolCategory
+  names={['live_get_mixer', 'live_set_mixer', 'live_get_chain_mixer', 'live_set_chain_mixer']}
+/>
