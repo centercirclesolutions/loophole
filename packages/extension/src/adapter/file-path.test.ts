@@ -90,6 +90,32 @@ describe('validateAudioFilePath on a Windows host', () => {
     };
     refused(() => validateAudioFilePath('C:\\Samples\\kick.wav', denied), /cannot be read/);
   });
+
+  it('passes the path to Live when the host will not let it stat (sandboxed fs)', () => {
+    // Live 12.4.25's Extension Host: statSync on an existing WAV threw without ENOENT.
+    for (const code of [undefined, 'ERR_ACCESS_DENIED', 'ENOSYS']) {
+      const sandboxed: FilePathDeps = {
+        path: win,
+        stat: () => {
+          throw Object.assign(new Error('not allowed here'), code === undefined ? {} : { code });
+        },
+      };
+      expect(validateAudioFilePath('C:\\Samples\\kick.wav', sandboxed)).toBe(
+        'C:\\Samples\\kick.wav',
+      );
+    }
+  });
+
+  it('still refuses bad syntax before asking the host at all', () => {
+    const sandboxed: FilePathDeps = {
+      path: win,
+      stat: () => {
+        throw new Error('not allowed here');
+      },
+    };
+    refused(() => validateAudioFilePath('C:\\Samples\\..\\kick.wav', sandboxed), /\.\./);
+    refused(() => validateAudioFilePath('C:\\Windows\\win.ini', sandboxed), /extension/);
+  });
 });
 
 describe('validateAudioFilePath on a POSIX host', () => {
