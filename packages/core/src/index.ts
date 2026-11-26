@@ -222,8 +222,10 @@ export {
   assertValidSceneIndex,
   runCreateScene,
   runCreateTrack,
+  runDuplicateDevice,
   runDuplicateScene,
   runDuplicateTrack,
+  runInsertDevice,
 } from './handlers/structure.js';
 export type { Placed } from './handlers/structure.js';
 
@@ -256,6 +258,7 @@ export type {
 } from './handlers/drum-kit.js';
 
 // Sample loading.
+export { isInstrumentDevice, isInstrumentName } from './transforms/instruments.js';
 export { runLoadSample } from './handlers/samples.js';
 export type { LoadSampleArgs, LoadSampleResult } from './handlers/samples.js';
 

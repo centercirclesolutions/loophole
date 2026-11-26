@@ -10,6 +10,7 @@ import { badInput, BridgeError, isBridgeError, sdkRejected, wrongType } from '..
 import type { ChainId, DeviceId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { assertAudioFilePath } from '../transforms/audio.js';
+import { assertTrackHasNoInstrument } from './instrument-guard.js';
 
 export interface LoadSampleArgs {
   readonly filePath: string;
@@ -84,6 +85,7 @@ export async function runLoadSample(
         `Use an index from 0 to ${String(target.deviceCount)}.`,
       );
     }
+    await assertTrackHasNoInstrument(bridge, args.trackId, 'a Simpler');
   }
   if (args.chainId !== undefined) {
     const target = bridge.getChainTarget(args.chainId);
@@ -127,12 +129,24 @@ export async function runLoadSample(
       ? error
       : sdkRejected(error instanceof Error ? error.message : String(error));
     if (!inserted) throw refusal;
+    // Best effort: take the empty Simpler this call inserted back out, and say how it went.
+    let cleanup: string;
+    let cleaned = true;
+    try {
+      await bridge.deleteDevice(deviceId);
+      cleanup = `The empty Simpler this call inserted (deviceId ${deviceId}) was deleted again.`;
+    } catch (cleanupError) {
+      cleaned = false;
+      const why = cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
+      cleanup =
+        `Removing the empty Simpler this call inserted failed (${why}); it is still on the target ` +
+        `(deviceId ${deviceId}). Delete it with live_delete_device, or undo.`;
+    }
     throw new BridgeError(refusal.code, refusal.message, {
-      subjectId: deviceId,
+      ...(cleaned ? {} : { subjectId: deviceId }),
       hint:
-        `${refusal.hint} An empty Simpler was inserted (deviceId ${deviceId}) and left in place` +
-        `${imported === undefined ? '' : `; the file was already copied to ${imported.importedPath}`}. ` +
-        'Delete the Simpler with live_delete_device, or undo.',
+        `${refusal.hint} ${cleanup}` +
+        `${imported === undefined ? '' : ` The file was already copied to ${imported.importedPath} and stays there.`}`,
     });
   }
   return { device, inserted, ...(imported === undefined ? {} : { imported }) };

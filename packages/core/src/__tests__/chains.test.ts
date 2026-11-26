@@ -218,12 +218,14 @@ describe('resolution inside chains', () => {
   it('duplicates a chain device right after the original, with new references', async () => {
     const bridge = FakeLiveBridge.seeded();
     const track = drumsTrack(bridge);
-    const original = bridge.listDevices(track, { includeChains: true })[0]!.chains![0]!.devices[0]!;
+    const chainId = bridge.listDevices(track, { includeChains: true })[0]!.chains![0]!.id;
+    // An effect: Live refuses to duplicate an instrument, so the pad's Simpler is not used.
+    const original = await bridge.insertChainDevice(chainId, 'Reverb', 1);
     const copy = await bridge.duplicateDevice(original.id);
     const chain = bridge.listDevices(track, { includeChains: true })[0]!.chains![0]!;
-    expect(chain.devices.map((device) => device.id)).toEqual([original.id, copy.id]);
+    expect(chain.devices.slice(1).map((device) => device.id)).toEqual([original.id, copy.id]);
     expect(copy.id).not.toBe(original.id);
-    expect(copy).toMatchObject({ name: 'Simpler', samplePath: '/samples/kick.wav' });
+    expect(copy).toMatchObject({ name: 'Reverb' });
   });
 
   it('deleting a chain device is one undo step', async () => {

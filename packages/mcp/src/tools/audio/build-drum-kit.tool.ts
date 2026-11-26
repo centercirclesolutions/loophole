@@ -55,14 +55,16 @@ export const buildDrumKitTool = defineTool({
     'triggered by note, each holding a Simpler with the file loaded. Pads are built in note order. Everything ' +
     'that can be checked without Live is checked first and nothing is changed if it fails: note range and ' +
     'duplicate notes, every path (absolute, existing file, audio extension .wav .aif .aiff .flac .mp3 .ogg ' +
-    '.m4a), and the track kind (an audio, return or main track gives WRONG_TYPE). Files ' +
+    '.m4a), and the track kind (an audio, return or main track gives WRONG_TYPE). A MIDI track holds one ' +
+    'instrument, so a track that already has one (a Drum Rack from an earlier build, a Simpler, an Operator) is refused with BAD_INPUT naming it; ' +
+    'build on a new MIDI track. Files ' +
     'are copied into the project folder first by default (importIntoProject), each distinct file once, ' +
     'and the Simplers load the copies. The build is many separate writes (insert the rack, then per pad ' +
     'insert a chain, set its note, insert a Simpler, load the sample); the undo step count is not ' +
     'verified, so undo until the rack is gone and check with live_list_devices. If Live refuses a step ' +
     "part way, the error is SDK_REJECTED with Live's message and names the pad it stopped at, the chain and " +
     'Simpler that pad had made, and the Drum Rack it left, which you can delete with ' +
-    'live_delete_device. It always creates a new rack; it does not add pads to an existing one. A large ' +
+    'live_delete_device (a failed pad is not cleaned up automatically). It always creates a new rack; it does not add pads to an existing one. A large ' +
     'kit takes a while. Returns the rack reference and, per pad, note, chain reference and Simpler reference.',
   inputSchema,
   annotations: {

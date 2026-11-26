@@ -5,10 +5,12 @@
  * (a new track goes after the selected track), so the caller must see where it went.
  */
 
-import type { SceneInfo, TrackInfo } from '../dtos.js';
+import type { DeviceInfo, DeviceSummary, SceneInfo, TrackInfo } from '../dtos.js';
 import { badInput, staleReference } from '../errors.js';
-import type { SceneId, TrackId } from '../ids.js';
+import type { DeviceId, SceneId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
+import { isInstrumentName } from '../transforms/instruments.js';
+import { assertDeviceDuplicable, assertTrackHasNoInstrument } from './instrument-guard.js';
 
 /**
  * Throw `BAD_INPUT` unless `index` is an integer from -1 (append) to `sceneCount` (one
@@ -76,4 +78,26 @@ export async function runDuplicateScene(
 ): Promise<Placed<SceneInfo>> {
   const scene = await bridge.duplicateScene(sceneId);
   return { value: scene, index: positionOfScene(bridge, scene.id) };
+}
+
+/** Duplicate a device, after refusing an instrument that Live would refuse. */
+export async function runDuplicateDevice(
+  bridge: LiveBridge,
+  deviceId: DeviceId,
+): Promise<DeviceSummary> {
+  await assertDeviceDuplicable(bridge, deviceId);
+  return bridge.duplicateDevice(deviceId);
+}
+
+/** Insert a built-in device on a track, after refusing a second instrument on a MIDI track. */
+export async function runInsertDevice(
+  bridge: LiveBridge,
+  trackId: TrackId,
+  deviceName: string,
+  index: number,
+): Promise<DeviceInfo> {
+  if (isInstrumentName(deviceName)) {
+    await assertTrackHasNoInstrument(bridge, trackId, `"${deviceName}"`);
+  }
+  return bridge.insertDevice(trackId, deviceName, index);
 }

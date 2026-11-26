@@ -142,7 +142,7 @@ describe('live_load_sample refuses before the copy', () => {
     const audioChain = await t.bridge.insertChain(rack.id, 0);
     const midiRack = await t.bridge.insertDevice(t.midi, 'Instrument Rack', 0);
     const midiChain = await t.bridge.insertChain(midiRack.id, 0);
-    const goneRack = await t.bridge.insertDevice(t.midi, 'Instrument Rack', 0);
+    const goneRack = await t.bridge.insertDevice(t.midi, 'Audio Effect Rack', 0);
     const goneChain = await t.bridge.insertChain(goneRack.id, 0);
     await t.bridge.deleteDevice(goneRack.id);
     const steps = t.bridge.transactionCount;

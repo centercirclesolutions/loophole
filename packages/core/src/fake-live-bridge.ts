@@ -326,6 +326,7 @@ const KNOWN_BUILTIN_DEVICES: ReadonlyMap<string, () => ParamModel[]> = new Map([
   ['Delay', () => [makeParam('Dry/Wet', 0, 1, 0.35)]],
   ['Utility', () => [makeParam('Gain', -35, 35, 0)]],
   ['Simpler', () => [makeParam('Volume', -36, 36, 0)]],
+  ['Operator', () => [makeParam('Volume', 0, 1, 0.7)]],
   ['Instrument Rack', () => [makeParam('Macro 1', 0, 127, 0)]],
   ['Audio Effect Rack', () => [makeParam('Macro 1', 0, 127, 0)]],
   ['Drum Rack', () => [makeParam('Macro 1', 0, 127, 0)]],
@@ -345,10 +346,22 @@ const RACK_DEVICE_NAMES: ReadonlySet<string> = new Set([
  * checklist measures this.
  */
 const INSTRUMENT_DEVICE_NAMES: ReadonlySet<string> = new Set([
+  'Operator',
   'Simpler',
   'Instrument Rack',
   'Drum Rack',
 ]);
+
+/**
+ * True for an instrument as Live sees it: a built-in instrument, a Drum Rack, an Instrument
+ * Rack, or a rack that holds an instrument in a chain. Proven in Live 12.4.25: such a device
+ * cannot be duplicated, and a MIDI track holds one of them at its top level.
+ */
+function isInstrumentModel(device: DeviceModel): boolean {
+  if (INSTRUMENT_DEVICE_NAMES.has(device.name)) return true;
+  if (device.type === 'simpler' || device.type === 'drum-rack') return true;
+  return (device.chains ?? []).some((chain) => chain.devices.some(isInstrumentModel));
+}
 
 /** Build a fresh device model for a known built-in name (a rack starts with no chains). */
 function makeBuiltinDevice(name: string, makeParams: () => ParamModel[]): DeviceModel {
@@ -647,6 +660,7 @@ export class FakeLiveBridge implements LiveBridge {
   /** Count of committed undoable steps (one per standalone mutation or per transaction). */
   #undoSteps = 0;
   readonly #missingFiles = new Set<string>();
+  readonly #unloadableFiles = new Set<string>();
   readonly #audioLengths = new Map<string, number>();
   /** The track a test selected; a new track goes after it (Live's rule), else it is appended. */
   #selectedTrack: TrackModel | null = null;
@@ -1869,6 +1883,10 @@ export class FakeLiveBridge implements LiveBridge {
   async duplicateDevice(id: DeviceId): Promise<DeviceSummary> {
     return this.#mutate(() => {
       const { device, siblings } = this.#resolveDevice(id);
+      if (isInstrumentModel(device)) {
+        // Proven in Live 12.4.25 (Operator): the host refuses and reports only this.
+        throw sdkRejected('Failed to duplicate device');
+      }
       const copy = copyWithFreshIdentity(device);
       siblings.splice(siblings.indexOf(device) + 1, 0, copy);
       return this.#deviceSummary(copy, false, 0);
@@ -2079,6 +2097,14 @@ export class FakeLiveBridge implements LiveBridge {
     });
   }
 
+  /**
+   * Make this path pass `checkAudioFile` (the host cannot stat it) but be refused by
+   * `loadSample` with SDK_REJECTED, as Live refused a missing file in the regression run.
+   */
+  markFileUnloadable(filePath: string): void {
+    this.#unloadableFiles.add(filePath);
+  }
+
   /** Make `importIntoProject` and the audio clip creators refuse this path as missing. */
   markFileMissing(filePath: string): void {
     this.#missingFiles.add(filePath);
@@ -2213,6 +2239,10 @@ export class FakeLiveBridge implements LiveBridge {
           `"${deviceName}" is an instrument; Live loads instruments only on a MIDI track.`,
         );
       }
+      if (INSTRUMENT_DEVICE_NAMES.has(deviceName) && track.devices.some(isInstrumentModel)) {
+        // Proven in Live 12.4.25: a MIDI track holds one instrument; the host's message is this.
+        throw sdkRejected('Failed to insert device');
+      }
       if (index > track.devices.length) {
         // Live's behaviour for an index past the end is not measured; the fake refuses
         // instead of clamping so a caller that relies on clamping is found here.
@@ -2281,6 +2311,11 @@ export class FakeLiveBridge implements LiveBridge {
         throw wrongType(id, 'Simpler');
       }
       this.checkAudioFile(filePath);
+      if (this.#unloadableFiles.has(filePath)) {
+        // Proven in Live 12.4.25 for a missing file the host could not stat: the Simpler
+        // exists, the sample is refused with this message.
+        throw sdkRejected('Failed to insert device');
+      }
       device.samplePath = filePath;
       return this.#deviceSummary(device, false, 0);
     });

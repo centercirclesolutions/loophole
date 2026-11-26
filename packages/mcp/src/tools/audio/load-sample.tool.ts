@@ -50,7 +50,9 @@ export const loadSampleTool = defineTool({
     'absolute, existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a). Replacing a sample is ' +
     'one write; inserting a Simpler and loading it are two writes, so expected to be two undo steps (not ' +
     'verified); whether undo removes the imported copy is not verified. If the load ' +
-    'fails after a new Simpler was inserted, the error says so, gives its reference and names the copy. Third-party plug-ins ' +
+    'fails after a new Simpler was inserted, the new Simpler is deleted again (best effort) and the error says whether that worked, ' +
+    'naming the copy and, when the delete failed, the Simpler. A MIDI track holds one instrument, so trackId is refused up front ' +
+    'when the track already has one (the error names it; use deviceId to swap its sample). Third-party plug-ins ' +
     'cannot be loaded this way. Returns the Simpler reference, its name and samplePath.',
   inputSchema,
   annotations: {

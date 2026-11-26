@@ -17,6 +17,7 @@ import type { ChainId, DeviceId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { assertAudioFilePath } from '../transforms/audio.js';
 import { assertValidReceivingNote } from '../transforms/chains.js';
+import { assertTrackHasNoInstrument } from './instrument-guard.js';
 
 /** A Drum Rack has 128 pads (MIDI notes 0 to 127). */
 export const MAX_DRUM_PADS = 128;
@@ -113,6 +114,7 @@ export async function runBuildDrumKit(
       `Use an index from 0 to ${String(target.deviceCount)}.`,
     );
   }
+  await assertTrackHasNoInstrument(bridge, args.trackId, 'a Drum Rack');
   // Pads are built in note order, so the chains come out in the order a drummer reads them.
   // Every path is checked before any copy or write, and replaced by its normalised form so
   // two spellings of one file ("C:\\K\\a.wav" and "C:/K/a.wav") are one file below.
