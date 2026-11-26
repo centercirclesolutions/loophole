@@ -12,7 +12,7 @@
  */
 
 import type { ImportResult } from '../dtos.js';
-import { badInput, BridgeError, isBridgeError, wrongType } from '../errors.js';
+import { badInput, BridgeError, isBridgeError, sdkRejected, wrongType } from '../errors.js';
 import type { ChainId, DeviceId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { assertAudioFilePath } from '../transforms/audio.js';
@@ -77,6 +77,16 @@ export function assertValidDrumPads(pads: readonly DrumPadSpec[]): void {
   }
 }
 
+/**
+ * Live's own refusals can reach a handler as plain errors (a fake or a host that does not
+ * wrap them); treat them as SDK_REJECTED with the original message so partial-failure
+ * context is attached whatever was thrown.
+ */
+function asBridgeError(error: unknown): BridgeError {
+  if (isBridgeError(error)) return error;
+  return sdkRejected(error instanceof Error ? error.message : String(error));
+}
+
 /** Build the kit. See the module comment for the order of steps and the failure behaviour. */
 export async function runBuildDrumKit(
   bridge: LiveBridge,
@@ -100,7 +110,17 @@ export async function runBuildDrumKit(
   if (args.importIntoProject !== false) {
     const imports: ImportResult[] = [];
     for (const path of new Set(pads.map((pad) => pad.filePath))) {
-      imports.push(await bridge.importIntoProject(path));
+      try {
+        imports.push(await bridge.importIntoProject(path));
+      } catch (error) {
+        const refusal = asBridgeError(error);
+        throw new BridgeError(refusal.code, refusal.message, {
+          ...(refusal.subjectId === undefined ? {} : { subjectId: refusal.subjectId }),
+          hint:
+            `${refusal.hint} Importing "${path}" failed; ${String(imports.length)} file(s) were already copied into ` +
+            'the project folder and stay there. No Drum Rack was inserted.',
+        });
+      }
     }
     for (const entry of imports) loadPath.set(entry.sourcePath, entry.importedPath);
   }
@@ -117,10 +137,17 @@ export async function runBuildDrumKit(
 
   const built: BuiltPad[] = [];
   for (const [position, pad] of pads.entries()) {
+    // What this pad has made so far, so a failure can say what is half built.
+    let chainId: ChainId | undefined;
+    let noteSet = false;
+    let simplerId: DeviceId | undefined;
     try {
       const chain = await bridge.insertChain(rack.id, existingChainCount + position);
+      chainId = chain.id;
       await bridge.setChainReceivingNote(chain.id, pad.note);
+      noteSet = true;
       const simpler = await bridge.insertChainDevice(chain.id, 'Simpler', 0);
+      simplerId = simpler.id;
       const summary = await bridge.loadSample(
         simpler.id,
         loadPath.get(pad.filePath) ?? pad.filePath,
@@ -132,12 +159,18 @@ export async function runBuildDrumKit(
         samplePath: summary.samplePath ?? null,
       });
     } catch (error) {
-      if (!isBridgeError(error)) throw error;
-      throw new BridgeError(error.code, error.message, {
+      const refusal = asBridgeError(error);
+      const half =
+        chainId === undefined
+          ? 'No chain was created for this pad.'
+          : `The chain for this pad (chainId ${chainId}) exists, ` +
+            `${noteSet ? `with receiving note ${String(pad.note)} set` : 'without its receiving note'}, ` +
+            `${simplerId === undefined ? 'with no Simpler' : `with an empty or partly loaded Simpler (deviceId ${simplerId})`}.`;
+      throw new BridgeError(refusal.code, refusal.message, {
         subjectId: rack.id,
         hint:
-          `${error.hint} The build stopped at note ${String(pad.note)} (pad ${String(position + 1)} of ${String(pads.length)}); ` +
-          `${String(built.length)} pad(s) were completed. The Drum Rack (deviceId ${rack.id}) was left in place with ` +
+          `${refusal.hint} The build stopped at note ${String(pad.note)} (pad ${String(position + 1)} of ${String(pads.length)}); ` +
+          `${String(built.length)} pad(s) were completed. ${half} The Drum Rack (deviceId ${rack.id}) was left in place with ` +
           'what was built: delete it with live_delete_device to start over.',
       });
     }

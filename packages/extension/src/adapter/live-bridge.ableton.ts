@@ -227,19 +227,24 @@ export class AbletonLiveBridge implements LiveBridge {
    * is batched into the outer transaction's one undo step.
    */
   async #write<T>(body: () => Promise<T>, resolve?: () => unknown): Promise<T> {
-    if (resolve === undefined) return this.#writeNow(body);
     // Resolve the target references BEFORE the queue slot and the host transaction, so a
     // stale reference is a STALE_REFERENCE here and never an error raised inside the
     // host's callback (which the host may wrap in a generic error).
-    resolve();
+    resolve?.();
     try {
       return await this.#writeNow(body);
     } catch (error) {
       if (isBridgeError(error)) throw error;
       // A host error: if the target is gone by now (deleted while queued, or the SDK threw
       // on a dead handle) the caller's mistake is a stale reference, not an internal failure.
-      resolve();
-      throw error;
+      resolve?.();
+      // Live's own refusals reject with a plain `Error(message)`. Left as is they reach the
+      // MCP layer as INTERNAL, and a multi-step handler (drum kit, sample load) cannot tell
+      // which step Live refused. Converted here, every write reports a refusal as
+      // SDK_REJECTED with Live's message, and handlers can attach what a partial failure
+      // left behind.
+      const message = error instanceof Error ? error.message : String(error);
+      throw sdkRejected(`Live refused the change: ${message}`);
     }
   }
 

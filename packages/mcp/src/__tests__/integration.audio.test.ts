@@ -317,6 +317,38 @@ describe('live_build_drum_kit', () => {
     expect(data._meta?.loopholeResult?.truncated).toBeFalsy();
   });
 
+  it('a plain Error from Live part way through reports SDK_REJECTED with the rack, the pad and the Simpler', async () => {
+    const live = FakeLiveBridge.seeded();
+    const real = live.loadSample.bind(live);
+    let calls = 0;
+    vi.spyOn(live, 'loadSample').mockImplementation((id, path) => {
+      calls += 1;
+      return calls === 2
+        ? Promise.reject(new Error('Live cannot decode the file'))
+        : real(id, path);
+    });
+    conn = await connect(live);
+    const trackId = bass(live);
+    const res = await callTool(conn.client, 'live_build_drum_kit', {
+      trackId,
+      pads: [
+        { note: 36, filePath: 'C:\\Kit\\kick.wav' },
+        { note: 38, filePath: 'C:\\Kit\\snare.wav' },
+      ],
+    });
+    expect(res.isError).toBe(true);
+    expect(resultCode(res)).toBe('SDK_REJECTED');
+    const text = JSON.stringify(res.content) + JSON.stringify(res.structuredContent);
+    expect(text).not.toContain('Unexpected internal failure');
+    expect(text).toContain('Live cannot decode the file');
+    expect(text).toContain('note 38');
+    const rack = live
+      .listDevices(trackId, { includeChains: true })
+      .find((device) => device.type === 'drum-rack')!;
+    expect(text).toContain(rack.id);
+    expect(text).toContain(rack.chains![1]!.devices[0]!.id);
+  });
+
   it('refuses before changing anything: duplicate notes, a missing file, an audio track', async () => {
     const live = FakeLiveBridge.seeded();
     live.markFileMissing('C:\\Kit\\gone.wav');

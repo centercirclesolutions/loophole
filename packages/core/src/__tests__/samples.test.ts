@@ -170,15 +170,18 @@ describe('runLoadSample', () => {
   it('names the empty Simpler it left behind when the load fails after the insert', async () => {
     const bridge = FakeLiveBridge.seeded();
     const { chainId } = firstPad(bridge);
-    vi.spyOn(bridge, 'loadSample').mockRejectedValueOnce(sdkRejected('Live refused the sample.'));
+    vi.spyOn(bridge, 'loadSample').mockRejectedValueOnce(new Error('Live refused the sample.'));
     const error = await runLoadSample(bridge, { filePath: WAV, chainId }).catch((e: unknown) => e);
     expect(isBridgeErrorOfCode(error, 'SDK_REJECTED')).toBe(true);
+    expect((error as { message: string }).message).toBe('Live refused the sample.');
     const left = bridge.listDevices(drums(bridge), { includeChains: true })[0]!.chains![0]!
       .devices[0]!;
     expect(left).toMatchObject({ type: 'simpler', samplePath: null });
     const hint = (error as { hint: string }).hint;
     expect(hint).toContain(left.id);
     expect(hint).toContain('live_delete_device');
+    expect((error as { subjectId?: string }).subjectId).toBe(left.id);
+    expect(hint).toContain('already copied to');
   });
 
   it('does not rewrite the error when nothing was inserted', async () => {

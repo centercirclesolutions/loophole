@@ -312,6 +312,42 @@ describe('a clip that dies during the write', () => {
   });
 });
 
+describe('a plain Error from Live', () => {
+  it("is SDK_REJECTED with Live's message, not an internal failure, on every write path", async () => {
+    const t = build();
+    t.audio.createAudioClip.mockRejectedValueOnce(new Error('Live cannot decode the file'));
+    await expect(
+      t.bridge.createArrangementAudioClip(t.audioId, { filePath: kick, startTime: 0 }),
+    ).rejects.toMatchObject({
+      code: 'SDK_REJECTED',
+      message: expect.stringContaining('Live cannot decode the file'),
+    });
+    const slotId = t.audioSlot();
+    t.slot.createAudioClip.mockRejectedValueOnce(new Error('slot refused'));
+    await expect(t.bridge.createSessionAudioClip(slotId, { filePath: kick })).rejects.toMatchObject(
+      { code: 'SDK_REJECTED', message: expect.stringContaining('slot refused') },
+    );
+  });
+
+  it('a host error that is really a dead target stays STALE_REFERENCE', async () => {
+    const t = build();
+    const created = await t.bridge.createArrangementAudioClip(t.audioId, {
+      filePath: kick,
+      startTime: 0,
+    });
+    Object.defineProperty(t.audio.arrangementClips[0], 'warping', {
+      set() {
+        t.audio.arrangementClips.length = 0;
+        throw new Error('object has been deleted');
+      },
+      get: () => false,
+    });
+    await expect(t.bridge.setAudioWarp(created.id, { warping: true })).rejects.toMatchObject({
+      code: 'STALE_REFERENCE',
+    });
+  });
+});
+
 describe('importIntoProject', () => {
   it('hands the SDK the validated path and returns the imported copy', async () => {
     const t = build();

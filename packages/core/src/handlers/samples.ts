@@ -6,7 +6,7 @@
  */
 
 import type { DeviceSummary, ImportResult } from '../dtos.js';
-import { badInput, BridgeError, isBridgeError } from '../errors.js';
+import { badInput, BridgeError, isBridgeError, sdkRejected } from '../errors.js';
 import type { ChainId, DeviceId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { assertAudioFilePath } from '../transforms/audio.js';
@@ -90,13 +90,17 @@ export async function runLoadSample(
   try {
     device = await bridge.loadSample(deviceId, filePath);
   } catch (error) {
-    if (inserted && isBridgeError(error)) {
-      throw new BridgeError(error.code, error.message, {
-        subjectId: deviceId,
-        hint: `${error.hint} An empty Simpler was inserted (deviceId ${deviceId}); delete it with live_delete_device or undo.`,
-      });
-    }
-    throw error;
+    const refusal = isBridgeError(error)
+      ? error
+      : sdkRejected(error instanceof Error ? error.message : String(error));
+    if (!inserted) throw refusal;
+    throw new BridgeError(refusal.code, refusal.message, {
+      subjectId: deviceId,
+      hint:
+        `${refusal.hint} An empty Simpler was inserted (deviceId ${deviceId}) and left in place` +
+        `${imported === undefined ? '' : `; the file was already copied to ${imported.importedPath}`}. ` +
+        'Delete the Simpler with live_delete_device, or undo.',
+    });
   }
   return { device, inserted, ...(imported === undefined ? {} : { imported }) };
 }

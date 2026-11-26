@@ -171,7 +171,7 @@ describe('runBuildDrumKit', () => {
     let calls = 0;
     vi.spyOn(bridge, 'loadSample').mockImplementation((id, path) => {
       calls += 1;
-      return calls === 2 ? Promise.reject(sdkRejected('Live refused the sample.')) : real(id, path);
+      return calls === 2 ? Promise.reject(new Error('Live refused the sample.')) : real(id, path);
     });
     const error = await runBuildDrumKit(bridge, { trackId: track, pads: kit(36, 38, 40) }).catch(
       (e: unknown) => e,
@@ -183,6 +183,42 @@ describe('runBuildDrumKit', () => {
     expect(hint).toContain('note 38');
     expect(hint).toContain('1 pad(s) were completed');
     expect(rack.chains).toHaveLength(2);
+    // The half-built pad is named: its chain, its note, and the empty Simpler in it.
+    const half = rack.chains![1]!;
+    expect(hint).toContain(half.id);
+    expect(hint).toContain('receiving note 38 set');
+    expect(hint).toContain(half.devices[0]!.id);
+    expect((error as { message: string }).message).toBe('Live refused the sample.');
+    expect((error as { subjectId?: string }).subjectId).toBe(rack.id);
+  });
+
+  it('keeps the partial-failure hint for a BridgeError too, and names a chain made without its note', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const track = bass(bridge);
+    vi.spyOn(bridge, 'setChainReceivingNote').mockRejectedValueOnce(sdkRejected('Live said no.'));
+    const error = await runBuildDrumKit(bridge, { trackId: track, pads: kit(36) }).catch(
+      (e: unknown) => e,
+    );
+    const hint = (error as { hint: string }).hint;
+    expect(hint).toContain('without its receiving note');
+    expect(hint).toContain(newRack(bridge, track).chains![0]!.id);
+  });
+
+  it('says how many files were already copied when an import fails', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const real = bridge.importIntoProject.bind(bridge);
+    let calls = 0;
+    vi.spyOn(bridge, 'importIntoProject').mockImplementation((path) => {
+      calls += 1;
+      return calls === 2 ? Promise.reject(new Error('disk full')) : real(path);
+    });
+    const track = bass(bridge);
+    const error = await runBuildDrumKit(bridge, { trackId: track, pads: kit(36, 38) }).catch(
+      (e: unknown) => e,
+    );
+    expect(code(error, 'SDK_REJECTED')).toBe(true);
+    expect((error as { hint: string }).hint).toContain('1 file(s) were already copied');
+    expect(bridge.listDevices(track).some((d) => d.type === 'drum-rack')).toBe(false);
   });
 
   it('stops and names the device when Live inserts something that is not a Drum Rack', async () => {
