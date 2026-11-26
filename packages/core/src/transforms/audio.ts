@@ -74,6 +74,13 @@ export function assertAudioFilePath(path: string): void {
       'Use a full path such as C:\\Samples\\kick.wav (Windows) or /Users/me/kick.wav (macOS).',
     );
   }
+  // A colon after the drive prefix is an NTFS alternate data stream ("notes.txt:hidden.wav").
+  if (WINDOWS_DRIVE_PATH.test(path) && path.slice(2).includes(':')) {
+    throw badInput(
+      `filePath "${path}" contains a ":" after the drive letter.`,
+      'Pass a plain file path without an alternate data stream.',
+    );
+  }
   if (path.split(/[\\/]/).includes('..')) {
     throw badInput(
       `filePath "${path}" contains a ".." segment.`,

@@ -128,6 +128,7 @@ const REFERENCE_FIELD_NAMES = new Set([
   'clipId',
   'deviceId',
   'chainId',
+  'rackId',
   'paramId',
   'parameterId',
   'returnTrackId',

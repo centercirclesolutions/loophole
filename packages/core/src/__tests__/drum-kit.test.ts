@@ -128,6 +128,24 @@ describe('runBuildDrumKit', () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
+  it('treats two spellings of one file as one file', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const spy = vi.spyOn(bridge, 'importIntoProject');
+    const result = await runBuildDrumKit(bridge, {
+      trackId: bass(bridge),
+      pads: [
+        { note: 36, filePath: 'C:\\Kit\\hat.wav' },
+        { note: 38, filePath: 'C:/Kit/hat.wav' },
+      ],
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(result.importedFiles).toBe(1);
+    expect(result.pads.map((pad) => pad.samplePath)).toEqual([
+      '/fake-project/Samples/Imported/hat.wav',
+      '/fake-project/Samples/Imported/hat.wav',
+    ]);
+  });
+
   it('changes and copies nothing for a bad pad list, a missing file or a non-MIDI track', async () => {
     const bridge = FakeLiveBridge.seeded();
     bridge.markFileMissing('C:\\Kit\\pad42.wav');

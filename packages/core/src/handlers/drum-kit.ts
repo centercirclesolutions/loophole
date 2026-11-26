@@ -114,9 +114,11 @@ export async function runBuildDrumKit(
     );
   }
   // Pads are built in note order, so the chains come out in the order a drummer reads them.
-  const pads = [...args.pads].sort((a, b) => a.note - b.note);
-  // Every path, before any copy or write.
-  for (const pad of pads) bridge.checkAudioFile(pad.filePath);
+  // Every path is checked before any copy or write, and replaced by its normalised form so
+  // two spellings of one file ("C:\\K\\a.wav" and "C:/K/a.wav") are one file below.
+  const pads = [...args.pads]
+    .sort((a, b) => a.note - b.note)
+    .map((pad) => ({ note: pad.note, filePath: bridge.checkAudioFile(pad.filePath) }));
 
   const loadPath = new Map<string, string>();
   if (args.importIntoProject !== false) {

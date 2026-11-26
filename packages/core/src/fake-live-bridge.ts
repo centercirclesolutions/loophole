@@ -2001,7 +2001,12 @@ export class FakeLiveBridge implements LiveBridge {
       }
       assertValidAudioClipArgs(args);
       this.#assertFileExists(args.filePath);
-      const duration = args.duration ?? this.#audioLength(args.filePath);
+      // The SDK caps the duration of a clip that does not loop at the sample's natural
+      // length; a looping clip may be longer (the loop repeats the sample).
+      const natural = this.#audioLength(args.filePath);
+      const requested = args.duration ?? natural;
+      const duration =
+        args.loopSettings?.looping === true ? requested : Math.min(requested, natural);
       const clip = this.#newAudioClip(args.filePath, args.startTime, duration, args);
       track.arrangementClips.push(clip);
       return this.#clipInfo('arrangement', clip);
@@ -2059,9 +2064,17 @@ export class FakeLiveBridge implements LiveBridge {
 
   async importIntoProject(filePath: string): Promise<ImportResult> {
     // A file copy: no undo step, nothing in the Set changes, like renderTrack.
-    this.checkAudioFile(filePath);
+    const sourcePath = this.checkAudioFile(filePath);
+    // The adapter refuses an import inside a transaction (it would deadlock the write queue);
+    // the fake does the same so a handler that did it fails here too.
+    if (this.#txDepth > 0) {
+      throw badInput(
+        'A file import cannot run inside a transaction or batch.',
+        'Call the import on its own, then use the imported path.',
+      );
+    }
     return Promise.resolve({
-      sourcePath: filePath,
+      sourcePath,
       importedPath: `${FAKE_PROJECT_DIR}/Samples/Imported/${pathBasename(filePath)}`,
     });
   }
@@ -2200,6 +2213,14 @@ export class FakeLiveBridge implements LiveBridge {
           `"${deviceName}" is an instrument; Live loads instruments only on a MIDI track.`,
         );
       }
+      if (index > track.devices.length) {
+        // Live's behaviour for an index past the end is not measured; the fake refuses
+        // instead of clamping so a caller that relies on clamping is found here.
+        throw badInput(
+          `Device index ${String(index)} is past the end of the track, which has ${String(track.devices.length)} device(s).`,
+          `Use an index from 0 to ${String(track.devices.length)}.`,
+        );
+      }
       const makeParams = KNOWN_BUILTIN_DEVICES.get(deviceName);
       if (makeParams === undefined) {
         throw sdkRejected(
@@ -2208,8 +2229,7 @@ export class FakeLiveBridge implements LiveBridge {
         );
       }
       const device = makeBuiltinDevice(deviceName, makeParams);
-      const at = Math.min(index, track.devices.length);
-      track.devices.splice(at, 0, device);
+      track.devices.splice(index, 0, device);
       return this.#deviceInfo(device);
     });
   }
@@ -2249,7 +2269,9 @@ export class FakeLiveBridge implements LiveBridge {
   checkAudioFile(filePath: string): string {
     assertAudioFilePath(filePath);
     this.#assertFileExists(filePath);
-    return filePath;
+    // The adapter returns the path normalised for the host; on Windows a drive path gets
+    // backslashes. The fake does the same so a caller that keys on the input spelling fails.
+    return /^[A-Za-z]:[\\/]/.test(filePath) ? filePath.replace(/\//g, '\\') : filePath;
   }
 
   async loadSample(id: DeviceId, filePath: string): Promise<DeviceSummary> {
@@ -2277,6 +2299,12 @@ export class FakeLiveBridge implements LiveBridge {
           `"${deviceName}" is an instrument; Live loads instruments only into chains of a rack on a MIDI track.`,
         );
       }
+      if (index > chain.devices.length) {
+        throw badInput(
+          `Device index ${String(index)} is past the end of the chain, which has ${String(chain.devices.length)} device(s).`,
+          `Use an index from 0 to ${String(chain.devices.length)}.`,
+        );
+      }
       const makeParams = KNOWN_BUILTIN_DEVICES.get(deviceName);
       if (makeParams === undefined) {
         throw sdkRejected(
@@ -2285,7 +2313,7 @@ export class FakeLiveBridge implements LiveBridge {
         );
       }
       const device = makeBuiltinDevice(deviceName, makeParams);
-      chain.devices.splice(Math.min(index, chain.devices.length), 0, device);
+      chain.devices.splice(index, 0, device);
       return this.#deviceInfo(device);
     });
   }
