@@ -1,12 +1,9 @@
 /** Gain Stage Doctor modal command. The review dialog is shown before any mixer write. */
 
-import { readFile } from 'node:fs/promises';
-import decodeAudio from 'audio-decode';
 import type { ArrangementSelection, ExtensionContext, Handle } from '@ableton-extensions/sdk';
 import {
   analyzeGainStageDoctor,
   applyGainStageDoctor,
-  type DecodeWav,
   type GainStageAnalysis,
   type LiveBridge,
   type TrackId,
@@ -16,6 +13,7 @@ import {
   audioTrackSelectionToTargets,
   trackIdFromHandle,
 } from '../adapter/selection.js';
+import { decodeWav } from '../adapter/audio-file.js';
 import { ReferenceService } from '../adapter/reference-service.js';
 import type { V } from '../adapter/resolver.js';
 import { TEMPLATES, dialogUrl } from '../webviews/index.js';
@@ -31,11 +29,6 @@ const COMMAND_ID = 'loophole.gsd.run';
 const LABEL = 'Gain Stage…';
 const DIALOG_WIDTH = 640;
 const DIALOG_HEIGHT = 420;
-
-interface DecodedAudio {
-  readonly numberOfChannels: number;
-  getChannelData(channel: number): Float32Array;
-}
 
 export function register(
   api: ExtensionContext<V>,
@@ -87,7 +80,7 @@ async function handle(
       const plan = await analyzeGainStageDoctor(
         bridge,
         { trackIds: selected, targetDb: start.targetDb },
-        makeDecode(),
+        decodeWav,
       );
       await update('Preparing review…', 90);
       return plan;
@@ -149,13 +142,4 @@ function isArrangementSelection(arg: unknown): arg is ArrangementSelection {
 
 function trackName(bridge: LiveBridge, id: TrackId): string {
   return bridge.listTracks().find((track) => track.id === id)?.name ?? id;
-}
-
-function makeDecode(): DecodeWav {
-  return async (wavPath: string): Promise<Float32Array[]> => {
-    const decoded = (await decodeAudio(await readFile(wavPath))) as DecodedAudio;
-    return Array.from({ length: decoded.numberOfChannels }, (_, channel) =>
-      decoded.getChannelData(channel),
-    );
-  };
 }

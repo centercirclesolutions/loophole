@@ -1,6 +1,6 @@
 ---
 title: Render tool
-description: Bounce a track's pre-FX audio over a beat range to a WAV file.
+description: Bounce a track's pre-FX audio to a WAV file, or measure its loudness.
 ---
 
 import ToolCategory from '../../../../components/ToolCategory.astro';
@@ -11,4 +11,17 @@ extension measures on. The render is pre-FX (the source level into the track,
 before the track's own effects) and practical for audio tracks; it does not
 produce a post-FX master bounce. It produces a file, so there is nothing to undo.
 
-<ToolCategory names={['live_render_track']} />
+`live_analyze_track_loudness` renders the same pre-FX audio, measures it, and deletes the
+file. It returns peak and RMS in dBFS, the crest factor in dB, the sample count and
+duration, the channel count, and a `silent` flag that is true when every sample is zero
+(silence reads -120 dBFS). The level is taken before the track's devices and before the
+fader, so it is the source level, not what reaches the master. Audio tracks only: a MIDI,
+return or main track is refused with `WRONG_TYPE` before anything is rendered. It uses the
+same beat bounds as `live_render_track`, changes nothing in the Set, and has no undo step.
+
+Pass `targetRmsDb` (for example `-18`) to also get a `suggestion`: the fader level in dB that
+would put the track's RMS on that target, from the fader curve measured in Live 12.4.25,
+clamped to the fader range. It assumes nothing after the render point changes the level, so
+it ignores track devices and the current fader position. Apply it with `live_set_mixer`.
+
+<ToolCategory names={['live_render_track', 'live_analyze_track_loudness']} />

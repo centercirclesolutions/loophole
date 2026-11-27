@@ -52,6 +52,7 @@ import type {
   NoteDTO,
   PopulatedClipInfo,
   RenderResult,
+  TrackLoudnessInfo,
   SceneInfo,
   SetNotesResult,
   SessionClipInfo,
@@ -71,6 +72,7 @@ import type {
 } from './dtos.js';
 import { badInput, sdkRejected, staleReference, wrongType } from './errors.js';
 import { assertValidClipProps } from './handlers/clip-props.js';
+import { measureRenderedTrack, type DecodedAudio } from './handlers/track-loudness.js';
 import { mixerRangesOf, validateMixerPatch } from './handlers/mixer.js';
 import { assertValidReceivingNote } from './transforms/chains.js';
 import {
@@ -646,6 +648,17 @@ function noteToDTO(note: NoteModel): NoteDTO {
   return out;
 }
 
+/** The fake's default render: a mono 1 kHz sine at amplitude 0.5 (peak -6.02, RMS -9.03 dBFS). */
+function defaultSine(seconds: number): DecodedAudio {
+  const sampleRate = 48_000;
+  const length = Math.max(1, Math.round(seconds * sampleRate));
+  const samples = new Float32Array(length);
+  for (let i = 0; i < length; i += 1) {
+    samples[i] = 0.5 * Math.sin((2 * Math.PI * 1000 * i) / sampleRate);
+  }
+  return { channels: [samples], sampleRate };
+}
+
 export class FakeLiveBridge implements LiveBridge {
   #song: SongModel;
   /** Private monotonic identities prevent an opaque ref from silently retargeting. */
@@ -665,6 +678,10 @@ export class FakeLiveBridge implements LiveBridge {
   readonly #missingFiles = new Set<string>();
   readonly #unloadableFiles = new Set<string>();
   readonly #audioLengths = new Map<string, number>();
+  /** Audio a test installed for a track's render; absent tracks render a default sine. */
+  readonly #renderAudio = new Map<string, DecodedAudio>();
+  /** Rendered temp files `analyzeTrackLoudness` has deleted, for tests to assert on. */
+  readonly #deletedRenders: string[] = [];
   /** The track a test selected; a new track goes after it (Live's rule), else it is appended. */
   #selectedTrack: TrackModel | null = null;
   /**
@@ -2101,6 +2118,22 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   /**
+   * Install the audio the fake "renders" for a track, so `analyzeTrackLoudness` measures a
+   * known buffer. Pass `null` to go back to the default (a 1 kHz sine at amplitude 0.5,
+   * 48 kHz, mono, as long as the requested range at the Set tempo, capped at 10 s).
+   */
+  setRenderAudio(trackId: TrackId, audio: DecodedAudio | null): void {
+    const { track } = this.#resolveTrack(trackId);
+    if (audio === null) this.#renderAudio.delete(track.name);
+    else this.#renderAudio.set(track.name, audio);
+  }
+
+  /** Paths of the rendered temp files `analyzeTrackLoudness` has deleted, in order. */
+  get deletedRenderPaths(): readonly string[] {
+    return this.#deletedRenders;
+  }
+
+  /**
    * Make this path pass `checkAudioFile` (the host cannot stat it) but be refused by
    * `loadSample` with SDK_REJECTED, as Live refused a missing file in the regression run.
    */
@@ -2380,6 +2413,24 @@ export class FakeLiveBridge implements LiveBridge {
     const safeName = track.name.replace(/[^a-zA-Z0-9_-]+/g, '_');
     const path = `/tmp/loophole/render/${safeName}_${String(startBeat)}-${String(endBeat)}.wav`;
     return Promise.resolve({ path, track: track.name });
+  }
+
+  async analyzeTrackLoudness(
+    id: TrackId,
+    startBeat: number,
+    endBeat: number,
+  ): Promise<TrackLoudnessInfo> {
+    // Same refusals as renderTrack (they run first, so nothing is "rendered" for a MIDI track).
+    const render = await this.renderTrack(id, startBeat, endBeat);
+    const durationSeconds = Math.min(10, ((endBeat - startBeat) * 60) / this.#song.tempo);
+    return measureRenderedTrack(
+      render,
+      () => Promise.resolve(this.#renderAudio.get(render.track) ?? defaultSine(durationSeconds)),
+      (path) => {
+        this.#deletedRenders.push(path);
+        return Promise.resolve();
+      },
+    );
   }
 
   // --- transaction (one call = one undo, with rollback) ---

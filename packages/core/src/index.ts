@@ -49,6 +49,7 @@ export type {
   NoteDTO,
   PopulatedClipInfo,
   RenderResult,
+  TrackLoudnessInfo,
   ScaleInfo,
   SceneInfo,
   SetNotesResult,
@@ -295,6 +296,10 @@ export type {
   GainStageProposedTrim,
   GainStageSilence,
 } from './handlers/gain-stage-doctor.js';
+
+// Track loudness measurement shared by the adapter and the fake bridge.
+export { measureRenderedTrack } from './handlers/track-loudness.js';
+export type { DecodeAudioFile, DecodedAudio, RemoveFile } from './handlers/track-loudness.js';
 
 // Session-to-Song Builder.
 export { runSessionToSong } from './handlers/session-to-song.js';

@@ -550,6 +550,28 @@ export interface RenderResult {
 }
 
 /**
+ * Result of {@link import("./live-bridge.js").LiveBridge.analyzeTrackLoudness}: the level of a
+ * track's PRE-FX render (before devices and the fader). Levels are dBFS; silence reports the
+ * -120 dBFS floor with a 0 dB crest and `silent: true`.
+ */
+export interface TrackLoudnessInfo {
+  readonly track: string;
+  readonly peakDb: number;
+  readonly rmsDb: number;
+  /** Crest factor in dB (`peakDb - rmsDb`). */
+  readonly crestDb: number;
+  /** True when every sample is zero (or there are none). */
+  readonly silent: boolean;
+  readonly channelCount: number;
+  readonly sampleRate: number;
+  /** Samples in the longest channel. */
+  readonly samplesPerChannel: number;
+  readonly durationSeconds: number;
+  /** False when the host refused to delete the rendered temp file. */
+  readonly tempFileDeleted: boolean;
+}
+
+/**
  * Arguments for creating an audio clip on the Arrangement timeline by file
  * reference, mirroring `AudioTrack.createAudioClip({ filePath, startTime, duration })`.
  * `startTime` is the arrangement position in beats and `duration` is the clip length

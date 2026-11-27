@@ -173,6 +173,7 @@ export const EXPECTED_TOOL_NAMES = [
   'live_get_chain_mixer',
   'live_list_scenes',
   'live_list_cue_points',
+  'live_analyze_track_loudness',
   'live_set_tempo',
   'live_set_track_props',
   'live_set_mixer',

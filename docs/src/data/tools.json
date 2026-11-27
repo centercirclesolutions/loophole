@@ -1,5 +1,52 @@
 [
   {
+    "name": "live_analyze_track_loudness",
+    "title": "Analyze track loudness",
+    "description": "Measure the loudness of one audio track's PRE-FX audio over a beat range (startBeat..endBeat, same bounds as live_render_track): peak dBFS, RMS dBFS, crest factor in dB, sample count and duration, channel count, and a silent flag (true when every sample is zero). The audio is rendered to a temp file, measured and deleted, and the Set is not changed, so there is nothing to undo. The level is taken BEFORE the track's devices and BEFORE the fader, so it is the source level, not what reaches the master. Audio tracks only: a MIDI, return or main track is refused with WRONG_TYPE before anything is rendered. Live 12.4.25 does not normalize the render, so the levels are the track as recorded. Optionally pass targetRmsDb (for example -18) to also get suggestedFaderDb, the fader level (dB, from the fader curve measured in Live 12.4.25) that would put the track's RMS on that target if nothing after the render point changed its level; it is clamped to the fader range, and it is null for a silent track or a volume parameter outside the measured 0..1 range. That suggestion ignores track devices and the current fader position. Apply it with live_set_mixer volumeDb.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "startBeat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Non-negative position in beats"
+        },
+        "endBeat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Non-negative position in beats"
+        },
+        "targetRmsDb": {
+          "description": "Optional target RMS level in dBFS (-80..0, for example -18). When set, the result also carries a suggested fader level. The measurement is pre-FX and pre-fader, so the suggestion assumes the signal reaches the fader unchanged by the track devices.",
+          "type": "number",
+          "minimum": -80,
+          "maximum": 0
+        }
+      },
+      "required": [
+        "trackId",
+        "startBeat",
+        "endBeat"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_batch",
     "title": "Apply several edits in one transaction",
     "description": "Apply up to 64 edits in one transaction, in order. Each op is { op, ...the same fields as the single tool }: set_param (live_set_param: paramId plus one of value, label, reset), set_tempo (bpm), set_track_props (trackId, props), set_notes (clipId, notes), set_mixer (live_set_mixer: trackId plus volume, panning, sends), set_clip_props (clipId, props), rename_scene (sceneId, name), rename_cue_point (cuePointId, name) and delete_clip (clipId, destructive). Ops that create objects (tracks, clips, scenes, devices) are not allowed. Undo: two set_param edits in one batch were one undo step in Live; other op types are not verified, and Live records each track property written by set_track_props as its own undo step (proven for a single call), so a batch containing set_track_props can need several undos. Every op is validated before anything is written, so one bad op fails the whole batch with no change and the error names the op index (zero-based: the first op is index 0). A clip cannot be deleted twice in a batch, nor written to by another op of the same batch. If Live itself rejects a write after validation, the batch may be partly applied. Returns { applied, results } in op order.",
@@ -1164,7 +1211,7 @@
   {
     "name": "live_get_mixer",
     "title": "Get mixer",
-    "description": "Read the mixer of one track reference (regular, return or main), or of every track when trackId is omitted: regular tracks, then return tracks, then the main track. Each entry has trackId, name, role (track / return / main), volume and panning ({ paramId, value, min, max, defaultValue }), and sends (each with index, paramId, value, min, max and the returnTrackId and returnTrackName it feeds). Values are Live internal units, not dB. Send i feeding return i is how Live orders them but the SDK does not state it. The main track has no sends. Without trackId the regular tracks come in pages (offset and limit; a page also shrinks to stay under the result size cap) and every return track and the main track are always included, so they are never cut. The result has totalTracks, regularTotal, offset, returned and nextOffset (null on the last page), and the summary says how to fetch the next page. Write with live_set_mixer, or pass any paramId to live_set_param.",
+    "description": "Read the mixer of one track reference (regular, return or main), or of every track when trackId is omitted: regular tracks, then return tracks, then the main track. Each entry has trackId, name, role (track / return / main), volume and panning ({ paramId, value, min, max, defaultValue }), and sends (each with index, paramId, value, min, max and the returnTrackId and returnTrackName it feeds). Values are Live internal units, not dB, except volumeDb: volume also carries volumeDb, the fader level in dB (null means -Infinity, value 0), from the fader curve measured in Live 12.4.25 on 2026-11-26 (accurate to about 0.05 dB down to -48 dB, extrapolated below). ONLY TRACK VOLUME WAS MEASURED: volumeDb is also given for return and main tracks when their volume has the same 0..1 range, but that is an assumption, not a measurement. Sends have no dB. Send i feeding return i is how Live orders them but the SDK does not state it. The main track has no sends. Without trackId the regular tracks come in pages (offset and limit; a page also shrinks to stay under the result size cap) and every return track and the main track are always included, so they are never cut. The result has totalTracks, regularTotal, offset, returned and nextOffset (null on the last page), and the summary says how to fetch the next page. Write with live_set_mixer, or pass any paramId to live_set_param.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1765,7 +1812,7 @@
   {
     "name": "live_set_mixer",
     "title": "Set mixer",
-    "description": "Set volume, panning and / or send levels of one track reference (regular, return or main). Values are Live internal units; read each range with live_get_mixer. Every value and send index is validated before any write, so a bad value or a send index that does not exist changes nothing. One call is ONE undo step however many values it writes (volume, pan and two sends reverted with a single undo; proven in Live 12.4.25). Returns the post-write mixer of that track.",
+    "description": "Set volume, panning and / or send levels of one track reference (regular, return or main). Values are Live internal units; read each range with live_get_mixer. Volume can instead be given as volumeDb (fader dB, converted with the curve measured on track volume in Live 12.4.25; refused together with volume, and refused when the track volume range is not 0..1). Every value and send index is validated before any write, so a bad value or a send index that does not exist changes nothing. One call is ONE undo step however many values it writes (volume, pan and two sends reverted with a single undo; proven in Live 12.4.25). Returns the post-write mixer of that track; its volume has the resulting internal value and volumeDb.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1776,6 +1823,10 @@
         },
         "volume": {
           "description": "Volume in Live internal units (see live_get_mixer min and max)",
+          "type": "number"
+        },
+        "volumeDb": {
+          "description": "Volume as a fader level in dB, instead of volume (give one, not both). From the fader curve measured on track volume in Live 12.4.25: above +6 dB clamps to the top (1.0), very low dB clamps toward 0. For -Infinity pass volume 0.",
           "type": "number"
         },
         "panning": {

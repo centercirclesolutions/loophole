@@ -782,6 +782,40 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
       },
     ],
   },
+  live_analyze_track_loudness: {
+    valid: { trackId: TRACK_REFERENCE, startBeat: 0, endBeat: 8, targetRmsDb: -18 },
+    invalid: [
+      {
+        label: 'an endBeat equal to startBeat (refine)',
+        args: { trackId: TRACK_REFERENCE, startBeat: 4, endBeat: 4 },
+        expectedPath: ['endBeat'],
+      },
+      {
+        label: 'a negative startBeat',
+        args: { trackId: TRACK_REFERENCE, startBeat: -1, endBeat: 8 },
+        expectedPath: ['startBeat'],
+      },
+      {
+        label: 'a targetRmsDb above 0 dBFS',
+        args: { trackId: TRACK_REFERENCE, startBeat: 0, endBeat: 8, targetRmsDb: 3 },
+        expectedPath: ['targetRmsDb'],
+      },
+      {
+        label: 'a non-finite targetRmsDb',
+        args: {
+          trackId: TRACK_REFERENCE,
+          startBeat: 0,
+          endBeat: 8,
+          targetRmsDb: Number.NaN,
+        },
+        expectedPath: ['targetRmsDb'],
+      },
+      {
+        label: 'a legacy positional trackId',
+        args: { trackId: 'track:2', startBeat: 0, endBeat: 8 },
+      },
+    ],
+  },
   live_render_track: {
     valid: { trackId: TRACK_REFERENCE, startBeat: 0, endBeat: 8 },
     invalid: [

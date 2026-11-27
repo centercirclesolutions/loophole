@@ -45,6 +45,7 @@
  * The code is typed against the real v1.0.0-beta.0 `.d.mts`.
  */
 
+import { decodeAudioFile, removeFile } from './audio-file.js';
 import {
   AudioClip,
   AudioTrack,
@@ -94,6 +95,8 @@ import {
   type ParamId,
   type PopulatedClipInfo,
   type RenderResult,
+  type TrackLoudnessInfo,
+  measureRenderedTrack,
   type DeviceSummary,
   type SceneId,
   type SceneInfo,
@@ -1241,6 +1244,17 @@ export class AbletonLiveBridge implements LiveBridge {
       const path = await this.#context.resources.renderPreFxAudio(track, startBeat, endBeat);
       return { path, track: track.name };
     });
+  }
+
+  async analyzeTrackLoudness(
+    id: TrackId,
+    startBeat: number,
+    endBeat: number,
+  ): Promise<TrackLoudnessInfo> {
+    // renderTrack validates the bounds and refuses a non-audio track before it renders. The
+    // decode and delete run after the queue slot is released, so they never hold up writes.
+    const render = await this.renderTrack(id, startBeat, endBeat);
+    return measureRenderedTrack(render, decodeAudioFile, removeFile);
   }
 
   // --- transaction grouping (one call = one undo, sync callback contract) ---

@@ -59,6 +59,7 @@ import type {
   NoteDTO,
   PopulatedClipInfo,
   RenderResult,
+  TrackLoudnessInfo,
   SceneInfo,
   SetNotesResult,
   SongOverview,
@@ -607,6 +608,19 @@ export interface LiveBridge {
    *   `SDK_REJECTED` if the host cannot render this track.
    */
   renderTrack(trackId: TrackId, startBeat: number, endBeat: number): Promise<RenderResult>;
+
+  /**
+   * Render an AUDIO track's pre-FX audio over a beat range, decode and measure it (peak,
+   * RMS, crest, duration), and delete the rendered temp file. Reads only: no undo step,
+   * nothing in the Set changes. Same bounds rules and errors as {@link LiveBridge.renderTrack}
+   * (a MIDI, return or main track is `WRONG_TYPE`, raised before any render). The level is
+   * measured before the track's devices and fader. Backs `live_analyze_track_loudness`.
+   */
+  analyzeTrackLoudness(
+    trackId: TrackId,
+    startBeat: number,
+    endBeat: number,
+  ): Promise<TrackLoudnessInfo>;
 
   // --- transaction grouping ---
 

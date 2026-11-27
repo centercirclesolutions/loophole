@@ -54,6 +54,7 @@ import { deleteDeviceTool } from './structure/delete-device.tool.js';
 import { duplicateDeviceTool } from './structure/duplicate-device.tool.js';
 import { batchTool } from './batch/batch.tool.js';
 import { renderTrackTool } from './render/render-track.tool.js';
+import { analyzeTrackLoudnessTool } from './render/analyze-track-loudness.tool.js';
 
 export { registerTool } from './registry.js';
 
@@ -75,6 +76,7 @@ export function collectTools(): readonly ToolModule[] {
     getChainMixerTool,
     listScenesTool,
     listCuePointsTool,
+    analyzeTrackLoudnessTool,
     // writes
     setTempoTool,
     setTrackPropsTool,
