@@ -64,6 +64,7 @@ export type {
   TrackQuery,
   TrackRef,
   TrackRole,
+  WarpMarkerInfo,
   WarpModeName,
 } from './dtos.js';
 

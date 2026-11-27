@@ -109,6 +109,7 @@ import {
   type TrackId,
   type TrackDeviceParamInfo,
   type TrackDetail,
+  type WarpMarkerInfo,
   type TrackInfo,
   type TrackKind,
   type TrackMatch,
@@ -458,6 +459,16 @@ export class AbletonLiveBridge implements LiveBridge {
     // clipInfo never returns the 'empty' kind for a resolved clip.
     if (info.kind === 'empty') throw wrongType(id, 'clip');
     return info;
+  }
+
+  getWarpMarkers(id: ClipId): readonly WarpMarkerInfo[] {
+    const { clip } = this.#resolver.resolveClip(id);
+    if (!(clip instanceof AudioClip)) throw wrongType(id, 'audio clip');
+    // AudioClip.warpMarkers is a sync snapshot of { sampleTime, beatTime } pairs.
+    return clip.warpMarkers.map((marker) => ({
+      sampleTime: sdkNumber(marker.sampleTime),
+      beatTime: sdkNumber(marker.beatTime),
+    }));
   }
 
   getNotes(id: ClipId): readonly NoteDTO[] {

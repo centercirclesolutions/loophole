@@ -1153,7 +1153,7 @@
   {
     "name": "live_get_clip",
     "title": "Get clip",
-    "description": "Read one clip reference (Session or Arrangement): location, kind (midi / audio), name, color, muted, looping, start and end beats, length, loop start and end, and the end marker. A Session clip also returns its slotId and sceneIndex. An audio clip also returns warping, warpMode (beats, tones, texture, repitch, complex, complex-pro, or unknown for a mode this server does not recognise) and warpMarkerCount. Notes are not included: use live_get_notes.",
+    "description": "Read one clip reference (Session or Arrangement): location, kind (midi / audio), name, color, muted, looping, start and end beats, length, loop start and end, and the start and end markers (the content bounds inside the clip, in beats). A Session clip also returns its slotId and sceneIndex. An audio clip also returns warping, warpMode (beats, tones, texture, repitch, complex, complex-pro, or unknown for a mode this server does not recognise), warpMarkerCount and warpMarkers: each marker pairs sampleTime (a position in the source audio) with beatTime (its position in the clip, in beats), so evenly spaced pairs mean a constant tempo and the spacing gives the loop native tempo. At most 200 markers are listed (warpMarkersTruncated says when more exist); pass includeWarpMarkers false to leave them out. Notes are not included: use live_get_notes.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1161,6 +1161,10 @@
           "type": "string",
           "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
           "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+        },
+        "includeWarpMarkers": {
+          "description": "Audio clips only: list the warp markers (default true). Pass false to skip them for a clip with many.",
+          "type": "boolean"
         }
       },
       "required": [

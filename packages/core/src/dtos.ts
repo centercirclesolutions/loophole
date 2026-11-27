@@ -282,6 +282,12 @@ interface ClipInfoBase {
    * through the port.
    */
   readonly endMarker: number;
+  /**
+   * Clip content start marker in beats (mirrors `Clip.startMarker`, a read-only SDK
+   * getter), in the same units as `endMarker` and the loop bounds. For an empty Session
+   * slot this is `0`.
+   */
+  readonly startMarker: number;
   /** Live's numeric color value. */
   readonly color: number;
   readonly muted: boolean;
@@ -299,6 +305,16 @@ interface ClipInfoBase {
    * recreates the clip on the Arrangement timeline.
    */
   readonly filePath?: string;
+}
+
+/**
+ * One warp marker of an audio clip, as the SDK reports it: `sampleTime` is the position in
+ * the source audio and `beatTime` the position in the clip, in beats. The markers pin the
+ * audio to the beat grid; evenly spaced pairs mean a constant tempo.
+ */
+export interface WarpMarkerInfo {
+  readonly sampleTime: number;
+  readonly beatTime: number;
 }
 
 /** An Arrangement clip has no Session-slot metadata. */

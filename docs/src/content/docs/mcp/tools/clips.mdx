@@ -8,8 +8,13 @@ import ToolCategory from '../../../../components/ToolCategory.astro';
 Tools that work at the clip level. `live_list_clips` reports both session slots
 (including empty ones, so the model knows where it can create) and arrangement
 clips, each with the current opaque reference you pass unchanged to the note tools.
-`live_get_clip` reads one clip's geometry and flags, and `live_set_clip_props` changes its
-name, color, muted flag or looping flag.
+`live_get_clip` reads one clip's geometry and flags, including its start and end markers, and
+`live_set_clip_props` changes its name, color, muted flag or looping flag. For an audio clip,
+`live_get_clip` also lists the warp markers: each pairs `sampleTime` (a position in the source
+audio) with `beatTime` (its position in the clip, in beats). Evenly spaced pairs mean the clip
+is warped to a constant tempo, so the spacing tells you an imported loop's native tempo before
+you pick a warp mode with `live_set_audio_warp`. At most 200 markers are listed, with
+`warpMarkersTruncated` set when more exist, and `includeWarpMarkers: false` leaves them out.
 
 <ToolCategory
   names={['live_list_clips', 'live_get_clip', 'live_create_midi_clip', 'live_set_clip_props']}

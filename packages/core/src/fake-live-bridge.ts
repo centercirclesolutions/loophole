@@ -59,6 +59,7 @@ import type {
   SongOverview,
   TrackDeviceParamInfo,
   TrackDetail,
+  WarpMarkerInfo,
   TrackInfo,
   TrackKind,
   TrackMatch,
@@ -142,6 +143,8 @@ interface ClipModel extends IdentityModel {
    * read-only getter, so the fake only reads it.
    */
   endMarker: number;
+  /** Clip content start marker (beats); a missing value reads as 0. */
+  startMarker?: number;
   color: number;
   muted: boolean;
   /** Present only for MIDI clips. */
@@ -151,7 +154,8 @@ interface ClipModel extends IdentityModel {
   /** Audio clips only; a missing value reads as unwarped, `beats`, no markers. */
   warping?: boolean;
   warpMode?: WarpModeName;
-  warpMarkerCount?: number;
+  /** Audio clips only; a missing value reads as no markers. */
+  warpMarkers?: WarpMarkerInfo[];
 }
 
 interface ClipSlotModel extends IdentityModel {
@@ -1620,6 +1624,28 @@ export class FakeLiveBridge implements LiveBridge {
     return this.#clipInfo('arrangement', located.clip);
   }
 
+  getWarpMarkers(id: ClipId): readonly WarpMarkerInfo[] {
+    const clip = this.#resolveClip(id);
+    if (clip.isMidi) throw wrongType(id, 'audio clip');
+    return (clip.warpMarkers ?? []).map((marker) => ({ ...marker }));
+  }
+
+  /**
+   * Test hook: give an audio clip warp markers and, optionally, a start marker. The SDK
+   * exposes both as read-only getters, so the port has no write for them.
+   */
+  setClipWarpData(
+    id: ClipId,
+    data: { readonly warpMarkers?: readonly WarpMarkerInfo[]; readonly startMarker?: number },
+  ): void {
+    const clip = this.#resolveClip(id);
+    if (data.warpMarkers !== undefined) {
+      if (clip.isMidi) throw wrongType(id, 'audio clip');
+      clip.warpMarkers = data.warpMarkers.map((marker) => ({ ...marker }));
+    }
+    if (data.startMarker !== undefined) clip.startMarker = data.startMarker;
+  }
+
   getNotes(id: ClipId): readonly NoteDTO[] {
     const clip = this.#resolveClip(id);
     if (!clip.isMidi) {
@@ -2245,13 +2271,13 @@ export class FakeLiveBridge implements LiveBridge {
       loopStart: loop?.loopStart ?? 0,
       loopEnd: loop?.loopEnd ?? duration,
       endMarker: loop?.endMarker ?? duration,
+      ...(loop === undefined ? {} : { startMarker: loop.startMarker }),
       color: 0,
       muted: false,
       notes: [],
       filePath,
       warping,
       warpMode: 'beats',
-      warpMarkerCount: 0,
     };
   }
 
@@ -2694,6 +2720,7 @@ export class FakeLiveBridge implements LiveBridge {
       loopStart: clip.loopStart,
       loopEnd: clip.loopEnd,
       endMarker: clip.endMarker,
+      startMarker: clip.startMarker ?? 0,
       color: clip.color,
       muted: clip.muted,
     };
@@ -2703,7 +2730,7 @@ export class FakeLiveBridge implements LiveBridge {
           ...base,
           warping: clip.warping ?? false,
           warpMode: clip.warpMode ?? ('beats' as const),
-          warpMarkerCount: clip.warpMarkerCount ?? 0,
+          warpMarkerCount: clip.warpMarkers?.length ?? 0,
           ...(clip.filePath === undefined ? {} : { filePath: clip.filePath }),
         };
     if (location === 'session') {
@@ -2738,6 +2765,7 @@ export class FakeLiveBridge implements LiveBridge {
       loopStart: 0,
       loopEnd: 0,
       endMarker: 0,
+      startMarker: 0,
       color: 0,
       muted: false,
     };

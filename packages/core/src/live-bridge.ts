@@ -65,6 +65,7 @@ import type {
   SongOverview,
   TrackDeviceParamInfo,
   TrackDetail,
+  WarpMarkerInfo,
   TrackInfo,
   TrackKind,
   TrackMatch,
@@ -169,6 +170,17 @@ export interface LiveBridge {
    *   is not a clip (an empty-slot reference is a slot, not a clip).
    */
   getClip(clipId: ClipId): PopulatedClipInfo;
+
+  /**
+   * The warp markers of an audio clip, in the order the SDK lists them: each pairs a
+   * position in the source audio (`sampleTime`) with a position in the clip in beats
+   * (`beatTime`). Synchronous snapshot, no undo step. Backs the warp marker list of
+   * `live_get_clip`.
+   *
+   * @throws BridgeError `STALE_REFERENCE` if the clip is gone, `WRONG_TYPE` if it is a
+   *   MIDI clip.
+   */
+  getWarpMarkers(clipId: ClipId): readonly WarpMarkerInfo[];
 
   /**
    * The MIDI notes of a clip, cloned (the SDK contract is read-array, map,

@@ -195,6 +195,7 @@ export function clipInfo(
     loopStart: clip.loopStart,
     loopEnd: clip.loopEnd,
     endMarker: clip.endMarker,
+    startMarker: clip.startMarker,
     color: sdkNumber(clip.color),
     muted: clip.muted,
   };
@@ -268,6 +269,7 @@ export function emptySlotInfo(slotId: ClipSlotId, sceneIndex: number): ClipInfo 
     loopStart: 0,
     loopEnd: 0,
     endMarker: 0,
+    startMarker: 0,
     color: 0,
     muted: false,
   };

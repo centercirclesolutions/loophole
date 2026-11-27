@@ -489,8 +489,12 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
     ],
   },
   live_get_clip: {
-    valid: { clipId: CLIP_REFERENCE },
+    valid: { clipId: CLIP_REFERENCE, includeWarpMarkers: false },
     invalid: [
+      {
+        label: 'a non-boolean includeWarpMarkers',
+        args: { clipId: CLIP_REFERENCE, includeWarpMarkers: 'no' },
+      },
       { label: 'a slot reference as the clip', args: { clipId: CLIP_SLOT_REFERENCE } },
       { label: 'an unknown key (strict)', args: { clipId: CLIP_REFERENCE, extra: 1 } },
     ],
