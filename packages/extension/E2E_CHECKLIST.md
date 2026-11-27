@@ -149,6 +149,24 @@ Use a disposable Set and save a separate copy before destructive cases.
   beat range or slots you selected. Confirm the Undo menu is unchanged after the click, a take
   lane selection reports its parent track, then delete a sent track and confirm `stale: true`.
   Record what a time selection spanning several tracks actually passes in `selected_lanes`.
+- Track list: with a group track holding two tracks, a return track and an armed track, call
+  `live_list_tracks` and confirm `groupTrackId` and `groupTrackName` on the members, `isGroup` on
+  the group, mute, solo, `mutedViaSolo` (solo one track) and `arm`, and the fader `volumeDb`.
+  Record what a group track reports as `kind`, and whether reading `mute`, `solo` or
+  `mutedViaSolo` on the main track and `arm` on a return track throws (the adapter reads those
+  only where Live has the control; the main track is expected to report null for all three).
+- Take lanes: on a MIDI track and an audio track, show take lanes in Live and call
+  `live_create_take_lane` (with and without a name), `live_list_take_lanes`,
+  `live_rename_take_lane`, `live_create_take_lane_midi_clip` and
+  `live_create_take_lane_audio_clip`. Record what Live names an unnamed lane, whether the Undo
+  menu shows one entry for an unnamed lane and two for a named one, whether the clip appears on
+  the lane, and whether `live_list_clips` also lists it. Then fill the MIDI lane clip with
+  `live_set_notes`, delete a lane clip with `live_delete_clip` (not verified for lane clips), and
+  try a clip that overlaps another on the lane.
+- Clip read and environment: call `live_get_clip` on a warped audio clip and an unwarped one and
+  record the `warpMarkers` (do `sampleTime` and `beatTime` arrive as numbers) and `startMarker`
+  for a clip trimmed at the start. Call `live_get_environment` and confirm `tempDirectory`,
+  `storageDirectory` and `language` and that no user id appears.
 - Progress dialog: call `live_render_track` and `live_analyze_track_loudness` on an audio track
   with a clip, and `live_build_drum_kit` with 8 or more pads, from the MCP client while Live is
   in the foreground and then while it is in the background. Confirm Live shows its progress
