@@ -7,9 +7,9 @@
  * reason, and its entry carries `stale: true` and no name.
  */
 
-import type { ClipEntryKind, TrackKind } from '../dtos.js';
+import type { ClipEntryKind, DeviceType, TrackKind, TrackRole } from '../dtos.js';
 import { isBridgeErrorOfCode } from '../errors.js';
-import type { ClipId, ClipSlotId, SceneId, TrackId } from '../ids.js';
+import type { ChainId, ClipId, ClipSlotId, DeviceId, SceneId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import type { SelectionMenuScope, StoredSelection } from '../selection-store.js';
 
@@ -55,6 +55,34 @@ export interface SelectedScene {
   readonly stale: boolean;
 }
 
+/** A device the user pointed at: a Drum Rack or a Simpler, with where it sits. */
+export interface SelectedDevice {
+  readonly deviceId: DeviceId;
+  readonly name: string | null;
+  readonly type: DeviceType | null;
+  readonly trackId: TrackId | null;
+  readonly track: string | null;
+  readonly trackRole: TrackRole | null;
+  /** The rack chain the device sits in (a Drum Rack pad, for example), or null on the track itself. */
+  readonly chainId: ChainId | null;
+  readonly stale: boolean;
+}
+
+/**
+ * A sample the user pointed at in a Simpler. The sample has no reference of its own: the
+ * Simpler that holds it does, and `samplePath` is that Simpler's current sample.
+ */
+export interface SelectedSample {
+  readonly deviceId: DeviceId;
+  /** The Simpler that holds the sample. */
+  readonly device: string | null;
+  readonly samplePath: string | null;
+  readonly trackId: TrackId | null;
+  readonly track: string | null;
+  readonly chainId: ChainId | null;
+  readonly stale: boolean;
+}
+
 /** `sent: false`: nothing has been sent this session. */
 export interface LastSelectionEmpty {
   readonly sent: false;
@@ -82,6 +110,8 @@ export interface LastSelectionResult {
   readonly track?: SelectedTrack;
   readonly clip?: SelectedClip;
   readonly scene?: SelectedScene;
+  readonly device?: SelectedDevice;
+  readonly sample?: SelectedSample;
 }
 
 export const EMPTY_SELECTION_MESSAGE =
@@ -107,7 +137,10 @@ export async function resolveLastSelection(
     sentAt: new Date(stored.sentAtMs).toISOString(),
     ageSeconds: Math.max(0, Math.round((nowMs - stored.sentAtMs) / 100) / 10),
   };
-  let body: Pick<LastSelectionResult, 'arrangement' | 'clipSlots' | 'track' | 'clip' | 'scene'>;
+  let body: Pick<
+    LastSelectionResult,
+    'arrangement' | 'clipSlots' | 'track' | 'clip' | 'scene' | 'device' | 'sample'
+  >;
 
   switch (stored.kind) {
     case 'arrangement': {
@@ -152,6 +185,19 @@ export async function resolveLastSelection(
       const scene = resolveScene(bridge, stored.sceneId);
       if (scene.stale) reasons.push(`Scene ${scene.sceneId} no longer exists.`);
       body = { scene };
+      break;
+    }
+    case 'device': {
+      const device = resolveDevice(bridge, stored.deviceId);
+      if (device.stale) reasons.push(`Device ${device.deviceId} no longer exists.`);
+      body = { device };
+      break;
+    }
+    case 'sample': {
+      const sample = resolveSample(bridge, stored.deviceId);
+      if (sample.stale)
+        reasons.push(`The Simpler ${sample.deviceId} holding the sample no longer exists.`);
+      body = { sample };
       break;
     }
   }
@@ -240,4 +286,58 @@ function resolveScene(bridge: LiveBridge, sceneId: SceneId): SelectedScene {
   return scene === undefined
     ? { sceneId, name: null, index: null, stale: true }
     : { sceneId, name: scene.name, index, stale: false };
+}
+
+function resolveDevice(bridge: LiveBridge, deviceId: DeviceId): SelectedDevice {
+  try {
+    const target = bridge.getDeviceTarget(deviceId);
+    return {
+      deviceId,
+      name: target.name,
+      type: target.type,
+      trackId: target.trackId,
+      track: target.trackName,
+      trackRole: target.trackRole,
+      chainId: target.chainId,
+      stale: false,
+    };
+  } catch (error) {
+    if (!isStale(error)) throw error;
+    return {
+      deviceId,
+      name: null,
+      type: null,
+      trackId: null,
+      track: null,
+      trackRole: null,
+      chainId: null,
+      stale: true,
+    };
+  }
+}
+
+function resolveSample(bridge: LiveBridge, deviceId: DeviceId): SelectedSample {
+  try {
+    const target = bridge.getDeviceTarget(deviceId);
+    return {
+      deviceId,
+      device: target.name,
+      samplePath: target.samplePath ?? null,
+      trackId: target.trackId,
+      track: target.trackName,
+      chainId: target.chainId,
+      stale: false,
+    };
+  } catch (error) {
+    if (!isStale(error)) throw error;
+    return {
+      deviceId,
+      device: null,
+      samplePath: null,
+      trackId: null,
+      track: null,
+      chainId: null,
+      stale: true,
+    };
+  }
 }

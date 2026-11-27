@@ -106,10 +106,12 @@ import {
   type SceneId,
   type SceneInfo,
   sdkRejected,
+  staleReference,
   type SetNotesResult,
   type SongOverview,
   type TrackId,
   type TrackDeviceParamInfo,
+  type DeviceTarget,
   type EnvironmentInfo,
   type ArrangementClipInfo,
   type TakeLaneId,
@@ -402,6 +404,31 @@ export class AbletonLiveBridge implements LiveBridge {
       trackId: this.#references.issueTrack(track, trackIndex),
       trackKind: trackKind(track),
       occupied: slot.clip !== null,
+    };
+  }
+
+  getDeviceTarget(id: DeviceId): DeviceTarget {
+    const { device, container, track, locator } = this.#resolver.resolveDevice(id);
+    const groupKey = locator[0];
+    const group = this.#allTracks().find(
+      (entry) => entry.track === track && trackLocatorKey(entry.role, entry.index) === groupKey,
+    );
+    if (group === undefined) throw staleReference(id);
+    const samplePath = samplePathOf(device);
+    // A device inside a rack sits in a chain; the chain's locator is the device's own locator
+    // without its last step (the device index).
+    const inChain = container !== track;
+    return {
+      id,
+      name: device.name,
+      type: deviceType(device),
+      trackId: this.#references.issueTrack(track, group.index, group.role),
+      trackName: track.name,
+      trackRole: group.role,
+      chainId: inChain
+        ? this.#references.issueChain(container as unknown as Chain<V>, locator.slice(0, -1))
+        : null,
+      ...(samplePath === undefined ? {} : { samplePath }),
     };
   }
 

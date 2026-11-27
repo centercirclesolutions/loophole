@@ -500,6 +500,24 @@ export interface TrackTarget {
   readonly deviceCount: number;
 }
 
+/**
+ * A device anywhere in a rack tree, with where it sits. Result of
+ * {@link import("./live-bridge.js").LiveBridge.getDeviceTarget}.
+ */
+export interface DeviceTarget {
+  readonly id: DeviceId;
+  readonly name: string;
+  readonly type: DeviceType;
+  /** The track whose device chain holds the device, directly or inside a rack. */
+  readonly trackId: TrackId;
+  readonly trackName: string;
+  readonly trackRole: TrackRole;
+  /** The rack chain the device sits in, or null for a device directly on the track. */
+  readonly chainId: ChainId | null;
+  /** Simpler only: the loaded sample's file path, or null when no sample is loaded. */
+  readonly samplePath?: string | null;
+}
+
 /** The rack a chain belongs to. Result of {@link import("./live-bridge.js").LiveBridge.getChainTarget}. */
 export interface ChainTarget {
   readonly chainId: ChainId;

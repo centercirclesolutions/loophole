@@ -34,22 +34,26 @@ import {
   ClipSlot,
   type ClipSlotSelection,
   DataModelObject,
+  type Device,
   type ExtensionContext,
   type Handle,
   MidiClip,
   MidiTrack,
+  Sample,
   Scene,
+  Simpler,
   TakeLane,
   Track,
 } from '@ableton-extensions/sdk';
 import {
   type ClipId,
   type ClipSlotId,
+  type DeviceId,
   type SceneId,
   type SelectionLane,
   type TrackId,
 } from '@othmanadi/loophole-core';
-import { ReferenceService } from './reference-service.js';
+import { ReferenceService, trackLocatorKey, walkDeviceTree } from './reference-service.js';
 import type { V } from './resolver.js';
 
 /**
@@ -318,6 +322,73 @@ export function sceneIdFromHandle(
   const index = indexByIdentity(scenes, scene);
   const found = scenes[index];
   return found === undefined ? null : references.issueScene(found, index);
+}
+
+/**
+ * Every device of the Set, in a rack tree at any depth and on any track role (regular,
+ * return, main), with the private locator it is issued under. The locator is never sent
+ * over the wire.
+ */
+function* allDevices(
+  context: ExtensionContext<V>,
+): Generator<{ device: Device<V>; locator: readonly number[] }> {
+  const song = context.application.song;
+  const groups: { track: Track<V>; key: number }[] = [
+    ...song.tracks.map((track, index) => ({ track, key: trackLocatorKey('track', index) })),
+    ...song.returnTracks.map((track, index) => ({ track, key: trackLocatorKey('return', index) })),
+    { track: song.mainTrack, key: trackLocatorKey('main', 0) },
+  ];
+  for (const { track, key } of groups) {
+    for (const found of walkDeviceTree(track.devices as never, [key])) {
+      yield { device: found.device as unknown as Device<V>, locator: found.locator };
+    }
+  }
+}
+
+/**
+ * Resolve a right-clicked Drum Rack or Simpler {@link Handle} (the `"DrumRack"` and
+ * `"Simpler"` scopes) to a device reference by finding it in the device trees of every
+ * track, matching exact object identity plus `handle.id`.
+ *
+ * @returns the {@link DeviceId}, or `null` if the device is not found (deleted since the
+ *   click, or on a track the walk cannot reach).
+ */
+export function deviceIdFromHandle(
+  context: ExtensionContext<V>,
+  references: ReferenceService,
+  handle: Handle,
+): DeviceId | null {
+  const target = context.getObjectFromHandle(handle, DataModelObject) as DataModelObject<V>;
+  for (const { device, locator } of allDevices(context)) {
+    if (device === (target as unknown) && device.handle.id === target.handle.id) {
+      return references.issueDeviceAt(device, locator);
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolve a right-clicked {@link Sample} {@link Handle} (the `"Sample"` scope) to the
+ * reference of the Simpler that holds it. The sample has no reference of its own, and
+ * whether `Sample.parent` is that Simpler is not relied on: every Simpler's `sample` is
+ * compared to the right-clicked one by identity plus `handle.id`.
+ *
+ * @returns the Simpler's {@link DeviceId}, or `null` if no Simpler holds the sample now.
+ */
+export function simplerIdFromSampleHandle(
+  context: ExtensionContext<V>,
+  references: ReferenceService,
+  handle: Handle,
+): DeviceId | null {
+  const sample = context.getObjectFromHandle(handle, Sample);
+  for (const { device, locator } of allDevices(context)) {
+    if (!(device instanceof Simpler)) continue;
+    const held = device.sample;
+    if (held !== null && held === sample && held.handle.id === sample.handle.id) {
+      return references.issueDeviceAt(device, locator);
+    }
+  }
+  return null;
 }
 
 /**

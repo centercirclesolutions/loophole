@@ -41,6 +41,7 @@
 import type {
   ArrangementClipInfo,
   TakeLaneInfo,
+  DeviceTarget,
   EnvironmentInfo,
   ChainMixerInfo,
   ChainTarget,
@@ -264,6 +265,17 @@ export interface LiveBridge {
    *   not a chain.
    */
   getChainMixer(chainId: ChainId): Promise<ChainMixerInfo>;
+
+  /**
+   * A device anywhere in a rack tree as a read target: its name and type, the track that
+   * holds it, the chain it sits in (null on the track itself), and for a Simpler its sample
+   * path. Lets a caller that holds only a device reference (for example the "Send to
+   * Loophole" selection) say what it points at. Synchronous, no undo step.
+   *
+   * @throws BridgeError `STALE_REFERENCE` if the device is gone, `WRONG_TYPE` if the id is
+   *   not a device.
+   */
+  getDeviceTarget(deviceId: DeviceId): DeviceTarget;
 
   /**
    * Check an audio file path the way the audio calls do (absolute, allowed extension, no

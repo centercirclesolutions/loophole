@@ -13,7 +13,7 @@
  * sequence number starts again at 1.
  */
 
-import type { ClipId, ClipSlotId, SceneId, TrackId } from './ids.js';
+import type { ClipId, ClipSlotId, DeviceId, SceneId, TrackId } from './ids.js';
 
 /** The context-menu scopes Send to Loophole is registered on. */
 export type SelectionMenuScope =
@@ -25,7 +25,10 @@ export type SelectionMenuScope =
   | 'MidiTrack'
   | 'AudioClip'
   | 'MidiClip'
-  | 'Scene';
+  | 'Scene'
+  | 'DrumRack'
+  | 'Simpler'
+  | 'Sample';
 
 /** One lane of an Arrangement time selection: a track, or one take lane of a track. */
 export interface SelectionLane {
@@ -53,7 +56,19 @@ export type SelectionRecordInput =
     }
   | { readonly kind: 'track'; readonly menuScope: SelectionMenuScope; readonly trackId: TrackId }
   | { readonly kind: 'clip'; readonly menuScope: SelectionMenuScope; readonly clipId: ClipId }
-  | { readonly kind: 'scene'; readonly menuScope: SelectionMenuScope; readonly sceneId: SceneId };
+  | { readonly kind: 'scene'; readonly menuScope: SelectionMenuScope; readonly sceneId: SceneId }
+  /** A Drum Rack or a Simpler right-clicked in a device chain. */
+  | { readonly kind: 'device'; readonly menuScope: SelectionMenuScope; readonly deviceId: DeviceId }
+  /**
+   * A sample right-clicked in a Simpler. The record holds the Simpler that owns it; the
+   * sample itself has no reference of its own, so a later read reports the Simpler's
+   * current sample.
+   */
+  | {
+      readonly kind: 'sample';
+      readonly menuScope: SelectionMenuScope;
+      readonly deviceId: DeviceId;
+    };
 
 /** A recorded selection: the input plus a monotonically increasing sequence and the click time. */
 export type StoredSelection = SelectionRecordInput & {

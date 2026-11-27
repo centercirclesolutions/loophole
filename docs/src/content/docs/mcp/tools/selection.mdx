@@ -17,7 +17,8 @@ In Live, right-click and choose **Send to Loophole** on any of these:
 
 - an Arrangement time selection on an audio or MIDI track (the beat range and the selected tracks),
 - a selection of Session clip slots, or a single clip slot,
-- a clip, a track or a scene.
+- a clip, a track or a scene,
+- a Drum Rack or a Simpler (in the device chain), or the sample inside a Simpler.
 
 A click replaces the previous selection and adds 1 to `sequence`. It writes nothing to the Set,
 so it is not an undo step. The SDK offers no non-modal notice, so Live shows no confirmation;
@@ -25,13 +26,19 @@ call the tool to see what was stored.
 
 ## What the tool returns
 
-`kind` is `arrangement`, `clip-slots`, `track`, `clip` or `scene`, and `menuScope` names the menu
+`kind` is `arrangement`, `clip-slots`, `track`, `clip`, `scene`, `device` or `sample`, and `menuScope` names the menu
 that was used. Every selection carries `sequence`, `sentAt` and `ageSeconds`. Then:
 
 - `arrangement` has `startBeat`, `endBeat`, `lengthBeats` and the `tracks` (reference, name, kind;
   a take lane also carries `takeLane`, as it was when sent),
 - `clipSlots` has each slot with its track, scene index and clip (`null` for an empty slot),
-- `track`, `clip` and `scene` hold the one object with its reference and name.
+- `track`, `clip` and `scene` hold the one object with its reference and name,
+- `device` (a Drum Rack or a Simpler) has `deviceId`, `name`, `type` (`drum-rack` or `simpler`), the
+  track it sits on (`trackId`, `track`, `trackRole`) and `chainId` when it sits in a rack chain such
+  as a Drum Rack pad (`null` on the track itself). The `deviceId` works with the device tools,
+- `sample` names the Simpler that holds the sample (`deviceId`, `device`) and that Simpler's current
+  `samplePath`. The SDK gives a sample no reference of its own, so if the user swaps the sample
+  after the click the read reports the new one; load a different one with `live_load_sample`.
 
 References are resolved against the Set on every call. If any no longer resolves (for example a
 track deleted after the click), `stale` is `true`, `staleReasons` says which, and that entry has no

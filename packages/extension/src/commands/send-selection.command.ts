@@ -22,7 +22,9 @@ import {
   arrangementSelectionToLanes,
   clipIdFromHandle,
   clipSlotIdsFromHandles,
+  deviceIdFromHandle,
   sceneIdFromHandle,
+  simplerIdFromSampleHandle,
   trackIdFromHandle,
 } from '../adapter/selection.js';
 import { ReferenceService } from '../adapter/reference-service.js';
@@ -114,6 +116,14 @@ function toRecord(
     case 'scene': {
       const sceneId = sceneIdFromHandle(api, references, arg as Handle);
       return sceneId === null ? null : { kind: 'scene', menuScope, sceneId };
+    }
+    case 'device': {
+      const deviceId = deviceIdFromHandle(api, references, arg as Handle);
+      return deviceId === null ? null : { kind: 'device', menuScope, deviceId };
+    }
+    case 'sample': {
+      const deviceId = simplerIdFromSampleHandle(api, references, arg as Handle);
+      return deviceId === null ? null : { kind: 'sample', menuScope, deviceId };
     }
   }
 }

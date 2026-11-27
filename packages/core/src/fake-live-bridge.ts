@@ -58,6 +58,7 @@ import type {
   SessionClipInfo,
   SongOverview,
   TrackDeviceParamInfo,
+  DeviceTarget,
   EnvironmentInfo,
   TakeLaneInfo,
   TrackDetail,
@@ -1659,6 +1660,39 @@ export class FakeLiveBridge implements LiveBridge {
       trackKind: track.kind,
       occupied: slot.clip !== null,
     };
+  }
+
+  getDeviceTarget(id: DeviceId): DeviceTarget {
+    const { device } = this.#resolveDevice(id);
+    // The device may sit on any track, directly or in a rack chain at any depth.
+    for (const { track, role } of this.#allTracks()) {
+      const chainOf = (list: DeviceModel[], chain: ChainModel | null): DeviceTarget | null => {
+        for (const candidate of list) {
+          if (candidate === device) {
+            return {
+              id,
+              name: device.name,
+              type: deviceTypeOf(device),
+              trackId: this.#referenceFor('track', track),
+              trackName: track.name,
+              trackRole: role,
+              chainId: chain === null ? null : this.#referenceFor('chain', chain),
+              ...(deviceTypeOf(device) === 'simpler'
+                ? { samplePath: device.samplePath ?? null }
+                : {}),
+            };
+          }
+          for (const inner of candidate.chains ?? []) {
+            const found = chainOf(inner.devices, inner);
+            if (found !== null) return found;
+          }
+        }
+        return null;
+      };
+      const found = chainOf(track.devices, null);
+      if (found !== null) return found;
+    }
+    throw staleReference(id);
   }
 
   getChainTarget(id: ChainId): ChainTarget {

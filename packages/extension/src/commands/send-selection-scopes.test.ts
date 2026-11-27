@@ -14,6 +14,14 @@ describe('Send to Loophole scopes', () => {
     expect(scopes).toContain('ClipSlotSelection');
   });
 
+  it('covers the Drum Rack, Simpler and Sample scopes with the shapes the command expects', () => {
+    const byScope = new Map(SEND_SELECTION_SCOPES.map((entry) => [entry.scope, entry]));
+    expect(byScope.get('DrumRack')?.shape).toBe('device');
+    expect(byScope.get('Simpler')?.shape).toBe('device');
+    expect(byScope.get('Sample')?.shape).toBe('sample');
+    expect(SEND_SELECTION_SCOPES).toHaveLength(12);
+  });
+
   it('registers each scope once, with a unique loophole.* command id', () => {
     const scopes = SEND_SELECTION_SCOPES.map((entry) => entry.scope);
     const ids = SEND_SELECTION_SCOPES.map((entry) => entry.commandId);

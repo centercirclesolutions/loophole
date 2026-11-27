@@ -12,7 +12,14 @@ export const SEND_SELECTION_LABEL = 'Send to Loophole';
 
 /** What the scope's command receives, which decides how it is recorded. */
 export type SendSelectionShape =
-  'arrangement-selection' | 'clip-slot-selection' | 'clip-slot' | 'track' | 'clip' | 'scene';
+  | 'arrangement-selection'
+  | 'clip-slot-selection'
+  | 'clip-slot'
+  | 'track'
+  | 'clip'
+  | 'scene'
+  | 'device'
+  | 'sample';
 
 export interface SendSelectionScope {
   readonly scope: SelectionMenuScope;
@@ -42,4 +49,7 @@ export const SEND_SELECTION_SCOPES: readonly SendSelectionScope[] = [
   { scope: 'AudioClip', commandId: 'loophole.selection.send.clip.audio', shape: 'clip' },
   { scope: 'MidiClip', commandId: 'loophole.selection.send.clip.midi', shape: 'clip' },
   { scope: 'Scene', commandId: 'loophole.selection.send.scene', shape: 'scene' },
+  { scope: 'DrumRack', commandId: 'loophole.selection.send.device.drum-rack', shape: 'device' },
+  { scope: 'Simpler', commandId: 'loophole.selection.send.device.simpler', shape: 'device' },
+  { scope: 'Sample', commandId: 'loophole.selection.send.sample', shape: 'sample' },
 ];
