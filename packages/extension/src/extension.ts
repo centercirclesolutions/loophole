@@ -59,6 +59,7 @@ import { register as registerHumanize } from './commands/humanize.command.js';
 import { register as registerGainStageDoctor } from './commands/gain-stage-doctor.command.js';
 import { register as registerSessionToSong } from './commands/session-to-song.command.js';
 import { register as registerSetJanitor } from './commands/set-janitor.command.js';
+import { register as registerSendSelection } from './commands/send-selection.command.js';
 
 /** The API version this extension pins everywhere (matches the adapter's `V`). */
 const API_VERSION = '1.0.0';
@@ -88,6 +89,8 @@ export function activate(activation: ActivationContext): void {
   registerGainStageDoctor(context, bridge, references);
   registerSessionToSong(context, bridge);
   registerSetJanitor(context, bridge);
+  // Not a sixth workflow: the "Send to Loophole" menu action that feeds live_get_last_selection.
+  registerSendSelection(context, bridge, references);
 
   // Start the in-process Streamable HTTP MCP server. Fire and forget: `activate` is
   // synchronous (the SDK's contract), the bind is async, and any

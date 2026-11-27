@@ -97,6 +97,9 @@ import {
   type RenderResult,
   type TrackLoudnessInfo,
   measureRenderedTrack,
+  SelectionStore,
+  type SelectionRecordInput,
+  type StoredSelection,
   type DeviceSummary,
   type SceneId,
   type SceneInfo,
@@ -200,6 +203,8 @@ export class AbletonLiveBridge implements LiveBridge {
   readonly #references: ReferenceService;
   readonly #resolver: Resolver;
   readonly #queue: WriteQueue;
+  /** The user's last "Send to Loophole" selection (memory only; never touches Live). */
+  readonly #selections = new SelectionStore();
   /**
    * Nesting depth of {@link AbletonLiveBridge.transaction}. While > 0, a single
    * mutation does NOT take its own queue slot or open its own `withinTransaction`: the
@@ -1255,6 +1260,14 @@ export class AbletonLiveBridge implements LiveBridge {
     // decode and delete run after the queue slot is released, so they never hold up writes.
     const render = await this.renderTrack(id, startBeat, endBeat);
     return measureRenderedTrack(render, decodeAudioFile, removeFile);
+  }
+
+  recordSelection(input: SelectionRecordInput): StoredSelection {
+    return this.#selections.record(input);
+  }
+
+  peekSelection(): StoredSelection | null {
+    return this.#selections.peek();
   }
 
   // --- transaction grouping (one call = one undo, sync callback contract) ---

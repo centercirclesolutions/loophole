@@ -73,6 +73,11 @@ import type {
 import { badInput, sdkRejected, staleReference, wrongType } from './errors.js';
 import { assertValidClipProps } from './handlers/clip-props.js';
 import { measureRenderedTrack, type DecodedAudio } from './handlers/track-loudness.js';
+import {
+  SelectionStore,
+  type SelectionRecordInput,
+  type StoredSelection,
+} from './selection-store.js';
 import { mixerRangesOf, validateMixerPatch } from './handlers/mixer.js';
 import { assertValidReceivingNote } from './transforms/chains.js';
 import {
@@ -682,6 +687,8 @@ export class FakeLiveBridge implements LiveBridge {
   readonly #renderAudio = new Map<string, DecodedAudio>();
   /** Rendered temp files `analyzeTrackLoudness` has deleted, for tests to assert on. */
   readonly #deletedRenders: string[] = [];
+  /** The "Send to Loophole" selection. A test passes `selectionClock` to control its age. */
+  readonly #selections: SelectionStore;
   /** The track a test selected; a new track goes after it (Live's rule), else it is appended. */
   #selectedTrack: TrackModel | null = null;
   /**
@@ -692,7 +699,11 @@ export class FakeLiveBridge implements LiveBridge {
   #txGroupedWrites = 0;
   #txPropertyWrites = 0;
 
-  constructor(song?: SongModel, options?: { readonly referenceCapacity?: number }) {
+  constructor(
+    song?: SongModel,
+    options?: { readonly referenceCapacity?: number; readonly selectionClock?: () => number },
+  ) {
+    this.#selections = new SelectionStore(options?.selectionClock);
     this.#song = song ?? FakeLiveBridge.#seedModel();
     alignScenesAndSlots(this.#song);
     this.#references = new SessionReferenceRegistry<{ readonly identity: number }>({
@@ -2413,6 +2424,14 @@ export class FakeLiveBridge implements LiveBridge {
     const safeName = track.name.replace(/[^a-zA-Z0-9_-]+/g, '_');
     const path = `/tmp/loophole/render/${safeName}_${String(startBeat)}-${String(endBeat)}.wav`;
     return Promise.resolve({ path, track: track.name });
+  }
+
+  recordSelection(input: SelectionRecordInput): StoredSelection {
+    return this.#selections.record(input);
+  }
+
+  peekSelection(): StoredSelection | null {
+    return this.#selections.peek();
   }
 
   async analyzeTrackLoudness(

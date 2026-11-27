@@ -80,6 +80,7 @@ import type {
   SceneId,
   TrackId,
 } from './ids.js';
+import type { SelectionRecordInput, StoredSelection } from './selection-store.js';
 
 export interface LiveBridge {
   // --- reads: synchronous handle-backed getters, return a snapshot ---
@@ -621,6 +622,18 @@ export interface LiveBridge {
     startBeat: number,
     endBeat: number,
   ): Promise<TrackLoudnessInfo>;
+
+  // --- the user's last "Send to Loophole" selection ---
+
+  /**
+   * Store the selection the user just sent from a context menu, replacing the previous one.
+   * Called by the extension's menu command, never by a tool. Touches only an in-memory store:
+   * no Live call, so no undo step. Returns the stored record with its sequence number.
+   */
+  recordSelection(input: SelectionRecordInput): StoredSelection;
+
+  /** The most recently sent selection, or null if none was sent this session. Pure read. */
+  peekSelection(): StoredSelection | null;
 
   // --- transaction grouping ---
 

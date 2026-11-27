@@ -140,6 +140,7 @@ export {
   sdkRejected,
   staleReference,
   unsupported,
+  withArticle,
   wrongType,
 } from './errors.js';
 export type { BridgeErrorCode } from './errors.js';
@@ -300,6 +301,24 @@ export type {
 // Track loudness measurement shared by the adapter and the fake bridge.
 export { measureRenderedTrack } from './handlers/track-loudness.js';
 export type { DecodeAudioFile, DecodedAudio, RemoveFile } from './handlers/track-loudness.js';
+
+// The "Send to Loophole" selection hand-off.
+export { SelectionStore } from './selection-store.js';
+export type {
+  SelectionLane,
+  SelectionMenuScope,
+  SelectionRecordInput,
+  StoredSelection,
+} from './selection-store.js';
+export { EMPTY_SELECTION_MESSAGE, resolveLastSelection } from './handlers/last-selection.js';
+export type {
+  LastSelectionEmpty,
+  LastSelectionResult,
+  SelectedClip,
+  SelectedScene,
+  SelectedSlot,
+  SelectedTrack,
+} from './handlers/last-selection.js';
 
 // Session-to-Song Builder.
 export { runSessionToSong } from './handlers/session-to-song.js';

@@ -1209,6 +1209,26 @@
     }
   },
   {
+    "name": "live_get_last_selection",
+    "title": "Get last selection",
+    "description": "Read what the user last pointed at with \"Send to Loophole\". The user right-clicks in Live and chooses \"Send to Loophole\" on: an Arrangement time selection (audio or MIDI track), a selection of Session clip slots, a single clip slot, a clip, a track or a scene. Use this to resolve \"this region\", \"these clips\" or \"this track\". The result carries kind (arrangement, clip-slots, track, clip or scene), menuScope, sequence (1 for the first send of this Live session, +1 per send), sentAt, ageSeconds, and the selection with references resolved to current names: for an Arrangement selection startBeat, endBeat and the selected tracks (trackId, name, kind; a take lane also carries takeLane as it was when sent); for clip slots each slotId with its track, scene index and clip (or null if empty); for a track, clip or scene its reference and name. stale is true, with staleReasons, when any reference no longer resolves (the object was deleted after the send); that entry is marked stale and has no name. A selection is a snapshot from the click: the Set may have changed since, so check ageSeconds and sequence before acting on an old one. If nothing was sent this session the result is sent: false with a message telling the user to right-click and choose \"Send to Loophole\"; that is not an error. Read-only, and the Set is not changed. The selection is held in memory only and does not survive restarting Live or reloading the extension.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_get_mixer",
     "title": "Get mixer",
     "description": "Read the mixer of one track reference (regular, return or main), or of every track when trackId is omitted: regular tracks, then return tracks, then the main track. Each entry has trackId, name, role (track / return / main), volume and panning ({ paramId, value, min, max, defaultValue }), and sends (each with index, paramId, value, min, max and the returnTrackId and returnTrackName it feeds). Values are Live internal units, not dB, except volumeDb: volume also carries volumeDb, the fader level in dB (null means -Infinity, value 0), from the fader curve measured in Live 12.4.25 on 2026-11-26 (accurate to about 0.05 dB down to -48 dB, extrapolated below). ONLY TRACK VOLUME WAS MEASURED: volumeDb is also given for return and main tracks when their volume has the same 0..1 range, but that is an assumption, not a measurement. Sends have no dB. Send i feeding return i is how Live orders them but the SDK does not state it. The main track has no sends. Without trackId the regular tracks come in pages (offset and limit; a page also shrinks to stay under the result size cap) and every return track and the main track are always included, so they are never cut. The result has totalTracks, regularTotal, offset, returned and nextOffset (null on the last page), and the summary says how to fetch the next page. Write with live_set_mixer, or pass any paramId to live_set_param.",

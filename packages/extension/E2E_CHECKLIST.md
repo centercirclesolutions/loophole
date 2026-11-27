@@ -143,6 +143,12 @@ For each attempt, record:
 
 Use a disposable Set and save a separate copy before destructive cases.
 
+- Send to Loophole: for each scope (audio and MIDI Arrangement selection, a multi-slot Session
+  selection, a single slot, clip, track and scene), confirm the entry appears in the right-click
+  menu and that `live_get_last_selection` returns it with `sequence` +1, correct names, and the
+  beat range or slots you selected. Confirm the Undo menu is unchanged after the click, a take
+  lane selection reports its parent track, then delete a sent track and confirm `stale: true`.
+  Record what a time selection spanning several tracks actually passes in `selected_lanes`.
 - Scale Lock: confirm selected MIDI notes change as previewed, then record the actual undo entry.
 - Humanize: confirm timing, velocity, and probability stay within the shown limits, then record
   the actual undo entry.

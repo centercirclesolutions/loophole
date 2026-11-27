@@ -127,7 +127,14 @@ can and cannot do today:
   transaction, then each structural deletion gets its own transaction. It cannot relink missing
   samples, consolidate the project folder, or fix automation.
 
-All five are **user-invoked only**: nothing runs unless you pick it from the menu. The
+All five are **user-invoked only**: nothing runs unless you pick it from the menu.
+
+A sixth menu entry, **Send to Loophole**, is not a workflow. The SDK has no getter for what is
+selected in Live, but a context-menu command receives the selection it was invoked on. Right-click
+an Arrangement time selection (audio or MIDI track), a selection of Session clip slots, a single
+clip slot, a clip, a track or a scene, and choose **Send to Loophole**. The extension keeps that one
+selection in memory (it writes nothing to the Set, so it is not an undo step) and the MCP tool
+`live_get_last_selection` returns it with names resolved, so you can say "this region" to the model. The
 Bridge tools mounted by `activate()` carry their own beta limits (device insertion is
 built-in Live devices only, and there is no automation, CC, clip-gain, or routing API); see
 the [Bridge README](../mcp).

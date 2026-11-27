@@ -199,6 +199,7 @@ export default defineConfig({
                 { label: 'Transport', slug: 'mcp/tools/transport' },
                 { label: 'Batch', slug: 'mcp/tools/batch' },
                 { label: 'Render', slug: 'mcp/tools/render' },
+                { label: 'Selection', slug: 'mcp/tools/selection' },
                 { label: 'Resources', slug: 'mcp/tools/resources' },
               ],
             },

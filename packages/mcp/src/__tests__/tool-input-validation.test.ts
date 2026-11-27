@@ -600,6 +600,10 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
     valid: {},
     invalid: [{ label: 'an unknown key (strict)', args: { limit: 1 } }],
   },
+  live_get_last_selection: {
+    valid: {},
+    invalid: [{ label: 'an unknown key (strict)', args: { sequence: 1 } }],
+  },
   live_create_scene: {
     valid: { index: 1 },
     invalid: [

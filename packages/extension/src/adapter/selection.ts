@@ -38,9 +38,17 @@ import {
   type Handle,
   MidiClip,
   MidiTrack,
-  type Track,
+  Scene,
+  TakeLane,
+  Track,
 } from '@ableton-extensions/sdk';
-import { type ClipId, type TrackId } from '@othmanadi/loophole-core';
+import {
+  type ClipId,
+  type ClipSlotId,
+  type SceneId,
+  type SelectionLane,
+  type TrackId,
+} from '@othmanadi/loophole-core';
 import { ReferenceService } from './reference-service.js';
 import type { V } from './resolver.js';
 
@@ -218,6 +226,98 @@ export function audioTrackSelectionToTargets(
     startBeat: selection.time_selection_start,
     endBeat: selection.time_selection_end,
   };
+}
+
+/**
+ * Map every lane of an {@link ArrangementSelection} to a track reference for the "Send to
+ * Loophole" record. Unlike {@link audioTrackSelectionToTargets} this keeps MIDI tracks, and
+ * a take lane is recorded against its parent track with the lane's index and name. A lane
+ * that is neither a track in `song.tracks` nor a take lane of one is counted in
+ * `unmapped`, not dropped silently. De-duplicates tracks, preserving order.
+ */
+export function arrangementSelectionToLanes(
+  context: ExtensionContext<V>,
+  references: ReferenceService,
+  selection: ArrangementSelection,
+): { lanes: SelectionLane[]; unmapped: number } {
+  const tracks = context.application.song.tracks;
+  const lanes: SelectionLane[] = [];
+  const seen = new Set<string>();
+  let unmapped = 0;
+  for (const laneHandle of selection.selected_lanes) {
+    const lane = context.getObjectFromHandle(laneHandle, DataModelObject) as DataModelObject<V>;
+    if (lane instanceof TakeLane) {
+      const parent = lane.parent;
+      const parentIndex = parent === null ? -1 : indexByIdentity(tracks, parent as Track<V>);
+      const parentTrack = tracks[parentIndex];
+      if (parentTrack === undefined) {
+        unmapped += 1;
+        continue;
+      }
+      const trackId = references.issueTrack(parentTrack, parentIndex);
+      const key = `${trackId}/take/${String(parentTrack.takeLanes.indexOf(lane))}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      lanes.push({
+        trackId,
+        takeLane: { index: parentTrack.takeLanes.indexOf(lane), name: lane.name },
+      });
+      continue;
+    }
+    const index = lane instanceof Track ? indexByIdentity(tracks, lane as Track<V>) : -1;
+    const track = tracks[index];
+    if (track === undefined) {
+      unmapped += 1;
+      continue;
+    }
+    const trackId = references.issueTrack(track, index);
+    if (seen.has(trackId)) continue;
+    seen.add(trackId);
+    lanes.push({ trackId });
+  }
+  return { lanes, unmapped };
+}
+
+/**
+ * Map the clip-slot handles of a {@link ClipSlotSelection} (or a single `"ClipSlot"`
+ * scope handle, passed as a one-element list) to clip-slot references. A handle that is not
+ * a slot of any regular track is counted in `unmapped`. De-duplicates, preserving order.
+ */
+export function clipSlotIdsFromHandles(
+  context: ExtensionContext<V>,
+  references: ReferenceService,
+  handles: readonly Handle[],
+): { slotIds: ClipSlotId[]; unmapped: number } {
+  const tracks = context.application.song.tracks;
+  const slotIds: ClipSlotId[] = [];
+  const seen = new Set<string>();
+  let unmapped = 0;
+  for (const handle of handles) {
+    const located = locateSlot(context, tracks, handle);
+    if (located === null) {
+      unmapped += 1;
+      continue;
+    }
+    const id = references.issueClipSlot(located.slot, located.trackIndex, located.slotIndex);
+    if (!seen.has(id)) {
+      seen.add(id);
+      slotIds.push(id);
+    }
+  }
+  return { slotIds, unmapped };
+}
+
+/** Resolve a right-clicked scene {@link Handle} (the `"Scene"` scope) to a scene reference. */
+export function sceneIdFromHandle(
+  context: ExtensionContext<V>,
+  references: ReferenceService,
+  handle: Handle,
+): SceneId | null {
+  const scene = context.getObjectFromHandle(handle, Scene);
+  const scenes = context.application.song.scenes;
+  const index = indexByIdentity(scenes, scene);
+  const found = scenes[index];
+  return found === undefined ? null : references.issueScene(found, index);
 }
 
 /**
