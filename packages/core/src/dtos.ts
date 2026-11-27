@@ -231,6 +231,23 @@ export interface TrackDetail {
 }
 
 /**
+ * What the host tells an extension about where it runs: the SDK's `Environment`. Each value
+ * is `null` when the host reports none. The user id the host may also know is not part of
+ * the port on purpose: it is undocumented and personal.
+ */
+export interface EnvironmentInfo {
+  /**
+   * Per-extension directory for temporary files, such as intermediate audio. The host may
+   * clean it up between sessions.
+   */
+  readonly tempDirectory: string | null;
+  /** Per-extension directory for persistent state, which survives across Live sessions. */
+  readonly storageDirectory: string | null;
+  /** Live's UI language as an uppercase ISO 639-1 code (`EN`, `DE`, `JA`). */
+  readonly language: string | null;
+}
+
+/**
  * A track match from {@link import("./live-bridge.js").LiveBridge.findTrack}: the
  * minimal `{ name, id, type }` triple the model needs to disambiguate and then
  * address a track. `type` is the concrete track kind.

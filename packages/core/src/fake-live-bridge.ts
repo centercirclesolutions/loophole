@@ -58,6 +58,7 @@ import type {
   SessionClipInfo,
   SongOverview,
   TrackDeviceParamInfo,
+  EnvironmentInfo,
   TrackDetail,
   WarpMarkerInfo,
   TrackInfo,
@@ -696,6 +697,8 @@ export class FakeLiveBridge implements LiveBridge {
   readonly #deletedRenders: string[] = [];
   /** The "Send to Loophole" selection. A test passes `selectionClock` to control its age. */
   readonly #selections: SelectionStore;
+  /** What the fake's host reports about its environment. */
+  readonly #environment: EnvironmentInfo;
   /** The track a test selected; a new track goes after it (Live's rule), else it is appended. */
   #selectedTrack: TrackModel | null = null;
   /**
@@ -708,9 +711,20 @@ export class FakeLiveBridge implements LiveBridge {
 
   constructor(
     song?: SongModel,
-    options?: { readonly referenceCapacity?: number; readonly selectionClock?: () => number },
+    options?: {
+      readonly referenceCapacity?: number;
+      readonly selectionClock?: () => number;
+      /** What `getEnvironment` reports; any key left out keeps the fake's default. */
+      readonly environment?: Partial<EnvironmentInfo>;
+    },
   ) {
     this.#selections = new SelectionStore(options?.selectionClock);
+    this.#environment = {
+      tempDirectory: '/fake-extension/temp',
+      storageDirectory: '/fake-extension/storage',
+      language: 'EN',
+      ...options?.environment,
+    };
     this.#song = song ?? FakeLiveBridge.#seedModel();
     alignScenesAndSlots(this.#song);
     this.#references = new SessionReferenceRegistry<{ readonly identity: number }>({
@@ -1510,6 +1524,10 @@ export class FakeLiveBridge implements LiveBridge {
 
   listTracks(): readonly TrackInfo[] {
     return this.#song.tracks.map((track) => this.#trackInfo(track, 'track'));
+  }
+
+  getEnvironment(): EnvironmentInfo {
+    return { ...this.#environment };
   }
 
   listTrackDetails(): readonly TrackDetail[] {

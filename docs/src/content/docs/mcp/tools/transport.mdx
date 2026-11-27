@@ -1,6 +1,6 @@
 ---
 title: Transport and song tools
-description: Read a one-shot overview of the Set and set the tempo.
+description: Read a one-shot overview of the Set and the extension's environment, and set the tempo.
 ---
 
 import ToolCategory from '../../../../components/ToolCategory.astro';
@@ -8,6 +8,9 @@ import ToolCategory from '../../../../components/ToolCategory.astro';
 Song-level tools. `live_get_song_overview` is the cheap orientation snapshot the
 model takes first: tempo, scale and grid, track and scene and cue counts, and
 the track names with current opaque references. `live_set_tempo` sets the Set tempo. The overview is
-also the read-only `ableton://song` resource.
+also the read-only `ableton://song` resource. `live_get_environment` reports where the extension
+runs: its temp directory (a sanctioned scratch folder for a file you generate before importing it),
+its storage directory, and Live's UI language. Each is `null` when Live reports none. It never
+reports the host's user id.
 
-<ToolCategory names={['live_get_song_overview', 'live_set_tempo']} />
+<ToolCategory names={['live_get_song_overview', 'live_get_environment', 'live_set_tempo']} />

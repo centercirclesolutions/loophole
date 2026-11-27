@@ -52,6 +52,10 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
     valid: {},
     invalid: [{ label: 'an unknown key (strict)', args: { foo: 1 } }],
   },
+  live_get_environment: {
+    valid: {},
+    invalid: [{ label: 'an unknown key (strict)', args: { userId: true } }],
+  },
   live_list_tracks: {
     valid: { offset: 0, limit: 50 },
     invalid: [

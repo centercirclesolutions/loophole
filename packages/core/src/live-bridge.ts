@@ -39,6 +39,7 @@
  */
 
 import type {
+  EnvironmentInfo,
   ChainMixerInfo,
   ChainTarget,
   SlotTarget,
@@ -100,6 +101,13 @@ export interface LiveBridge {
    * track resource.
    */
   listTracks(): readonly TrackInfo[];
+
+  /**
+   * Where the host runs the extension: the temp and storage directories and the Live UI
+   * language, each `null` when the host reports none. Synchronous, no undo step. Backs
+   * `live_get_environment`. It never reports the host's user id.
+   */
+  getEnvironment(): EnvironmentInfo;
 
   /**
    * Every track of the Set, any role, in the order regular tracks, return tracks, main

@@ -41,6 +41,7 @@ export type {
   DeviceParamInfo,
   DeviceSummary,
   DeviceType,
+  EnvironmentInfo,
   GridInfo,
   ListDevicesOptions,
   MixerInfo,

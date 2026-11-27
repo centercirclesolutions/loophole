@@ -108,6 +108,7 @@ import {
   type SongOverview,
   type TrackId,
   type TrackDeviceParamInfo,
+  type EnvironmentInfo,
   type TrackDetail,
   type WarpMarkerInfo,
   type TrackInfo,
@@ -337,6 +338,17 @@ export class AbletonLiveBridge implements LiveBridge {
         sendCount: track.mixer.sends.length,
       }),
     );
+  }
+
+  getEnvironment(): EnvironmentInfo {
+    // Each Environment getter is `string | undefined`. Only these three are read: the host
+    // may also know a user id, which is undocumented and personal, so it is never touched.
+    const environment = this.#context.environment;
+    return {
+      tempDirectory: environment.tempDirectory ?? null,
+      storageDirectory: environment.storageDirectory ?? null,
+      language: environment.language ?? null,
+    };
   }
 
   listTrackDetails(): readonly TrackDetail[] {

@@ -55,6 +55,7 @@ import { duplicateDeviceTool } from './structure/duplicate-device.tool.js';
 import { batchTool } from './batch/batch.tool.js';
 import { renderTrackTool } from './render/render-track.tool.js';
 import { analyzeTrackLoudnessTool } from './render/analyze-track-loudness.tool.js';
+import { getEnvironmentTool } from './song/get-environment.tool.js';
 import { listTracksTool } from './tracks/list-tracks.tool.js';
 import { getLastSelectionTool } from './selection/get-last-selection.tool.js';
 
@@ -69,6 +70,7 @@ export function collectTools(): readonly ToolModule[] {
     // reads
     getSongOverviewTool,
     listTracksTool,
+    getEnvironmentTool,
     findTrackTool,
     listClipsTool,
     getNotesTool,
