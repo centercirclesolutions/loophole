@@ -29,6 +29,23 @@ function volumeParam(info: DeviceParamInfo): Record<string, unknown> {
   return { ...base, volumeDb: Number.isFinite(db) ? Math.round(db * 100) / 100 + 0 : null };
 }
 
+/**
+ * A track's fader and pan as plain numbers: `volume` and `panning` in Live's internal
+ * units, and `volumeDb` (null means -Infinity) when the volume has the measured 0..1 range.
+ * The compact form `live_list_tracks` uses; the full parameter shape is {@link shapeMixer}.
+ */
+export function shapeLevels(mixer: TrackMixerInfo): Record<string, unknown> {
+  const { volume } = mixer;
+  const db = isMeasuredVolumeRange(volume) ? paramValueToDb(volume.value) : undefined;
+  return {
+    volume: volume.value,
+    ...(db === undefined
+      ? {}
+      : { volumeDb: Number.isFinite(db) ? Math.round(db * 100) / 100 + 0 : null }),
+    panning: mixer.panning.value,
+  };
+}
+
 /** One track's mixer: volume, panning, and each send with the return track it feeds. */
 export function shapeMixer(mixer: TrackMixerInfo): Record<string, unknown> {
   return {

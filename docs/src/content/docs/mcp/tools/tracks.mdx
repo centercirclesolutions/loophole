@@ -1,11 +1,18 @@
 ---
 title: Track tools
-description: Find, create, duplicate and delete tracks, and set track properties over MCP.
+description: List, find, create, duplicate and delete tracks, and set track properties over MCP.
 ---
 
 import ToolCategory from '../../../../components/ToolCategory.astro';
 
-Tools that resolve, create, and edit tracks. `live_find_track` turns a human
+Tools that resolve, create, and edit tracks. `live_list_tracks` reads the whole Set at once:
+every regular, return and main track with its mute, solo, muted-via-solo and arm state, the
+group track it sits in, its device count and its fader (volume, `volumeDb` and pan). A control
+Live does not have on a track comes back as `null` (the main track has no mute or solo, and
+return and main tracks have no arm). Regular tracks are paged with `offset` and `limit`; return
+and main tracks are always included. A group track has no kind of its own in the SDK and is
+reported as `audio`, so use `isGroup`. Sends and the return each feeds are in `live_get_mixer`.
+`live_find_track` turns a human
 name into a current opaque session reference. Pass it through unchanged. Naming a freshly created
 track is a separate mutation because the SDK creates first, then configures. Live puts a new
 track after the selected track, so use the returned reference and index. Live records each
@@ -13,5 +20,5 @@ track property as its own undo step. A reference has a role (`track`, `return` o
 `main`); `live_duplicate_track` and `live_delete_track` take regular tracks only.
 
 <ToolCategory
-  names={['live_find_track', 'live_create_track', 'live_duplicate_track', 'live_delete_track', 'live_set_track_props']}
+  names={['live_list_tracks', 'live_find_track', 'live_create_track', 'live_duplicate_track', 'live_delete_track', 'live_set_track_props']}
 />

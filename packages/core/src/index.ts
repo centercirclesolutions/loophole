@@ -54,6 +54,7 @@ export type {
   SceneInfo,
   SetNotesResult,
   SongOverview,
+  TrackDetail,
   TrackInfo,
   TrackDeviceParamInfo,
   TrackKind,

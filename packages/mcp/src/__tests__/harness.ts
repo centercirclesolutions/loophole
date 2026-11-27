@@ -163,6 +163,7 @@ function assertOpaqueReference(value: unknown, path: string): void {
  */
 export const EXPECTED_TOOL_NAMES = [
   'live_get_song_overview',
+  'live_list_tracks',
   'live_find_track',
   'live_list_clips',
   'live_get_notes',

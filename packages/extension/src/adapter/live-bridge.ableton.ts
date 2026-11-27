@@ -108,6 +108,7 @@ import {
   type SongOverview,
   type TrackId,
   type TrackDeviceParamInfo,
+  type TrackDetail,
   type TrackInfo,
   type TrackKind,
   type TrackMatch,
@@ -181,6 +182,18 @@ function gridLabel(grid: GridQuantization): string {
       return 'None';
     default:
       return 'None';
+  }
+}
+
+/**
+ * Read one SDK getter that Live may not offer on every track, returning null when it
+ * throws. Only used for controls whose presence depends on the track's role.
+ */
+function readOrNull<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch {
+    return null;
   }
 }
 
@@ -323,6 +336,45 @@ export class AbletonLiveBridge implements LiveBridge {
         sendCount: track.mixer.sends.length,
       }),
     );
+  }
+
+  listTrackDetails(): readonly TrackDetail[] {
+    const song = this.#resolver.song;
+    const regular = song.tracks;
+    const all = this.#allTracks();
+    // A track is a group when another track names it as its group. One pass over the
+    // regular tracks, comparing by object identity and handle id like every other lookup.
+    const groupOf = (track: Track<V>): { track: Track<V>; index: number } | null => {
+      const group = track.groupTrack;
+      if (group === null) return null;
+      const index = regular.findIndex((t) => t === group && t.handle.id === group.handle.id);
+      return index < 0 ? null : { track: group, index };
+    };
+    const groups = regular.map((track) => groupOf(track));
+    return all.map(({ track, index, role }) => {
+      const group = role === 'track' ? groupOf(track) : null;
+      const isGroup = groups.some((g) => g !== null && g.track === track);
+      // Live has no activator or solo on the main track and no arm on a return or main
+      // track, so those controls are not read there.
+      const hasControls = role !== 'main';
+      const mute = hasControls ? readOrNull(() => track.mute) : null;
+      const solo = hasControls ? readOrNull(() => track.solo) : null;
+      return {
+        id: this.#references.issueTrack(track, index, role),
+        name: track.name,
+        kind: trackKind(track),
+        role,
+        isGroup,
+        mute,
+        solo,
+        mutedViaSolo: hasControls ? readOrNull(() => track.mutedViaSolo) : null,
+        arm: role === 'track' ? readOrNull(() => track.arm) : null,
+        groupTrackId:
+          group === null ? null : this.#references.issueTrack(group.track, group.index, 'track'),
+        groupTrackName: group === null ? null : group.track.name,
+        deviceCount: track.devices.length,
+      };
+    });
   }
 
   getSlotTarget(id: ClipSlotId): SlotTarget {

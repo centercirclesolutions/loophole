@@ -58,6 +58,7 @@ import type {
   SessionClipInfo,
   SongOverview,
   TrackDeviceParamInfo,
+  TrackDetail,
   TrackInfo,
   TrackKind,
   TrackMatch,
@@ -229,6 +230,8 @@ interface TrackModel extends IdentityModel {
   arrangementClips: ClipModel[];
   devices: DeviceModel[];
   mixer: MixerModel;
+  /** Identity of the group track this track sits in (a track of `tracks`); absent outside a group. */
+  groupTrackIdentity?: number;
 }
 
 interface SceneModel extends IdentityModel {
@@ -1503,6 +1506,50 @@ export class FakeLiveBridge implements LiveBridge {
 
   listTracks(): readonly TrackInfo[] {
     return this.#song.tracks.map((track) => this.#trackInfo(track, 'track'));
+  }
+
+  listTrackDetails(): readonly TrackDetail[] {
+    const soloActive = this.#allTracks().some(({ track }) => track.solo);
+    return this.#allTracks().map(({ track, role }) => {
+      const group =
+        track.groupTrackIdentity === undefined
+          ? undefined
+          : this.#song.tracks.find((candidate) => candidate.identity === track.groupTrackIdentity);
+      // Live has no activator, solo or arm on the main track, and no arm on a return track.
+      const hasControls = role !== 'main';
+      return {
+        id: this.#referenceFor('track', track),
+        name: track.name,
+        kind: track.kind,
+        role,
+        isGroup:
+          track.identity !== undefined &&
+          this.#song.tracks.some((other) => other.groupTrackIdentity === track.identity),
+        mute: hasControls ? track.mute : null,
+        solo: hasControls ? track.solo : null,
+        mutedViaSolo: hasControls ? soloActive && !track.solo && !track.mute : null,
+        arm: role === 'track' ? track.arm : null,
+        groupTrackId: group === undefined ? null : this.#referenceFor('track', group),
+        groupTrackName: group === undefined ? null : group.name,
+        deviceCount: track.devices.length,
+      };
+    });
+  }
+
+  /**
+   * Test hook: put a regular track inside a group track (another regular track), or take it
+   * out with `null`. The SDK exposes only the read side (`Track.groupTrack`), so there is no
+   * port method for this.
+   */
+  setTrackGroup(member: TrackId, group: TrackId | null): void {
+    const { track } = this.#resolveTrack(member);
+    if (group === null) {
+      delete track.groupTrackIdentity;
+      return;
+    }
+    const target = this.#resolveTrack(group).track;
+    if (target === track) throw badInput('A track cannot be its own group.');
+    track.groupTrackIdentity = this.#identity(target);
   }
 
   getSlotTarget(id: ClipSlotId): SlotTarget {

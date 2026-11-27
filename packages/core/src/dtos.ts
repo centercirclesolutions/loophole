@@ -200,6 +200,37 @@ export interface TrackInfo {
 }
 
 /**
+ * One track of the Set, any role, as `live_list_tracks` reports it: the state of its
+ * controls, its group, and how many devices it holds. Result of
+ * {@link import("./live-bridge.js").LiveBridge.listTrackDetails}. The mixer levels are not
+ * here: they come from `listMixer`, which returns the tracks in the same order.
+ *
+ * `mute`, `solo` and `mutedViaSolo` are `null` where Live has no such control on the track
+ * (the main track), and `arm` is `null` on a return or main track, which cannot be
+ * record-armed. Nothing is guessed: a value is `null` because the adapter could not read it.
+ */
+export interface TrackDetail {
+  readonly id: TrackId;
+  readonly name: string;
+  /**
+   * Concrete SDK kind. A group track has no kind of its own in the SDK, so the port reports
+   * it as `audio` (see {@link TrackDetail.isGroup}).
+   */
+  readonly kind: TrackKind;
+  readonly role: TrackRole;
+  /** True when at least one other track lists this track as its group. */
+  readonly isGroup: boolean;
+  readonly mute: boolean | null;
+  readonly solo: boolean | null;
+  readonly mutedViaSolo: boolean | null;
+  readonly arm: boolean | null;
+  /** The group track this track sits in, or null for a track outside any group. */
+  readonly groupTrackId: TrackId | null;
+  readonly groupTrackName: string | null;
+  readonly deviceCount: number;
+}
+
+/**
  * A track match from {@link import("./live-bridge.js").LiveBridge.findTrack}: the
  * minimal `{ name, id, type }` triple the model needs to disambiguate and then
  * address a track. `type` is the concrete track kind.

@@ -64,6 +64,7 @@ import type {
   SetNotesResult,
   SongOverview,
   TrackDeviceParamInfo,
+  TrackDetail,
   TrackInfo,
   TrackKind,
   TrackMatch,
@@ -98,6 +99,14 @@ export interface LiveBridge {
    * track resource.
    */
   listTracks(): readonly TrackInfo[];
+
+  /**
+   * Every track of the Set, any role, in the order regular tracks, return tracks, main
+   * track (the order {@link LiveBridge.listMixer} uses), each as a {@link TrackDetail}:
+   * mute, solo, muted-via-solo, arm, group membership and device count. Synchronous
+   * snapshot, no undo step. Backs `live_list_tracks`, which joins it with `listMixer`.
+   */
+  listTrackDetails(): readonly TrackDetail[];
 
   /**
    * A track of ANY role (regular, return or main) as a write target: its kind, role and
