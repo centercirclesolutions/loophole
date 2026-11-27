@@ -39,6 +39,8 @@
  */
 
 import type {
+  ArrangementClipInfo,
+  TakeLaneInfo,
   EnvironmentInfo,
   ChainMixerInfo,
   ChainTarget,
@@ -81,6 +83,7 @@ import type {
   DeviceId,
   ParamId,
   SceneId,
+  TakeLaneId,
   TrackId,
 } from './ids.js';
 import type { SelectionRecordInput, StoredSelection } from './selection-store.js';
@@ -178,6 +181,25 @@ export interface LiveBridge {
    *   is not a clip (an empty-slot reference is a slot, not a clip).
    */
   getClip(clipId: ClipId): PopulatedClipInfo;
+
+  /**
+   * The take lanes of one regular track, in order, each with its clips (a lane clip is an
+   * Arrangement clip with a normal clip reference). An empty array when the track has no
+   * take lanes. Synchronous snapshot, no undo step. Backs `live_list_take_lanes`.
+   *
+   * @throws BridgeError `STALE_REFERENCE`, or `WRONG_TYPE` for a return or main track or an
+   *   id that is not a track.
+   */
+  listTakeLanes(trackId: TrackId): readonly TakeLaneInfo[];
+
+  /**
+   * One take lane with its clips: the same {@link TakeLaneInfo} that
+   * {@link LiveBridge.listTakeLanes} reports for it.
+   *
+   * @throws BridgeError `STALE_REFERENCE` if the lane is gone, `WRONG_TYPE` if the id is not
+   *   a take lane.
+   */
+  getTakeLane(laneId: TakeLaneId): TakeLaneInfo;
 
   /**
    * The warp markers of an audio clip, in the order the SDK lists them: each pairs a
@@ -296,6 +318,51 @@ export interface LiveBridge {
   listMixer(): Promise<readonly TrackMixerInfo[]>;
 
   // --- mutations: async, awaitable, each ONE queued transaction = ONE undo ---
+
+  /**
+   * Append a new empty take lane to a regular track (`Track.createTakeLane`). Without a
+   * name it is one undo step. With a name it is two writes, create then rename, because the
+   * lane exists only after the first; that cannot join a surrounding
+   * {@link LiveBridge.transaction}, so inside one it throws `BAD_INPUT`. Resolves to the new
+   * lane.
+   *
+   * @throws BridgeError `STALE_REFERENCE`, `WRONG_TYPE` for a return or main track.
+   */
+  createTakeLane(trackId: TrackId, name?: string): Promise<TakeLaneInfo>;
+
+  /**
+   * Rename a take lane (`TakeLane.name` setter), one write. Resolves to the lane after the
+   * write.
+   *
+   * @throws BridgeError `STALE_REFERENCE` / `WRONG_TYPE` for a bad `laneId`.
+   */
+  setTakeLaneName(laneId: TakeLaneId, name: string): Promise<TakeLaneInfo>;
+
+  /**
+   * Create an empty MIDI clip on a take lane of a MIDI track (`TakeLane.createMidiClip`),
+   * starting at `startBeat` for `lengthBeats`. One write.
+   *
+   * @throws BridgeError `STALE_REFERENCE`, `WRONG_TYPE` if the lane's track is not a MIDI
+   *   track, `BAD_INPUT` for a bad position or length.
+   */
+  createTakeLaneMidiClip(
+    laneId: TakeLaneId,
+    startBeat: number,
+    lengthBeats: number,
+  ): Promise<ArrangementClipInfo>;
+
+  /**
+   * Create an audio clip from a file on a take lane of an audio track
+   * (`TakeLane.createAudioClip`), with the same argument rules as
+   * {@link LiveBridge.createArrangementAudioClip}. One write.
+   *
+   * @throws BridgeError `STALE_REFERENCE`, `WRONG_TYPE` if the lane's track is not an audio
+   *   track, `BAD_INPUT` for a bad file path or arguments.
+   */
+  createTakeLaneAudioClip(
+    laneId: TakeLaneId,
+    args: CreateAudioClipArgs,
+  ): Promise<ArrangementClipInfo>;
 
   /**
    * Set the Set tempo in BPM. Resolves to the post-write {@link SongOverview} so the

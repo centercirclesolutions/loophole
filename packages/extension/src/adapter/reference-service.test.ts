@@ -16,8 +16,10 @@ type FakeChain = FakeNode & {
   mixer: { volume: FakeNode; panning: FakeNode; sends: FakeNode[] };
 };
 type FakeDevice = FakeNode & { readonly parameters: FakeNode[]; chains?: FakeChain[] };
+type FakeTakeLane = FakeNode & { clips: FakeNode[] };
 type FakeTrack = FakeNode & {
   readonly clipSlots: FakeClipSlot[];
+  takeLanes?: FakeTakeLane[];
   readonly arrangementClips: FakeNode[];
   readonly devices: FakeDevice[];
   readonly mixer: { volume: FakeNode; panning?: FakeNode; sends?: FakeNode[] };
@@ -750,4 +752,78 @@ describe('ReferenceService candidate collectors', () => {
       });
     });
   }
+});
+
+describe('ReferenceService take lanes', () => {
+  function laneFixture(): { track: FakeTrack; lane: FakeTakeLane; clip: FakeNode } {
+    const clip = fakeNode(900n);
+    const lane: FakeTakeLane = { handle: { id: 800n }, clips: [clip] };
+    const track = fakeTrack(41n);
+    track.takeLanes = [lane];
+    return { track, lane, clip };
+  }
+
+  it('issues a take lane reference with its own tag and resolves it to the lane', () => {
+    const { track, lane } = laneFixture();
+    const references = new ReferenceService(fakeContext([track]), tokens(A));
+    const reference = references.issueTakeLane(lane, 0, 0);
+    expect(reference).toBe(`lhref_lane_${A}`);
+    expect(references.resolveTakeLane(reference)).toBe(lane);
+  });
+
+  it('a take lane reference is the wrong kind for a track, and a track reference for a lane', () => {
+    const { track, lane } = laneFixture();
+    const references = new ReferenceService(fakeContext([track]), tokens(A, B));
+    const laneRef = references.issueTakeLane(lane, 0, 0);
+    const trackRef = references.issueTrack(track, 0);
+    expectBridgeError(() => references.resolveTrack(laneRef as never), 'WRONG_TYPE');
+    expectBridgeError(() => references.resolveTakeLane(trackRef as never), 'WRONG_TYPE');
+  });
+
+  it('resolves a clip that sits only on a take lane, and rebases it when the lane moves', () => {
+    const { track, lane, clip } = laneFixture();
+    const other: FakeTakeLane = { handle: { id: 801n }, clips: [] };
+    const references = new ReferenceService(fakeContext([track]), tokens(A, B));
+    const clipRef = references.issueTakeLaneClip(clip, 0, 0, 0);
+    expect(references.resolveClip(clipRef)).toBe(clip);
+    track.takeLanes = [other, lane];
+    expect(references.resolveClip(clipRef)).toBe(clip);
+    expect(references.locatorOf(clipRef)).toEqual([0, 1, 0, 2]);
+  });
+
+  it('a just-created lane clip (index -1) resolves and is rebased', () => {
+    const { track, lane, clip } = laneFixture();
+    const references = new ReferenceService(fakeContext([track]), tokens(A));
+    const clipRef = references.issueTakeLaneClip(clip, 0, 0, -1);
+    expect(references.resolveClip(clipRef)).toBe(clip);
+    expect(references.locatorOf(clipRef)).toEqual([0, 0, 0, 2]);
+    expect(lane.clips).toContain(clip);
+  });
+
+  it('marks a lane and its clips stale once the lane is removed', () => {
+    const { track, lane, clip } = laneFixture();
+    const references = new ReferenceService(fakeContext([track]), tokens(A, B));
+    const laneRef = references.issueTakeLane(lane, 0, 0);
+    const clipRef = references.issueTakeLaneClip(clip, 0, 0, 0);
+    track.takeLanes = [];
+    expectBridgeError(() => references.resolveTakeLane(laneRef), 'STALE_REFERENCE');
+    expectBridgeError(() => references.resolveClip(clipRef), 'STALE_REFERENCE');
+  });
+
+  it('a clip moved off the lane is stale, not found by position', () => {
+    const { track, lane, clip } = laneFixture();
+    const references = new ReferenceService(fakeContext([track]), tokens(A));
+    const clipRef = references.issueTakeLaneClip(clip, 0, 0, 0);
+    lane.clips = [fakeNode(900n)];
+    expectBridgeError(() => references.resolveClip(clipRef), 'STALE_REFERENCE');
+  });
+
+  it('a track double without take lanes still resolves its other clips', () => {
+    const track = fakeTrack(41n);
+    const arrangement = fakeNode(700n);
+    track.arrangementClips.push(arrangement);
+    const references = new ReferenceService(fakeContext([track]), tokens(A));
+    const clipRef = references.issueClip(arrangement, 0, 0);
+    expect(references.resolveClip(clipRef)).toBe(arrangement);
+  });
 });

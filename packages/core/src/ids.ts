@@ -14,6 +14,7 @@ import type {
   DeviceReference,
   ParameterReference,
   SceneReference,
+  TakeLaneReference,
   TrackReference,
 } from './references.js';
 
@@ -25,3 +26,4 @@ export type DeviceId = DeviceReference;
 export type ParamId = ParameterReference;
 export type CuePointId = CuePointReference;
 export type ChainId = ChainReference;
+export type TakeLaneId = TakeLaneReference;

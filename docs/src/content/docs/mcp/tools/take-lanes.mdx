@@ -1,0 +1,40 @@
+---
+title: Take lane tools
+description: List, create and rename take lanes, and put MIDI or audio clips on them.
+---
+
+import ToolCategory from '../../../../components/ToolCategory.astro';
+
+A take lane holds an alternate version of a part under a track's main lane: three bass lines,
+two vocal takes. Writing a variation onto a lane instead of over the existing clip leaves the
+original alone, and the user picks or combines the takes in Live afterwards.
+
+`live_list_take_lanes` reads the lanes of one regular track, each with its name and its clips. A
+track with no take lanes returns an empty list. `live_create_take_lane` appends a lane after the
+existing ones. With no name it is one undo step and Live names the lane. With a name it is two
+writes, create then rename, because the lane exists only after the first one; for that reason a
+name cannot be combined with other edits in one `live_batch`-style transaction.
+`live_rename_take_lane` renames a lane.
+
+`live_create_take_lane_midi_clip` makes an empty MIDI clip on a lane of a MIDI track, and
+`live_create_take_lane_audio_clip` makes an audio clip from a file on a lane of an audio track,
+with the same arguments and rules as `live_create_arrangement_audio_clip`. Adding notes to a MIDI
+clip is a second call (`live_set_notes`) and a second undo step. A lane of the wrong kind of
+track gives `WRONG_TYPE`. A clip that would overlap a clip already on the same lane is refused
+before anything is written or copied, because what Live does with an overlap is not verified.
+
+A clip on a take lane has an ordinary clip reference, so `live_get_clip`, `live_get_notes`,
+`live_set_notes`, `live_set_clip_props` and `live_set_audio_warp` work on it. Two things are not
+verified in Live yet: whether a lane clip also appears in `live_list_clips` for its track (use
+`live_list_take_lanes` to see what is on a lane), and whether `live_delete_clip` removes a lane
+clip, which goes through the track's `deleteClip`.
+
+<ToolCategory
+  names={[
+    'live_list_take_lanes',
+    'live_create_take_lane',
+    'live_rename_take_lane',
+    'live_create_take_lane_midi_clip',
+    'live_create_take_lane_audio_clip',
+  ]}
+/>

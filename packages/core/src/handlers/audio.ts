@@ -24,7 +24,7 @@ export interface AudioClipCreation {
   readonly imported?: ImportResult;
 }
 
-interface CommonAudioArgs {
+export interface CommonAudioArgs {
   readonly filePath: string;
   /** Default true: copy the file into the project folder first. */
   readonly importIntoProject?: boolean | undefined;
@@ -33,11 +33,13 @@ interface CommonAudioArgs {
 }
 
 /** Strip the keys that are undefined (exactOptionalPropertyTypes). */
-function defined<T extends object>(value: { readonly [K in keyof T]?: T[K] | undefined }): T {
+export function defined<T extends object>(value: {
+  readonly [K in keyof T]?: T[K] | undefined;
+}): T {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 }
 
-async function resolvePath(
+export async function resolvePath(
   bridge: LiveBridge,
   args: CommonAudioArgs,
 ): Promise<{ readonly filePath: string; readonly imported?: ImportResult }> {

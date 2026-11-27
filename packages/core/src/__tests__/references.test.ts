@@ -38,6 +38,7 @@ describe('opaque session-reference shape', () => {
       ['device', 'lhref_dev_'],
       ['chain', 'lhref_chn_'],
       ['parameter', 'lhref_param_'],
+      ['take-lane', 'lhref_lane_'],
     ] as const;
 
     for (const [kind, prefix] of cases) {

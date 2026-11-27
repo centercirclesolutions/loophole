@@ -12,12 +12,21 @@ import type {
   DeviceId,
   ParamId,
   SceneId,
+  TakeLaneId,
   TrackId,
 } from '@othmanadi/loophole-core';
 type ReferenceKind =
-  'track' | 'scene' | 'cue-point' | 'clip-slot' | 'clip' | 'device' | 'chain' | 'parameter';
+  | 'track'
+  | 'scene'
+  | 'cue-point'
+  | 'clip-slot'
+  | 'clip'
+  | 'device'
+  | 'chain'
+  | 'parameter'
+  | 'take-lane';
 type AnyReference =
-  TrackId | SceneId | CuePointId | ClipSlotId | ClipId | DeviceId | ChainId | ParamId;
+  TrackId | SceneId | CuePointId | ClipSlotId | ClipId | DeviceId | ChainId | ParamId | TakeLaneId;
 type Entry = {
   readonly kind: ReferenceKind;
   readonly fingerprint: bigint;
@@ -121,9 +130,13 @@ export function* walkChains(
     }
   }
 }
+/** One take lane of a track: a list of clips. */
+type TakeLaneNode = HandleBacked & { readonly clips: readonly HandleBacked[] };
 type TrackNode = HandleBacked & {
   readonly clipSlots: readonly ClipSlotNode[];
   readonly arrangementClips: readonly HandleBacked[];
+  /** Optional so a minimal test double without take lanes still works. */
+  readonly takeLanes?: readonly TakeLaneNode[];
   readonly devices: readonly DeviceNode[];
   /** `panning` and `sends` are always present in the SDK; optional here so a minimal test double works. */
   readonly mixer: {
@@ -154,6 +167,7 @@ const PREFIX: Record<ReferenceKind, string> = {
   device: 'lhref_dev',
   chain: 'lhref_chn',
   parameter: 'lhref_param',
+  'take-lane': 'lhref_lane',
 };
 /**
  * A private number that stands in for "which track" in a locator: the index for a regular
@@ -226,6 +240,20 @@ export class ReferenceService {
 
   issueClip(clip: HandleBacked, track: number, index: number): ClipId {
     return this.#issue('clip', clip, [track, index]) as ClipId;
+  }
+
+  /** A take lane of regular track `track`, at index `index` of its `takeLanes`. */
+  issueTakeLane(lane: HandleBacked, track: number, index: number): TakeLaneId {
+    return this.#issue('take-lane', lane, [track, index]) as TakeLaneId;
+  }
+
+  /**
+   * A clip on a take lane. The locator ends in 2 where an Arrangement clip's ends in 1 and
+   * a Session clip's in 0; `clip` is the clip's index in `TakeLane.clips` (-1 for a clip just
+   * created, rebased on the first resolve).
+   */
+  issueTakeLaneClip(clip: HandleBacked, track: number, lane: number, index: number): ClipId {
+    return this.#issue('clip', clip, [track, lane, index, 2]) as ClipId;
   }
 
   issueDevice(device: HandleBacked, track: number, index: number): DeviceId {
@@ -331,7 +359,26 @@ export class ReferenceService {
           object,
           locator: [trackIndex, clipIndex, 1],
         })),
+        // A clip on a take lane. Whether Live also lists it in `arrangementClips` is not
+        // proven; the Arrangement entry above wins when it does.
+        ...(track.takeLanes ?? []).flatMap((lane, laneIndex) =>
+          lane.clips.map((object, clipIndex) => ({
+            object,
+            locator: [trackIndex, laneIndex, clipIndex, 2],
+          })),
+        ),
       ]),
+    );
+  }
+
+  resolveTakeLane(ref: TakeLaneId): HandleBacked {
+    return this.#resolve(ref, 'take-lane', () =>
+      this.#context.application.song.tracks.flatMap((track, trackIndex) =>
+        (track.takeLanes ?? []).map((object, laneIndex) => ({
+          object,
+          locator: [trackIndex, laneIndex],
+        })),
+      ),
     );
   }
 

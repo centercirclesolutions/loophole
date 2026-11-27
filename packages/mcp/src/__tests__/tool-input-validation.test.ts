@@ -35,6 +35,7 @@ interface ToolInputCase {
 const TRACK_REFERENCE = 'lhref_trk_0123456789abcdef';
 const CLIP_REFERENCE = 'lhref_clip_0123456789abcdef';
 const CLIP_SLOT_REFERENCE = 'lhref_slot_0123456789abcdef';
+const TAKE_LANE_REFERENCE = 'lhref_lane_0123456789abcdef';
 const CHAIN_REFERENCE = 'lhref_chn_0123456789abcdef';
 const DEVICE_REFERENCE = 'lhref_dev_0123456789abcdef';
 const PARAMETER_REFERENCE = 'lhref_param_0123456789abcdef';
@@ -636,6 +637,87 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
   live_delete_scene: {
     valid: { sceneId: SCENE_REFERENCE },
     invalid: [{ label: 'a track reference as the scene', args: { sceneId: TRACK_REFERENCE } }],
+  },
+  live_list_take_lanes: {
+    valid: { trackId: TRACK_REFERENCE },
+    invalid: [
+      { label: 'a missing trackId', args: {} },
+      { label: 'a take lane reference as the track', args: { trackId: TAKE_LANE_REFERENCE } },
+    ],
+  },
+  live_create_take_lane: {
+    valid: { trackId: TRACK_REFERENCE, name: 'Take A' },
+    invalid: [
+      { label: 'a missing trackId', args: {} },
+      {
+        label: 'an empty name',
+        args: { trackId: TRACK_REFERENCE, name: '' },
+        expectedPath: ['name'],
+      },
+      {
+        label: 'a name over 256 characters',
+        args: { trackId: TRACK_REFERENCE, name: 'x'.repeat(257) },
+        expectedPath: ['name'],
+      },
+      { label: 'an unknown key (strict)', args: { trackId: TRACK_REFERENCE, color: 1 } },
+    ],
+  },
+  live_rename_take_lane: {
+    valid: { takeLaneId: TAKE_LANE_REFERENCE, name: 'Comp' },
+    invalid: [
+      { label: 'a missing name', args: { takeLaneId: TAKE_LANE_REFERENCE } },
+      { label: 'a track reference as the lane', args: { takeLaneId: TRACK_REFERENCE, name: 'x' } },
+      {
+        label: 'a name over 256 characters',
+        args: { takeLaneId: TAKE_LANE_REFERENCE, name: 'x'.repeat(257) },
+        expectedPath: ['name'],
+      },
+    ],
+  },
+  live_create_take_lane_midi_clip: {
+    valid: { takeLaneId: TAKE_LANE_REFERENCE, startBeat: 0, lengthBeats: 4 },
+    invalid: [
+      {
+        label: 'a track reference as the lane',
+        args: { takeLaneId: TRACK_REFERENCE, startBeat: 0, lengthBeats: 4 },
+      },
+      {
+        label: 'a negative start',
+        args: { takeLaneId: TAKE_LANE_REFERENCE, startBeat: -1, lengthBeats: 4 },
+        expectedPath: ['startBeat'],
+      },
+      {
+        label: 'a length under 0.25',
+        args: { takeLaneId: TAKE_LANE_REFERENCE, startBeat: 0, lengthBeats: 0.1 },
+        expectedPath: ['lengthBeats'],
+      },
+      { label: 'a missing length', args: { takeLaneId: TAKE_LANE_REFERENCE, startBeat: 0 } },
+    ],
+  },
+  live_create_take_lane_audio_clip: {
+    valid: { takeLaneId: TAKE_LANE_REFERENCE, startBeat: 8, filePath: 'C:\\Samples\\kick.wav' },
+    invalid: [
+      {
+        label: 'a negative start',
+        args: { takeLaneId: TAKE_LANE_REFERENCE, startBeat: -1, filePath: 'C:\\a.wav' },
+        expectedPath: ['startBeat'],
+      },
+      {
+        label: 'a zero length',
+        args: {
+          takeLaneId: TAKE_LANE_REFERENCE,
+          startBeat: 0,
+          lengthBeats: 0,
+          filePath: 'C:\\a.wav',
+        },
+        expectedPath: ['lengthBeats'],
+      },
+      { label: 'a missing file path', args: { takeLaneId: TAKE_LANE_REFERENCE, startBeat: 0 } },
+      {
+        label: 'a track reference as the lane',
+        args: { takeLaneId: TRACK_REFERENCE, startBeat: 0, filePath: 'C:\\a.wav' },
+      },
+    ],
   },
   live_rename_scene: {
     valid: { sceneId: SCENE_REFERENCE, name: 'Drop' },

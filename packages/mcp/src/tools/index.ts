@@ -56,6 +56,11 @@ import { batchTool } from './batch/batch.tool.js';
 import { renderTrackTool } from './render/render-track.tool.js';
 import { analyzeTrackLoudnessTool } from './render/analyze-track-loudness.tool.js';
 import { getEnvironmentTool } from './song/get-environment.tool.js';
+import { listTakeLanesTool } from './takes/list-take-lanes.tool.js';
+import { createTakeLaneTool } from './takes/create-take-lane.tool.js';
+import { renameTakeLaneTool } from './takes/rename-take-lane.tool.js';
+import { createTakeLaneMidiClipTool } from './takes/create-take-lane-midi-clip.tool.js';
+import { createTakeLaneAudioClipTool } from './takes/create-take-lane-audio-clip.tool.js';
 import { listTracksTool } from './tracks/list-tracks.tool.js';
 import { getLastSelectionTool } from './selection/get-last-selection.tool.js';
 
@@ -71,6 +76,7 @@ export function collectTools(): readonly ToolModule[] {
     getSongOverviewTool,
     listTracksTool,
     getEnvironmentTool,
+    listTakeLanesTool,
     findTrackTool,
     listClipsTool,
     getNotesTool,
@@ -103,6 +109,10 @@ export function collectTools(): readonly ToolModule[] {
     createArrangementMidiClipTool,
     createArrangementAudioClipTool,
     createSessionAudioClipTool,
+    createTakeLaneTool,
+    renameTakeLaneTool,
+    createTakeLaneMidiClipTool,
+    createTakeLaneAudioClipTool,
     importAudioTool,
     setAudioWarpTool,
     loadSampleTool,

@@ -8,6 +8,7 @@ import {
   DeviceReference,
   ParameterReference,
   SceneReference,
+  TakeLaneReference,
   TrackReference,
 } from '../schemas/primitives.js';
 
@@ -21,6 +22,7 @@ const references = [
   ['device', DeviceReference, `lhref_dev_${TOKEN}`],
   ['chain', ChainReference, `lhref_chn_${TOKEN}`],
   ['parameter', ParameterReference, `lhref_param_${TOKEN}`],
+  ['take-lane', TakeLaneReference, `lhref_lane_${TOKEN}`],
 ] as const;
 
 describe('opaque reference schemas', () => {

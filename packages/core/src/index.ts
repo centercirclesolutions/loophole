@@ -25,6 +25,7 @@ export type {
   ChainSendInfo,
   ChainSummary,
   ClipEntryKind,
+  ArrangementClipInfo,
   ClipInfo,
   ClipLocation,
   ClipPropsPatch,
@@ -55,6 +56,7 @@ export type {
   SceneInfo,
   SetNotesResult,
   SongOverview,
+  TakeLaneInfo,
   TrackDetail,
   TrackInfo,
   TrackDeviceParamInfo,
@@ -103,6 +105,7 @@ export type {
   DeviceId,
   ParamId,
   SceneId,
+  TakeLaneId,
   TrackId,
 } from './ids.js';
 
@@ -131,6 +134,7 @@ export type {
   SessionReferenceLookup,
   SessionReferenceRegistryOptions,
   SessionReferenceTokenFactory,
+  TakeLaneReference,
   TrackReference,
 } from './references.js';
 
@@ -304,6 +308,9 @@ export type {
 // Track loudness measurement shared by the adapter and the fake bridge.
 export { measureRenderedTrack } from './handlers/track-loudness.js';
 export type { DecodeAudioFile, DecodedAudio, RemoveFile } from './handlers/track-loudness.js';
+
+// Take lane clip creation.
+export { runCreateTakeLaneAudioClip, runCreateTakeLaneMidiClip } from './handlers/take-lanes.js';
 
 // The "Send to Loophole" selection hand-off.
 export { SelectionStore } from './selection-store.js';

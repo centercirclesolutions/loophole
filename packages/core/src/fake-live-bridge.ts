@@ -59,6 +59,7 @@ import type {
   SongOverview,
   TrackDeviceParamInfo,
   EnvironmentInfo,
+  TakeLaneInfo,
   TrackDetail,
   WarpMarkerInfo,
   TrackInfo,
@@ -98,6 +99,7 @@ import type {
   DeviceId,
   ParamId,
   SceneId,
+  TakeLaneId,
   TrackId,
 } from './ids.js';
 import type { LiveBridge } from './live-bridge.js';
@@ -225,6 +227,12 @@ interface MixerModel {
   sends: ParamModel[];
 }
 
+/** A take lane: a named list of Arrangement clips. */
+interface TakeLaneModel extends IdentityModel {
+  name: string;
+  clips: ClipModel[];
+}
+
 interface TrackModel extends IdentityModel {
   kind: TrackKind;
   name: string;
@@ -235,6 +243,12 @@ interface TrackModel extends IdentityModel {
   arrangementClips: ClipModel[];
   devices: DeviceModel[];
   mixer: MixerModel;
+  /**
+   * Take lanes, in order; absent means none. Their clips are NOT in `arrangementClips`:
+   * whether Live lists a lane clip in both places is not verified, and keeping them apart is
+   * the case that needs the extra lookups.
+   */
+  takeLanes?: TakeLaneModel[];
   /** Identity of the group track this track sits in (a track of `tracks`); absent outside a group. */
   groupTrackIdentity?: number;
 }
@@ -286,6 +300,8 @@ type LocatedClip =
       readonly track: TrackModel;
       readonly clipIndex: number;
       readonly clip: ClipModel;
+      /** The list that holds the clip when it is not `track.arrangementClips` (a take lane's). */
+      readonly container?: ClipModel[];
     };
 
 /**
@@ -1277,7 +1293,11 @@ export class FakeLiveBridge implements LiveBridge {
     | { readonly kind: 'arrangement'; readonly clips: ClipModel[]; readonly index: number } {
     const located = this.#resolveClipLocation(id);
     if (located.location === 'session') return { kind: 'session', slot: located.slot };
-    return { kind: 'arrangement', clips: located.track.arrangementClips, index: located.clipIndex };
+    return {
+      kind: 'arrangement',
+      clips: located.container ?? located.track.arrangementClips,
+      index: located.clipIndex,
+    };
   }
 
   /** Resolve a clip-slot reference to its mutable model + indices. */
@@ -1396,6 +1416,10 @@ export class FakeLiveBridge implements LiveBridge {
         if (slot.clip !== null) this.#identity(slot.clip);
       }
       for (const clip of track.arrangementClips) this.#identity(clip);
+      for (const lane of track.takeLanes ?? []) {
+        this.#identity(lane);
+        for (const clip of lane.clips) this.#identity(clip);
+      }
       for (const { device } of walkDevices(track.devices)) {
         this.#identity(device);
         for (const parameter of device.parameters) this.#identity(parameter);
@@ -1437,8 +1461,59 @@ export class FakeLiveBridge implements LiveBridge {
       const clip = clipIndex < 0 ? undefined : track.arrangementClips[clipIndex];
       if (clip !== undefined)
         return { location: 'arrangement', trackIndex, track, clipIndex, clip };
+      for (const lane of track.takeLanes ?? []) {
+        const laneClipIndex = lane.clips.findIndex((candidate) => candidate.identity === identity);
+        const laneClip = laneClipIndex < 0 ? undefined : lane.clips[laneClipIndex];
+        if (laneClip !== undefined) {
+          return {
+            location: 'arrangement',
+            trackIndex,
+            track,
+            clipIndex: laneClipIndex,
+            clip: laneClip,
+            container: lane.clips,
+          };
+        }
+      }
     }
     return null;
+  }
+
+  #findTakeLane(
+    identity: number,
+  ): { trackIndex: number; track: TrackModel; lane: TakeLaneModel; laneIndex: number } | null {
+    for (const [trackIndex, track] of this.#song.tracks.entries()) {
+      const laneIndex = (track.takeLanes ?? []).findIndex((lane) => lane.identity === identity);
+      const lane = laneIndex < 0 ? undefined : track.takeLanes?.[laneIndex];
+      if (lane !== undefined) return { trackIndex, track, lane, laneIndex };
+    }
+    return null;
+  }
+
+  #resolveTakeLane(id: TakeLaneId): {
+    trackIndex: number;
+    track: TrackModel;
+    lane: TakeLaneModel;
+    laneIndex: number;
+  } {
+    return this.#resolveReference(
+      id,
+      'take-lane',
+      (identity) => this.#findTakeLane(identity),
+      'take lane',
+    );
+  }
+
+  #takeLaneInfo(track: TrackModel, lane: TakeLaneModel, laneIndex: number): TakeLaneInfo {
+    return {
+      id: this.#referenceFor('take-lane', lane),
+      trackId: this.#referenceFor('track', track),
+      trackName: track.name,
+      trackKind: track.kind,
+      index: laneIndex,
+      name: lane.name,
+      clips: lane.clips.map((clip) => this.#clipInfo('arrangement', clip)),
+    };
   }
 
   /** A device on a track or inside any rack chain below it, with the list that holds it. */
@@ -1640,6 +1715,16 @@ export class FakeLiveBridge implements LiveBridge {
       return this.#clipInfo('session', located.clip, located.slot, located.slotIndex);
     }
     return this.#clipInfo('arrangement', located.clip);
+  }
+
+  listTakeLanes(id: TrackId): readonly TakeLaneInfo[] {
+    const { track } = this.#resolveTrack(id);
+    return (track.takeLanes ?? []).map((lane, index) => this.#takeLaneInfo(track, lane, index));
+  }
+
+  getTakeLane(id: TakeLaneId): TakeLaneInfo {
+    const { track, lane, laneIndex } = this.#resolveTakeLane(id);
+    return this.#takeLaneInfo(track, lane, laneIndex);
   }
 
   getWarpMarkers(id: ClipId): readonly WarpMarkerInfo[] {
@@ -2131,6 +2216,93 @@ export class FakeLiveBridge implements LiveBridge {
       track.arrangementClips.push(clip);
       return this.#clipInfo('arrangement', clip);
     });
+  }
+
+  async createTakeLane(id: TrackId, name?: string): Promise<TakeLaneInfo> {
+    // A name is a second SDK write (create, then rename), so it is two undo steps, and it
+    // cannot join an outer transaction because the rename needs the creator's result.
+    if (name !== undefined && this.#txDepth > 0) {
+      throw badInput(
+        'A take lane name depends on the asynchronous creator result and cannot share this transaction.',
+        'Create the take lane first, then set its name in a second transaction.',
+      );
+    }
+    return this.#mutate(
+      () => {
+        const { track } = this.#resolveTrack(id);
+        const lanes = (track.takeLanes ??= []);
+        const lane: TakeLaneModel = { name: name ?? `Take ${String(lanes.length + 1)}`, clips: [] };
+        this.#identity(lane);
+        lanes.push(lane);
+        return this.#takeLaneInfo(track, lane, lanes.length - 1);
+      },
+      name === undefined ? 1 : 2,
+    );
+  }
+
+  async setTakeLaneName(id: TakeLaneId, name: string): Promise<TakeLaneInfo> {
+    return this.#mutate(() => {
+      const { track, lane, laneIndex } = this.#resolveTakeLane(id);
+      lane.name = name;
+      this.#chargeProperties(1);
+      return this.#takeLaneInfo(track, lane, laneIndex);
+    }, 0);
+  }
+
+  async createTakeLaneMidiClip(
+    id: TakeLaneId,
+    startBeat: number,
+    lengthBeats: number,
+  ): Promise<ArrangementClipInfo> {
+    return this.#mutate(() => {
+      const { track, lane } = this.#resolveTakeLane(id);
+      if (track.kind !== 'midi') throw wrongType(id, 'take lane of a MIDI track');
+      if (!(startBeat >= 0) || !Number.isFinite(startBeat)) {
+        throw badInput(`startBeat ${String(startBeat)} must be a non-negative number.`);
+      }
+      if (!Number.isFinite(lengthBeats) || !(lengthBeats > 0)) {
+        throw badInput(`Clip length ${String(lengthBeats)} must be a finite number > 0.`);
+      }
+      const clip: ClipModel = {
+        isMidi: true,
+        name: 'MIDI Clip',
+        startTime: startBeat,
+        duration: lengthBeats,
+        looping: false,
+        loopStart: startBeat,
+        loopEnd: startBeat + lengthBeats,
+        endMarker: startBeat + lengthBeats,
+        color: 0,
+        muted: false,
+        notes: [],
+      };
+      lane.clips.push(clip);
+      return this.#laneClipInfo(clip);
+    });
+  }
+
+  async createTakeLaneAudioClip(
+    id: TakeLaneId,
+    args: CreateAudioClipArgs,
+  ): Promise<ArrangementClipInfo> {
+    return this.#mutate(() => {
+      const { track, lane } = this.#resolveTakeLane(id);
+      if (track.kind !== 'audio') throw wrongType(id, 'take lane of an audio track');
+      assertValidAudioClipArgs(args);
+      this.#assertFileExists(args.filePath);
+      const natural = this.#audioLength(args.filePath);
+      const requested = args.duration ?? natural;
+      const duration =
+        args.loopSettings?.looping === true ? requested : Math.min(requested, natural);
+      const clip = this.#newAudioClip(args.filePath, args.startTime, duration, args);
+      lane.clips.push(clip);
+      return this.#laneClipInfo(clip);
+    });
+  }
+
+  /** The Arrangement-clip info of a clip just created on a take lane. */
+  #laneClipInfo(clip: ClipModel): ArrangementClipInfo {
+    return this.#clipInfo('arrangement', clip);
   }
 
   async createArrangementAudioClip(id: TrackId, args: CreateAudioClipArgs): Promise<ClipInfo> {

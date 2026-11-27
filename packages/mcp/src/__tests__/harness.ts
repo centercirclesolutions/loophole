@@ -140,7 +140,7 @@ const REFERENCE_FIELD_NAMES = new Set([
 ]);
 
 const OPAQUE_REFERENCE_PATTERN =
-  /^lhref_(trk|scn|cue|slot|clip|dev|chn|param)_[A-Za-z0-9_-]{16,128}$/;
+  /^lhref_(trk|scn|cue|slot|clip|dev|chn|param|lane)_[A-Za-z0-9_-]{16,128}$/;
 
 /** Validate all object-reference fields while leaving numeric domain metadata intact. */
 function assertOpaqueReference(value: unknown, path: string): void {
@@ -165,6 +165,7 @@ export const EXPECTED_TOOL_NAMES = [
   'live_get_song_overview',
   'live_list_tracks',
   'live_get_environment',
+  'live_list_take_lanes',
   'live_find_track',
   'live_list_clips',
   'live_get_notes',
@@ -196,6 +197,10 @@ export const EXPECTED_TOOL_NAMES = [
   'live_create_arrangement_midi_clip',
   'live_create_arrangement_audio_clip',
   'live_create_session_audio_clip',
+  'live_create_take_lane',
+  'live_rename_take_lane',
+  'live_create_take_lane_midi_clip',
+  'live_create_take_lane_audio_clip',
   'live_import_audio',
   'live_set_audio_warp',
   'live_load_sample',

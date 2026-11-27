@@ -18,6 +18,7 @@ import {
   type ParameterReference as CoreParameterReference,
   type SceneReference as CoreSceneReference,
   type SessionReferenceKind,
+  type TakeLaneReference as CoreTakeLaneReference,
   type TrackReference as CoreTrackReference,
 } from '@othmanadi/loophole-core';
 import { z } from 'zod';
@@ -67,6 +68,7 @@ function referenceTag(kind: SessionReferenceKind): string {
     clip: 'clip',
     device: 'dev',
     chain: 'chn',
+    'take-lane': 'lane',
     parameter: 'param',
   };
   return tags[kind];
@@ -100,6 +102,12 @@ export const DeviceReference = opaqueReference<'device', CoreDeviceReference>(
 export const ChainReference = opaqueReference<'chain', CoreChainReference>(
   'chain',
   'Opaque rack chain reference from a current live_list_devices read with includeChains, formatted lhref_chn_<opaque-token>.',
+);
+
+/** A take lane capability returned by `live_list_take_lanes` or `live_create_take_lane`. */
+export const TakeLaneReference = opaqueReference<'take-lane', CoreTakeLaneReference>(
+  'take-lane',
+  'Opaque take lane reference from a current live_list_take_lanes or live_create_take_lane result, formatted lhref_lane_<opaque-token>.',
 );
 
 /** A parameter capability returned by a current track resource or insert result. */

@@ -11,6 +11,7 @@ import {
   MidiClip,
   MidiTrack,
   type Song,
+  type TakeLane,
   type Track,
 } from '@ableton-extensions/sdk';
 import {
@@ -20,6 +21,7 @@ import {
   type DeviceId,
   staleReference,
   type ParamId,
+  type TakeLaneId,
   type TrackId,
   type TrackKind,
   type TrackRole,
@@ -41,6 +43,8 @@ export interface ResolvedClip {
   readonly location: 'session' | 'arrangement';
   readonly slotId?: ClipSlotId;
   readonly sceneIndex?: number;
+  /** Set when the clip was found on a take lane (and not in the track's `arrangementClips`). */
+  readonly takeLane?: TakeLane<V>;
 }
 
 export type ResolvedClipForDelete =
@@ -137,6 +141,30 @@ export class Resolver {
       if (this.#indexOf(track.arrangementClips, clip) >= 0)
         return { clip, location: 'arrangement' };
     }
+    // A take lane clip. Whether Live also lists it in `arrangementClips` is not proven, so
+    // every Arrangement list is checked first and the lanes only when they all miss.
+    for (const track of this.song.tracks) {
+      for (const takeLane of track.takeLanes) {
+        if (this.#indexOf(takeLane.clips, clip) >= 0) {
+          return { clip, location: 'arrangement', takeLane };
+        }
+      }
+    }
+    throw staleReference(id);
+  }
+
+  /** Resolve a take lane with its regular track and both positions. */
+  resolveTakeLane(id: TakeLaneId): {
+    lane: TakeLane<V>;
+    track: Track<V>;
+    trackIndex: number;
+    laneIndex: number;
+  } {
+    const lane = this.#references.resolveTakeLane(id) as TakeLane<V>;
+    for (const [trackIndex, track] of this.song.tracks.entries()) {
+      const laneIndex = this.#indexOf(track.takeLanes, lane);
+      if (laneIndex >= 0) return { lane, track, trackIndex, laneIndex };
+    }
     throw staleReference(id);
   }
 
@@ -149,6 +177,14 @@ export class Resolver {
     }
     for (const track of this.song.tracks) {
       if (this.#indexOf(track.arrangementClips, resolved.clip) >= 0) {
+        return { kind: 'arrangement', track, clip: resolved.clip };
+      }
+      // A take lane clip is deleted through its track like an Arrangement clip. The SDK
+      // documents Track.deleteClip for Arrangement clips only; this is not verified in Live.
+      if (
+        resolved.takeLane !== undefined &&
+        this.#indexOf(track.takeLanes, resolved.takeLane) >= 0
+      ) {
         return { kind: 'arrangement', track, clip: resolved.clip };
       }
     }

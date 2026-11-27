@@ -18,6 +18,7 @@ import type {
   DeviceId,
   ParamId,
   SceneId,
+  TakeLaneId,
   TrackId,
 } from './ids.js';
 
@@ -366,6 +367,24 @@ export type ClipInfo = PopulatedClipInfo | EmptyClipSlotInfo;
 /** Narrow a listed entry to an actual clip, never an addressable empty slot. */
 export function isPlayableClip(entry: ClipInfo): entry is PopulatedClipInfo {
   return entry.kind !== 'empty';
+}
+
+/**
+ * One take lane of a regular track, with the clips on it. A lane clip is an Arrangement
+ * clip (`location: 'arrangement'`) and carries a normal clip reference, so the clip tools
+ * work on it. Whether Live also lists a lane clip in the track's own `arrangementClips`
+ * is not verified; `live_list_clips` is not relied on to show them.
+ */
+export interface TakeLaneInfo {
+  readonly id: TakeLaneId;
+  /** The track the lane belongs to. */
+  readonly trackId: TrackId;
+  readonly trackName: string;
+  readonly trackKind: TrackKind;
+  /** Position in the track's `takeLanes`, from 0. */
+  readonly index: number;
+  readonly name: string;
+  readonly clips: readonly ArrangementClipInfo[];
 }
 
 /** A Session-view clip slot and whether it currently holds a clip. */

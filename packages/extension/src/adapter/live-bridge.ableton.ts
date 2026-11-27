@@ -50,6 +50,7 @@ import {
   AudioClip,
   AudioTrack,
   type Chain,
+  type Clip,
   type Device,
   type ExtensionContext,
   type CuePoint,
@@ -59,6 +60,7 @@ import {
   RackDevice,
   type Scene,
   Simpler,
+  type TakeLane,
   type Track,
 } from '@ableton-extensions/sdk';
 import {
@@ -109,6 +111,9 @@ import {
   type TrackId,
   type TrackDeviceParamInfo,
   type EnvironmentInfo,
+  type ArrangementClipInfo,
+  type TakeLaneId,
+  type TakeLaneInfo,
   type TrackDetail,
   type WarpMarkerInfo,
   type TrackInfo,
@@ -470,6 +475,54 @@ export class AbletonLiveBridge implements LiveBridge {
     );
     // clipInfo never returns the 'empty' kind for a resolved clip.
     if (info.kind === 'empty') throw wrongType(id, 'clip');
+    return info;
+  }
+
+  listTakeLanes(id: TrackId): readonly TakeLaneInfo[] {
+    const { track, index } = this.#resolver.resolveTrack(id);
+    return track.takeLanes.map((lane, laneIndex) =>
+      this.#takeLaneInfo(track, index, lane, laneIndex),
+    );
+  }
+
+  getTakeLane(id: TakeLaneId): TakeLaneInfo {
+    const { lane, track, trackIndex, laneIndex } = this.#resolver.resolveTakeLane(id);
+    return this.#takeLaneInfo(track, trackIndex, lane, laneIndex);
+  }
+
+  /** A take lane with its clips, each issued a clip reference that resolves through the lane. */
+  #takeLaneInfo(
+    track: Track<V>,
+    trackIndex: number,
+    lane: TakeLane<V>,
+    laneIndex: number,
+  ): TakeLaneInfo {
+    return {
+      id: this.#references.issueTakeLane(lane, trackIndex, laneIndex),
+      trackId: this.#references.issueTrack(track, trackIndex),
+      trackName: track.name,
+      trackKind: trackKind(track),
+      index: laneIndex,
+      name: lane.name,
+      clips: lane.clips.map((clip, clipIndex) =>
+        this.#laneClipInfo(clip, trackIndex, laneIndex, clipIndex),
+      ),
+    };
+  }
+
+  #laneClipInfo(
+    clip: Clip<V>,
+    trackIndex: number,
+    laneIndex: number,
+    clipIndex: number,
+  ): ArrangementClipInfo {
+    const info = clipInfo(
+      clip,
+      this.#references.issueTakeLaneClip(clip, trackIndex, laneIndex, clipIndex),
+      'arrangement',
+    );
+    // clipInfo reports 'arrangement' as an Arrangement clip, never as an empty slot.
+    if (info.kind === 'empty' || info.location !== 'arrangement') throw wrongType(info.id, 'clip');
     return info;
   }
 
@@ -1002,6 +1055,105 @@ export class AbletonLiveBridge implements LiveBridge {
     });
     const { index } = this.#resolver.resolveTrackOfKind(id, 'midi');
     return clipInfo(created, this.#references.issueClip(created, index, -1), 'arrangement');
+  }
+
+  async createTakeLane(id: TrackId, name?: string): Promise<TakeLaneInfo> {
+    if (name !== undefined && this.#txDepth > 0) {
+      throw badInput(
+        'A take lane name depends on the asynchronous creator result and cannot share this transaction.',
+        'Create the take lane first, then set its name in a second transaction.',
+      );
+    }
+    this.#resolver.resolveTrack(id);
+    const created = await this.#write(
+      () => {
+        const { track } = this.#resolver.resolveTrack(id);
+        // Track.createTakeLane() appends to takeLanes and takes no arguments.
+        return track.createTakeLane();
+      },
+      () => this.#resolver.resolveTrack(id),
+    );
+    const { track, index } = this.#resolver.resolveTrack(id);
+    const laneIndex = track.takeLanes.findIndex(
+      (lane) => lane === created && lane.handle.id === created.handle.id,
+    );
+    if (laneIndex < 0) throw sdkRejected('Take lane creation did not yield a take lane.');
+    const laneId = this.#references.issueTakeLane(created, index, laneIndex);
+    return name === undefined ? this.getTakeLane(laneId) : this.setTakeLaneName(laneId, name);
+  }
+
+  async setTakeLaneName(id: TakeLaneId, name: string): Promise<TakeLaneInfo> {
+    await this.#write(
+      () => {
+        // TakeLane.name is a sync setter.
+        this.#resolver.resolveTakeLane(id).lane.name = name;
+        return Promise.resolve();
+      },
+      () => this.#resolver.resolveTakeLane(id),
+    );
+    return this.getTakeLane(id);
+  }
+
+  async createTakeLaneMidiClip(
+    id: TakeLaneId,
+    startBeat: number,
+    lengthBeats: number,
+  ): Promise<ArrangementClipInfo> {
+    if (!(startBeat >= 0) || !Number.isFinite(startBeat)) {
+      throw badInput(`startBeat ${String(startBeat)} must be a non-negative number.`);
+    }
+    if (!Number.isFinite(lengthBeats) || !(lengthBeats > 0)) {
+      throw badInput(`Clip length ${String(lengthBeats)} must be a finite number > 0.`);
+    }
+    this.#assertTakeLaneOfKind(id, 'midi');
+    const created = await this.#write(
+      () => {
+        this.#assertTakeLaneOfKind(id, 'midi');
+        // TakeLane.createMidiClip(startTime, duration) takes two positional beat values.
+        return this.#resolver.resolveTakeLane(id).lane.createMidiClip(startBeat, lengthBeats);
+      },
+      () => this.#resolver.resolveTakeLane(id),
+    );
+    const { trackIndex, laneIndex } = this.#resolver.resolveTakeLane(id);
+    return this.#laneClipInfo(created, trackIndex, laneIndex, -1);
+  }
+
+  async createTakeLaneAudioClip(
+    id: TakeLaneId,
+    args: CreateAudioClipArgs,
+  ): Promise<ArrangementClipInfo> {
+    // Everything that can fail without Live fails here, before anything is queued.
+    assertValidAudioClipArgs(args);
+    const filePath = validateAudioFilePath(args.filePath);
+    this.#assertTakeLaneOfKind(id, 'audio');
+    const created = await this.#write(
+      () => {
+        this.#assertTakeLaneOfKind(id, 'audio');
+        // TakeLane.createAudioClip takes one object, like AudioTrack.createAudioClip; keys
+        // not given are left out so Live applies its own defaults.
+        return this.#resolver.resolveTakeLane(id).lane.createAudioClip({
+          filePath,
+          startTime: args.startTime,
+          ...(args.duration === undefined ? {} : { duration: args.duration }),
+          ...(args.isWarped === undefined ? {} : { isWarped: args.isWarped }),
+          ...(args.loopSettings === undefined ? {} : { loopSettings: { ...args.loopSettings } }),
+        });
+      },
+      () => this.#resolver.resolveTakeLane(id),
+    );
+    const { trackIndex, laneIndex } = this.#resolver.resolveTakeLane(id);
+    return this.#laneClipInfo(created, trackIndex, laneIndex, -1);
+  }
+
+  /** Resolve a take lane and check its track is of `kind` (sync, no write). */
+  #assertTakeLaneOfKind(id: TakeLaneId, kind: TrackKind): void {
+    const { track } = this.#resolver.resolveTakeLane(id);
+    if (trackKind(track) !== kind) {
+      throw wrongType(
+        id,
+        kind === 'midi' ? 'take lane of a MIDI track' : 'take lane of an audio track',
+      );
+    }
   }
 
   async createArrangementAudioClip(id: TrackId, args: CreateAudioClipArgs): Promise<ClipInfo> {

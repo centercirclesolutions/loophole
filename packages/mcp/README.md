@@ -10,7 +10,7 @@
 
 **`@othmanadi/loophole-core`'s sibling: the Loophole Bridge is the MCP server that lets an LLM read and edit a Live Set through the same official API the Loophole Kit uses.** It is the transport-agnostic, SDK-free package: you give `buildServer` a `LiveBridge` and connect the returned server to a transport. Inside Live, that transport is loopback HTTP and the bridge runs in the Extension Host, which makes Loophole **the first MCP server built on Ableton's official Extensions SDK** (the one "first" Loophole claims; the [prior art](../../README.md#built-on-and-prior-art) is credited in the root README).
 
-The library exposes 47 deterministic `live_*` tools, 3 read-only resources, 3 recipe prompts, a typed error model with recovery hints, and a serialized mutation boundary. It has zero Ableton SDK in it by design, so the server can be exercised against a deterministic fake with no Ableton present.
+The library exposes 52 deterministic `live_*` tools, 3 read-only resources, 3 recipe prompts, a typed error model with recovery hints, and a serialized mutation boundary. It has zero Ableton SDK in it by design, so the server can be exercised against a deterministic fake with no Ableton present.
 
 The unit and in-process MCP integration suites run without Ableton. They cover the server contract, not Extension Host loading, the loopback listener, real client connectivity, SDK mutations, or Live undo history. Those gates remain `NOT_RUN` until evidence is recorded in the [E2E checklist](../extension/E2E_CHECKLIST.md). This package is an unpublished library with no supported executable or CLI.
 
@@ -25,7 +25,7 @@ flowchart LR
     client["LLM client<br/>Claude, Cursor, any MCP client"]
     subgraph host["Extension Host (transport + auth: the extension shell)"]
         server["Loophole Bridge<br/>buildServer → McpServer"]
-        tools["47 live_* tools<br/>+ 3 resources + 3 prompts"]
+        tools["52 live_* tools<br/>+ 3 resources + 3 prompts"]
         seam["LiveBridge seam<br/>DTOs + opaque session references, no handle"]
         set["Live Set<br/>tracks / clips / notes / devices"]
         server --> tools
@@ -43,7 +43,7 @@ The loopback bind, the `Origin` check, and the bearer token shown on that edge a
 
 ## `buildServer`
 
-One function is the whole public surface. It takes a `LiveBridge`, registers the 47 tools (each wrapped so it can never throw to the protocol), the 3 resources, and the 3 prompts, and returns the server ready to connect.
+One function is the whole public surface. It takes a `LiveBridge`, registers the 52 tools (each wrapped so it can never throw to the protocol), the 3 resources, and the 3 prompts, and returns the server ready to connect.
 
 ```ts
 import { buildServer, type LiveBridge } from "@othmanadi/ableton-mcp";
@@ -60,19 +60,20 @@ await server.connect(transport); // the caller owns the transport; the bridge do
 
 ---
 
-## The 47 tools
+## The 52 tools
 
 Every tool is a deterministic command: a Zod-validated input, finite and domain-checked numeric values, one defined operation, and a structured result. `NaN`, infinities, invalid ranges, and non-positive durations fail before reaching the bridge. The model decides which tool to call and with what arguments; it never touches Live directly. Reads come first, then writes, grouped by domain. Tool annotations describe protocol intent, but they do not replace the caller's confirmation or the Live-runtime checklist. The tools that delete or clear something carry `destructiveHint: true`.
 
 Undo grouping is only partly verified in Live 12.4.25. Two parameter writes in one `live_batch` were one undo step, but one `live_set_track_props` call that wrote a name and a mute was two undo steps. Treat "one undo step per call" as unproven except where a tool description says it was measured.
 
-### Reads (15)
+### Reads (16)
 
 | Tool                          | Intent                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `live_get_song_overview`      | One cheap snapshot of the Set: tempo, scale, grid, object counts, track names with current opaque references, and the return tracks and main track with their roles. The first call in most sessions.                                                                                                                                                            |
 | `live_list_tracks`            | List every regular, return and main track with its mute, solo, muted-via-solo and arm state, its group track, device count and fader (volume, dB, pan). Regular tracks are paged; return and main tracks are always included.                                                                                                                                    |
 | `live_get_environment`        | Read the extension's temp and storage directories and Live's UI language. The host's user id is never reported.                                                                                                                                                                                                                                                  |
+| `live_list_take_lanes`        | List the take lanes of one regular track, each with its name and its clips.                                                                                                                                                                                                                                                                                      |
 | `live_find_track`             | Resolve a human track description ("the bass") to current track matches (regular, return or main) and their opaque session references. An empty result is valid.                                                                                                                                                                                                 |
 | `live_list_clips`             | List the clips on one regular track (Session slots, including empties, plus Arrangement clips with length, muted and looping), each with its name and current opaque reference.                                                                                                                                                                                  |
 | `live_get_clip`               | Read one clip's geometry and flags: location, kind, color, muted, looping, loop, start and end markers, slot and scene for a Session clip, and warping, warp mode, marker count and the warp markers (sample time and beat time) for an audio clip.                                                                                                              |
@@ -86,7 +87,7 @@ Undo grouping is only partly verified in Live 12.4.25. Two parameter writes in o
 | `live_get_last_selection`     | Read what the user last pointed at with the "Send to Loophole" right-click action in Live: an Arrangement time selection, Session clip slots, a clip, a track or a scene, with references resolved to current names, `sequence`, `ageSeconds` and a `stale` flag. Empty (not an error) until something is sent. Held in memory only; nothing in the Set changes. |
 | `live_analyze_track_loudness` | Measure one audio track's pre-FX loudness over a beat range: peak, RMS, crest, duration, silent flag. Optional `targetRmsDb` adds a suggested fader level. Renders to a temp file and deletes it; nothing in the Set changes.                                                                                                                                    |
 
-### Writes (32)
+### Writes (36)
 
 | Tool                                 | Intent                                                                                                                                                                                                                                                                                       |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -109,6 +110,10 @@ Undo grouping is only partly verified in Live 12.4.25. Two parameter writes in o
 | `live_create_arrangement_midi_clip`  | Create an empty MIDI clip on the Arrangement timeline of a MIDI track.                                                                                                                                                                                                                       |
 | `live_create_arrangement_audio_clip` | Create an audio clip from a file on the Arrangement timeline of an audio track; the file is imported into the project first by default.                                                                                                                                                      |
 | `live_create_session_audio_clip`     | Create an audio clip from a file in an empty Session slot of an audio track.                                                                                                                                                                                                                 |
+| `live_create_take_lane`              | Append an empty take lane to a regular track, optionally named (a name is a second write).                                                                                                                                                                                                   |
+| `live_rename_take_lane`              | Set a take lane's name.                                                                                                                                                                                                                                                                      |
+| `live_create_take_lane_midi_clip`    | Create an empty MIDI clip on a take lane of a MIDI track.                                                                                                                                                                                                                                    |
+| `live_create_take_lane_audio_clip`   | Create an audio clip from a file on a take lane of an audio track.                                                                                                                                                                                                                           |
 | `live_import_audio`                  | Copy an audio file into the Live project folder (no undo step) and return the copy's path.                                                                                                                                                                                                   |
 | `live_load_sample`                   | Load an audio file into a Simpler: replace an existing Simpler's sample, or insert a Simpler on a track or in a rack chain first.                                                                                                                                                            |
 | `live_build_drum_kit`                | Build a new Drum Rack on a MIDI track from `{ note, filePath }` pairs: one chain per pad, each with a Simpler holding the file. Everything is validated first; the undo step count is not known.                                                                                             |
@@ -143,7 +148,7 @@ Resources mirror the read tools deliberately, so the model can pull `ableton://s
 
 ## Prompts (3)
 
-A small set of MCP prompts includes the cookbook operations as reusable, parameterized scaffolds. They are templates that compose the 47 tools, not new capability. There is **no Sampling**: the server never asks the client to run a model on its behalf.
+A small set of MCP prompts includes the cookbook operations as reusable, parameterized scaffolds. They are templates that compose the 52 tools, not new capability. There is **no Sampling**: the server never asks the client to run a model on its behalf.
 
 | Prompt                          | Scaffolds                                                                                                                                                |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
