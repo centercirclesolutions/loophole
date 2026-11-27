@@ -6,7 +6,14 @@
  */
 
 import type { DeviceSummary, ImportResult } from '../dtos.js';
-import { badInput, BridgeError, isBridgeError, sdkRejected, wrongType } from '../errors.js';
+import {
+  badInput,
+  BridgeError,
+  isBridgeError,
+  sdkRejected,
+  withArticle,
+  wrongType,
+} from '../errors.js';
 import type { ChainId, DeviceId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { assertAudioFilePath } from '../transforms/audio.js';
@@ -76,7 +83,7 @@ export async function runLoadSample(
       throw wrongType(
         args.trackId,
         'MIDI track',
-        `A Simpler is an instrument and goes on a regular MIDI track; this is ${target.role === 'track' ? `an ${target.kind} track` : `the ${target.role} track`}.`,
+        `A Simpler is an instrument and goes on a regular MIDI track; this is ${target.role === 'track' ? withArticle(`${target.kind} track`) : `the ${target.role} track`}.`,
       );
     }
     if (index > target.deviceCount) {
@@ -93,7 +100,7 @@ export async function runLoadSample(
       throw wrongType(
         args.chainId,
         'chain of a rack on a MIDI track',
-        `A Simpler is an instrument; this chain sits on ${target.trackRole === 'track' ? `an ${target.trackKind} track` : `the ${target.trackRole} track`}.`,
+        `A Simpler is an instrument; this chain sits on ${target.trackRole === 'track' ? withArticle(`${target.trackKind} track`) : `the ${target.trackRole} track`}.`,
       );
     }
     if (index > target.deviceCount) {

@@ -105,12 +105,25 @@ export function staleReference(subjectId: string, detail?: string): BridgeError 
   );
 }
 
+/**
+ * Prefix a noun phrase with "a" or "an" by its first letter: "an audio track", "a MIDI
+ * track". Every message built from a noun phrase uses this, so a new kind cannot ship with
+ * the wrong article.
+ */
+export function withArticle(noun: string): string {
+  return /^[aeiou]/i.test(noun) ? `an ${noun}` : `a ${noun}`;
+}
+
 /** An opaque session reference resolved to the wrong object kind for this operation. */
 export function wrongType(subjectId: string, expected: string, detail?: string): BridgeError {
-  return new BridgeError('WRONG_TYPE', detail ?? `Object "${subjectId}" is not a ${expected}.`, {
-    subjectId,
-    hint: `Expected a ${expected}. Use an id from the matching list/read call.`,
-  });
+  return new BridgeError(
+    'WRONG_TYPE',
+    detail ?? `Object "${subjectId}" is not ${withArticle(expected)}.`,
+    {
+      subjectId,
+      hint: `Expected ${withArticle(expected)}. Use an id from the matching list/read call.`,
+    },
+  );
 }
 
 /** An argument was out of range or malformed before any SDK call. */

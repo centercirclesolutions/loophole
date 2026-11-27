@@ -12,7 +12,7 @@ import type {
   CreateSessionAudioClipArgs,
   ImportResult,
 } from '../dtos.js';
-import { sdkRejected, wrongType } from '../errors.js';
+import { sdkRejected, withArticle, wrongType } from '../errors.js';
 import type { ClipSlotId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { assertValidAudioClipArgs } from '../transforms/audio.js';
@@ -99,7 +99,7 @@ export async function runCreateArrangementAudioClip(
     throw wrongType(
       args.trackId,
       'audio track',
-      `An audio clip goes on a regular audio track; this is ${target.role === 'track' ? `a ${target.kind} track` : `the ${target.role} track`}.`,
+      `An audio clip goes on a regular audio track; this is ${target.role === 'track' ? withArticle(`${target.kind} track`) : `the ${target.role} track`}.`,
     );
   }
   const { filePath, imported } = await resolvePath(bridge, args);

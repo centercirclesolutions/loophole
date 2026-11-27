@@ -12,7 +12,14 @@
  */
 
 import type { ImportResult } from '../dtos.js';
-import { badInput, BridgeError, isBridgeError, sdkRejected, wrongType } from '../errors.js';
+import {
+  badInput,
+  BridgeError,
+  isBridgeError,
+  sdkRejected,
+  withArticle,
+  wrongType,
+} from '../errors.js';
 import type { ChainId, DeviceId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { assertAudioFilePath } from '../transforms/audio.js';
@@ -105,7 +112,7 @@ export async function runBuildDrumKit(
     throw wrongType(
       args.trackId,
       'MIDI track',
-      `A Drum Rack plays on a regular MIDI track; this is ${target.role === 'track' ? `an ${target.kind} track` : `the ${target.role} track`}.`,
+      `A Drum Rack plays on a regular MIDI track; this is ${target.role === 'track' ? withArticle(`${target.kind} track`) : `the ${target.role} track`}.`,
     );
   }
   if (index > target.deviceCount) {
