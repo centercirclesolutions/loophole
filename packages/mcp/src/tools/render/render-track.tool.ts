@@ -36,7 +36,9 @@ export const renderTrackTool = defineTool({
     "Render a current track reference's pre-FX audio over a beat range (startBeat..endBeat) to a WAV file in the " +
     "temp directory, and return the path. The render is PRE-FX (before the track's device chain) " +
     'and practical for audio tracks; it is not a post-FX master bounce. This writes a file and ' +
-    'does not change the Set, so there is nothing to undo.',
+    'does not change the Set, so there is nothing to undo. While it renders, Live shows its progress dialog ' +
+    "(it blocks Live's UI until the render ends); cancelling that dialog does not stop a render already " +
+    'running.',
   inputSchema,
   annotations: {
     readOnlyHint: false,
@@ -48,7 +50,18 @@ export const renderTrackTool = defineTool({
   },
   handle: async (args, bridge) => {
     const trackId = args.trackId;
-    const result = await bridge.renderTrack(trackId, args.startBeat, args.endBeat);
+    // The dialog is opened only for a render that can start; a stale, return, main or MIDI
+    // track is refused by the bridge without flashing one.
+    const target = bridge.getTrackTarget(trackId);
+    const render = (): ReturnType<typeof bridge.renderTrack> =>
+      bridge.renderTrack(trackId, args.startBeat, args.endBeat);
+    const result =
+      target.role === 'track' && target.kind === 'audio'
+        ? await bridge.withProgress('Rendering track…', async (progress) => {
+            await progress.update(`Rendering "${target.name}" (pre-FX)…`, 10);
+            return render();
+          })
+        : await render();
     const data = {
       trackId,
       track: result.track,

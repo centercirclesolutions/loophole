@@ -22,6 +22,13 @@ The import is a file copy. Whether it adds an undo step, and whether undo remove
 copy, is not verified in Live. Creating the clip is expected to be one undo step, also
 not verified. Warp markers cannot be edited with this SDK.
 
+`live_build_drum_kit` is the slowest tool, so once its checks have passed it shows Live's progress
+dialog with the pad being built. The dialog blocks the rest of Live's UI until the kit is done.
+Cancelling it stops the build between steps with `SDK_REJECTED`; the error names the Drum Rack
+and the pads built so far, which stay in the Set until you delete the rack with `live_delete_device`.
+A request that would be refused (bad pads, a wrong track, a missing file) opens no dialog and
+copies nothing. If Live cannot show the dialog, the kit is built without it.
+
 `live_load_sample` puts a file into a Simpler: it replaces the sample of an existing
 Simpler (`deviceId`), or inserts a new Simpler on a track or in a rack chain first
 (`trackId` or `chainId`) and loads the file into it. The same path checks apply and the

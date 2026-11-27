@@ -112,6 +112,8 @@ import {
   type TrackId,
   type TrackDeviceParamInfo,
   type DeviceTarget,
+  type ProgressControl,
+  ProgressRunner,
   type EnvironmentInfo,
   type ArrangementClipInfo,
   type TakeLaneId,
@@ -225,6 +227,8 @@ export class AbletonLiveBridge implements LiveBridge {
   readonly #references: ReferenceService;
   readonly #resolver: Resolver;
   readonly #queue: WriteQueue;
+  /** Opens Live's progress dialog around slow tools, one at a time. */
+  readonly #progress: ProgressRunner;
   /** The user's last "Send to Loophole" selection (memory only; never touches Live). */
   readonly #selections = new SelectionStore();
   /**
@@ -242,6 +246,10 @@ export class AbletonLiveBridge implements LiveBridge {
     this.#references = references;
     this.#resolver = new Resolver(context, references);
     this.#queue = new WriteQueue(maxPending);
+    // `withinProgressDialog` is a method of `Ui`, so it is called through the context.
+    this.#progress = new ProgressRunner((title, options, callback) =>
+      context.ui.withinProgressDialog(title, options, callback),
+    );
   }
 
   // --- internal write machinery ---
@@ -345,6 +353,18 @@ export class AbletonLiveBridge implements LiveBridge {
         sendCount: track.mixer.sends.length,
       }),
     );
+  }
+
+  withProgress<T>(title: string, work: (progress: ProgressControl) => Promise<T>): Promise<T> {
+    if (this.#txDepth > 0) {
+      return Promise.reject(
+        badInput(
+          'A progress dialog cannot be opened inside a transaction or batch.',
+          'Call the slow tool on its own.',
+        ),
+      );
+    }
+    return this.#progress.run(title, work);
   }
 
   getEnvironment(): EnvironmentInfo {

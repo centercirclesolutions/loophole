@@ -149,6 +149,14 @@ Use a disposable Set and save a separate copy before destructive cases.
   beat range or slots you selected. Confirm the Undo menu is unchanged after the click, a take
   lane selection reports its parent track, then delete a sent track and confirm `stale: true`.
   Record what a time selection spanning several tracks actually passes in `selected_lanes`.
+- Progress dialog: call `live_render_track` and `live_analyze_track_loudness` on an audio track
+  with a clip, and `live_build_drum_kit` with 8 or more pads, from the MCP client while Live is
+  in the foreground and then while it is in the background. Confirm Live shows its progress
+  dialog with the text the tool set, the dialog closes by itself, and the tool call returns.
+  Record whether the dialog blocks Live's UI, whether two calls fired together queue behind each
+  other, what Cancel does during a render (the render is expected to finish) and during a
+  drum kit (the build is expected to stop between pads with `SDK_REJECTED` naming the rack), and
+  whether the Undo menu has any extra entry.
 - Send to Loophole on devices: right-click a Drum Rack, a Simpler on a MIDI track, a Simpler
   inside a Drum Rack pad, a Simpler on a return track, and the waveform of a loaded sample, and
   confirm each shows the entry. `live_get_last_selection` should return `kind` `device` (with the

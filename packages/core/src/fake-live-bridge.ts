@@ -78,6 +78,7 @@ import type {
 import { badInput, sdkRejected, staleReference, wrongType } from './errors.js';
 import { assertValidClipProps } from './handlers/clip-props.js';
 import { measureRenderedTrack, type DecodedAudio } from './handlers/track-loudness.js';
+import { ProgressRunner, type ProgressControl } from './progress.js';
 import {
   SelectionStore,
   type SelectionRecordInput,
@@ -689,6 +690,23 @@ function defaultSine(seconds: number): DecodedAudio {
   return { channels: [samples], sampleRate };
 }
 
+/** One progress dialog the fake showed: its title, every update, and how it ended. */
+export interface FakeProgressDialog {
+  readonly title: string;
+  readonly startPercent: number;
+  readonly updates: { readonly text: string; readonly percent?: number }[];
+  cancelled: boolean;
+  closed: boolean;
+}
+
+/**
+ * How the fake's progress dialog behaves: `normal` runs the work; `unavailable` rejects
+ * before the work starts; `fail-on-close` rejects after the work finished;
+ * `cancelled-before-start` closes without running the work.
+ */
+export type FakeProgressMode =
+  'normal' | 'unavailable' | 'fail-on-close' | 'cancelled-before-start';
+
 export class FakeLiveBridge implements LiveBridge {
   #song: SongModel;
   /** Private monotonic identities prevent an opaque ref from silently retargeting. */
@@ -714,6 +732,15 @@ export class FakeLiveBridge implements LiveBridge {
   readonly #deletedRenders: string[] = [];
   /** The "Send to Loophole" selection. A test passes `selectionClock` to control its age. */
   readonly #selections: SelectionStore;
+  /** Every progress dialog the fake has shown, for tests to assert on. */
+  readonly progressDialogs: FakeProgressDialog[] = [];
+  #progressMode: FakeProgressMode = 'normal';
+  #openProgressDialogs = 0;
+  #mostOpenProgressDialogs = 0;
+  #cancelAfterUpdates: number | null = null;
+  readonly #progress = new ProgressRunner((title, options, callback) =>
+    this.#showProgressDialog(title, options, callback),
+  );
   /** What the fake's host reports about its environment. */
   readonly #environment: EnvironmentInfo;
   /** The track a test selected; a new track goes after it (Live's rule), else it is appended. */
@@ -1600,6 +1627,83 @@ export class FakeLiveBridge implements LiveBridge {
 
   listTracks(): readonly TrackInfo[] {
     return this.#song.tracks.map((track) => this.#trackInfo(track, 'track'));
+  }
+
+  withProgress<T>(title: string, work: (progress: ProgressControl) => Promise<T>): Promise<T> {
+    if (this.#txDepth > 0) {
+      return Promise.reject(
+        badInput(
+          'A progress dialog cannot be opened inside a transaction or batch.',
+          'Call the slow tool on its own.',
+        ),
+      );
+    }
+    return this.#progress.run(title, work);
+  }
+
+  /** The most progress dialogs the fake ever had open at the same time (1 when they are serialized). */
+  get mostConcurrentProgressDialogs(): number {
+    return this.#mostOpenProgressDialogs;
+  }
+
+  /** Test hook: change how the progress dialog behaves from now on. */
+  setProgressDialogMode(mode: FakeProgressMode): void {
+    this.#progressMode = mode;
+  }
+
+  /** Test hook: the user cancels the dialog once it has received this many updates. */
+  cancelProgressAfterUpdates(count: number | null): void {
+    this.#cancelAfterUpdates = count;
+  }
+
+  async #showProgressDialog(
+    title: string,
+    options: { readonly progress?: number },
+    callback: (
+      update: (text: string, percent?: number) => Promise<void>,
+      signal: AbortSignal,
+    ) => Promise<unknown>,
+  ): Promise<void> {
+    if (this.#progressMode === 'unavailable') {
+      throw new Error('The progress dialog could not be shown.');
+    }
+    const dialog: FakeProgressDialog = {
+      title,
+      startPercent: options.progress ?? 0,
+      updates: [],
+      cancelled: false,
+      closed: false,
+    };
+    this.progressDialogs.push(dialog);
+    this.#openProgressDialogs += 1;
+    this.#mostOpenProgressDialogs = Math.max(
+      this.#mostOpenProgressDialogs,
+      this.#openProgressDialogs,
+    );
+    if (this.#progressMode === 'cancelled-before-start') {
+      this.#openProgressDialogs -= 1;
+      dialog.cancelled = true;
+      dialog.closed = true;
+      return;
+    }
+    const controller = new AbortController();
+    const update = (text: string, percent?: number): Promise<void> => {
+      dialog.updates.push({ text, ...(percent === undefined ? {} : { percent }) });
+      if (this.#cancelAfterUpdates !== null && dialog.updates.length >= this.#cancelAfterUpdates) {
+        dialog.cancelled = true;
+        controller.abort();
+      }
+      return Promise.resolve();
+    };
+    try {
+      await callback(update, controller.signal);
+    } finally {
+      dialog.closed = true;
+      this.#openProgressDialogs -= 1;
+    }
+    if (this.#progressMode === 'fail-on-close') {
+      throw new Error('The progress dialog failed to close.');
+    }
   }
 
   getEnvironment(): EnvironmentInfo {

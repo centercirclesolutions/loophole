@@ -67,7 +67,9 @@ export const analyzeTrackLoudnessTool = defineTool({
     "(dB, from the fader curve measured in Live 12.4.25) that would put the track's RMS on that target " +
     'if nothing after the render point changed its level; it is clamped to the fader range, and it is ' +
     'null for a silent track or a volume parameter outside the measured 0..1 range. That suggestion ' +
-    'ignores track devices and the current fader position. Apply it with live_set_mixer volumeDb.',
+    'ignores track devices and the current fader position. Apply it with live_set_mixer volumeDb. While it ' +
+    "renders, Live shows its progress dialog (it blocks Live's UI until the measurement ends); cancelling " +
+    'that dialog does not stop a render already running.',
   inputSchema,
   annotations: {
     readOnlyHint: true,
@@ -76,7 +78,18 @@ export const analyzeTrackLoudnessTool = defineTool({
     openWorldHint: false,
   },
   handle: async (args, bridge) => {
-    const loudness = await bridge.analyzeTrackLoudness(args.trackId, args.startBeat, args.endBeat);
+    // The dialog is opened only for a track that can be measured; a stale, return, main or
+    // MIDI track is refused by the bridge without flashing one.
+    const target = bridge.getTrackTarget(args.trackId);
+    const measure = (): ReturnType<typeof bridge.analyzeTrackLoudness> =>
+      bridge.analyzeTrackLoudness(args.trackId, args.startBeat, args.endBeat);
+    const loudness =
+      target.role === 'track' && target.kind === 'audio'
+        ? await bridge.withProgress('Measuring loudness…', async (progress) => {
+            await progress.update(`Rendering and measuring "${target.name}" (pre-FX)…`, 10);
+            return measure();
+          })
+        : await measure();
 
     let suggestion: {
       readonly targetRmsDb: number;

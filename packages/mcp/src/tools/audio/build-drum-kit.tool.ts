@@ -65,7 +65,10 @@ export const buildDrumKitTool = defineTool({
     "part way, the error is SDK_REJECTED with Live's message and names the pad it stopped at, the chain and " +
     'Simpler that pad had made, and the Drum Rack it left, which you can delete with ' +
     'live_delete_device (a failed pad is not cleaned up automatically). It always creates a new rack; it does not add pads to an existing one. A large ' +
-    'kit takes a while. Returns the rack reference and, per pad, note, chain reference and Simpler reference.',
+    'kit takes a while: once the checks pass, Live shows its progress dialog with the pad being built (it ' +
+    "blocks Live's UI until the build ends), and cancelling that dialog stops the build between steps with " +
+    'SDK_REJECTED, leaving the Drum Rack and the pads built so far, which the error names. Returns the rack ' +
+    'reference and, per pad, note, chain reference and Simpler reference.',
   inputSchema,
   annotations: {
     readOnlyHint: false,
@@ -79,6 +82,7 @@ export const buildDrumKitTool = defineTool({
       pads: args.pads,
       index: args.index,
       importIntoProject: args.importIntoProject,
+      withProgress: (title, work) => bridge.withProgress(title, work),
     });
     const data = {
       trackId: result.trackId,

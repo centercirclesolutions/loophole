@@ -87,6 +87,7 @@ import type {
   TakeLaneId,
   TrackId,
 } from './ids.js';
+import type { ProgressControl } from './progress.js';
 import type { SelectionRecordInput, StoredSelection } from './selection-store.js';
 
 export interface LiveBridge {
@@ -730,6 +731,22 @@ export interface LiveBridge {
     startBeat: number,
     endBeat: number,
   ): Promise<TrackLoudnessInfo>;
+
+  // --- progress dialog around slow work ---
+
+  /**
+   * Run `work` inside Live's progress dialog (`Ui.withinProgressDialog`), so the user sees
+   * that something is running instead of a Live that looks frozen. The dialog blocks the rest
+   * of Live's UI while it is open and needs no input. `work` gets a {@link ProgressControl}
+   * to change the text and percentage and to notice a cancel. One dialog at a time: a second
+   * call waits for the first. If the dialog cannot be shown, `work` runs without one. The
+   * dialog is not a write: it adds no undo step, and writes made inside `work` keep their own.
+   * Must not be called inside {@link LiveBridge.transaction}.
+   *
+   * @throws BridgeError `SDK_REJECTED` if the dialog was closed before `work` started;
+   *   otherwise whatever `work` throws.
+   */
+  withProgress<T>(title: string, work: (progress: ProgressControl) => Promise<T>): Promise<T>;
 
   // --- the user's last "Send to Loophole" selection ---
 

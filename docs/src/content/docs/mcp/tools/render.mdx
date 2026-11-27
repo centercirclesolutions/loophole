@@ -19,6 +19,12 @@ fader, so it is the source level, not what reaches the master. Audio tracks only
 return or main track is refused with `WRONG_TYPE` before anything is rendered. It uses the
 same beat bounds as `live_render_track`, changes nothing in the Set, and has no undo step.
 
+Both tools show Live's own progress dialog while the render runs, so Live does not look frozen.
+The dialog blocks the rest of Live's UI until the render ends and needs nothing from the user.
+It opens only for a request that can run: a MIDI, return, main or stale track is refused
+without one. Cancelling the dialog does not stop a render that is already running. If Live
+cannot show the dialog, the render runs without it.
+
 Pass `targetRmsDb` (for example `-18`) to also get a `suggestion`: the fader level in dB that
 would put the track's RMS on that target, from the fader curve measured in Live 12.4.25,
 clamped to the fader range. It assumes nothing after the render point changes the level, so

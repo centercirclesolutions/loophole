@@ -310,6 +310,10 @@ export type {
 export { measureRenderedTrack } from './handlers/track-loudness.js';
 export type { DecodeAudioFile, DecodedAudio, RemoveFile } from './handlers/track-loudness.js';
 
+// Progress dialog around slow work.
+export { NO_PROGRESS, ProgressRunner } from './progress.js';
+export type { ProgressControl, ShowProgressDialog } from './progress.js';
+
 // Take lane clip creation.
 export { runCreateTakeLaneAudioClip, runCreateTakeLaneMidiClip } from './handlers/take-lanes.js';
 

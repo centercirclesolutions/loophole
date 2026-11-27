@@ -9,6 +9,10 @@
  * inserted, so a bad input never leaves a half-built rack. A failure inside the build
  * (Live refusing a step) leaves what exists and says exactly where it stopped. No undo
  * count is claimed: the number of steps is many and has not been measured in Live.
+ *
+ * A kit is the slowest tool, so it can run inside Live's progress dialog (`withProgress`):
+ * the dialog opens only after every check above has passed, shows the pad being built, and
+ * a cancel stops the build between steps with the same "here is what exists" error.
  */
 
 import type { ImportResult } from '../dtos.js';
@@ -22,6 +26,7 @@ import {
 } from '../errors.js';
 import type { ChainId, DeviceId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
+import { NO_PROGRESS, type ProgressControl } from '../progress.js';
 import { assertAudioFilePath } from '../transforms/audio.js';
 import { assertValidReceivingNote } from '../transforms/chains.js';
 import { assertTrackHasNoInstrument } from './instrument-guard.js';
@@ -42,6 +47,14 @@ export interface BuildDrumKitArgs {
   readonly index?: number | undefined;
   /** Default true: copy every file into the project folder and load the copies. */
   readonly importIntoProject?: boolean | undefined;
+  /**
+   * Run the build inside a progress dialog, opened only after every check that needs no
+   * write has passed (so a bad request never flashes a dialog). Pass
+   * `bridge.withProgress.bind(bridge)`; absent means no dialog. The build checks the
+   * dialog's cancel between steps and stops with `SDK_REJECTED`, naming what it left.
+   */
+  readonly withProgress?:
+    (<T>(title: string, work: (progress: ProgressControl) => Promise<T>) => Promise<T>) | undefined;
 }
 
 export interface BuiltPad {
@@ -129,10 +142,37 @@ export async function runBuildDrumKit(
     .sort((a, b) => a.note - b.note)
     .map((pad) => ({ note: pad.note, filePath: bridge.checkAudioFile(pad.filePath) }));
 
+  const build = (progress: ProgressControl): Promise<DrumKitResult> =>
+    buildChecked(bridge, args, pads, index, progress);
+  return args.withProgress === undefined
+    ? build(NO_PROGRESS)
+    : args.withProgress('Building drum kit…', build);
+}
+
+/** The build proper, after every check that needs no write has passed. */
+async function buildChecked(
+  bridge: LiveBridge,
+  args: BuildDrumKitArgs,
+  pads: readonly DrumPadSpec[],
+  index: number,
+  progress: ProgressControl,
+): Promise<DrumKitResult> {
   const loadPath = new Map<string, string>();
   if (args.importIntoProject !== false) {
     const imports: ImportResult[] = [];
-    for (const path of new Set(pads.map((pad) => pad.filePath))) {
+    const files = [...new Set(pads.map((pad) => pad.filePath))];
+    for (const [fileIndex, path] of files.entries()) {
+      if (progress.isCancelled()) {
+        throw new BridgeError('SDK_REJECTED', 'The progress dialog was cancelled in Live.', {
+          hint:
+            `Stopped before copying "${path}"; ${String(imports.length)} file(s) were already copied into ` +
+            'the project folder and stay there. No Drum Rack was inserted.',
+        });
+      }
+      await progress.update(
+        `Copying sample ${String(fileIndex + 1)} of ${String(files.length)}…`,
+        Math.round((fileIndex / files.length) * 20),
+      );
       try {
         imports.push(await bridge.importIntoProject(path));
       } catch (error) {
@@ -148,6 +188,14 @@ export async function runBuildDrumKit(
     for (const entry of imports) loadPath.set(entry.sourcePath, entry.importedPath);
   }
 
+  if (progress.isCancelled()) {
+    throw new BridgeError('SDK_REJECTED', 'The progress dialog was cancelled in Live.', {
+      hint:
+        `Stopped before the Drum Rack was inserted; ${String(loadPath.size)} file(s) were copied into ` +
+        'the project folder and stay there. No Drum Rack was inserted.',
+    });
+  }
+  await progress.update('Inserting the Drum Rack…', 20);
   const rack = await bridge.insertDevice(args.trackId, 'Drum Rack', index);
   const listed = bridge.listDevices(args.trackId).find((device) => device.id === rack.id);
   if (listed === undefined || listed.type !== 'drum-rack') {
@@ -160,6 +208,19 @@ export async function runBuildDrumKit(
 
   const built: BuiltPad[] = [];
   for (const [position, pad] of pads.entries()) {
+    if (progress.isCancelled()) {
+      throw new BridgeError('SDK_REJECTED', 'The progress dialog was cancelled in Live.', {
+        subjectId: rack.id,
+        hint:
+          `Stopped before note ${String(pad.note)} (pad ${String(position + 1)} of ${String(pads.length)}); ` +
+          `${String(built.length)} pad(s) were completed. The Drum Rack (deviceId ${rack.id}) was left in place ` +
+          'with what was built: delete it with live_delete_device to start over.',
+      });
+    }
+    await progress.update(
+      `Building pad ${String(position + 1)} of ${String(pads.length)} (note ${String(pad.note)})…`,
+      20 + Math.round((position / pads.length) * 80),
+    );
     // What this pad has made so far, so a failure can say what is half built.
     let chainId: ChainId | undefined;
     let noteSet = false;
