@@ -2,7 +2,7 @@
  * `buildServer(bridge)`: construct the Loophole Bridge MCP server, transport-agnostic.
  *
  * This is the ONLY module outside `tools` / `resources` / `prompts` that imports
- * the MCP SDK. It builds an `McpServer`, registers all 12
+ * the MCP SDK. It builds an `McpServer`, registers every
  * tools through the registry (which applies `safeHandle`), then the read-only
  * resources and the recipe prompts. It does NOT create a transport, open a
  * socket, or import `node:http`: the extension shell constructs the transport and
@@ -28,11 +28,16 @@ import { VERSION } from './version.js';
  * @param bridge the bridge the tools and resources read from / write to. In CI
  *               this is a `FakeLiveBridge`; in Live it is the `AbletonLiveBridge`
  *               adapter. The server never sees an SDK handle or type.
- * @returns an `McpServer` with all 12 tools, the read-only resources, and the
+ * @returns an `McpServer` with every tool, the read-only resources, and the
  *          recipe prompts registered. Connect it to a transport to serve.
  */
-export function buildServer(bridge: LiveBridge): McpServer {
-  const server = new McpServer({ name: 'loophole-bridge', version: VERSION });
+export function buildServer(
+  bridge: LiveBridge,
+  options?: { readonly version?: string },
+): McpServer {
+  // `version` is what an MCP client reads as serverInfo.version. The extension passes the
+  // version from its manifest so the number Live shows and the number the bridge reports agree.
+  const server = new McpServer({ name: 'loophole-bridge', version: options?.version ?? VERSION });
 
   for (const tool of collectTools()) {
     registerTool(tool, server, bridge);

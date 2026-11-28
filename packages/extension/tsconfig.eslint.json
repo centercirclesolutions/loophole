@@ -10,6 +10,7 @@
     "src/adapter/reference-service.ts",
     "src/adapter/write-queue.ts",
     "src/commands/scene-selection.ts",
+    "src/commands/send-selection-scopes.ts",
     "src/commands/support.ts",
     "src/webviews/**/*.ts",
     "src/**/*.test.ts",

@@ -2,6 +2,7 @@
 
 import {
   AudioTrack,
+  type Chain,
   type Clip,
   type ClipSlot,
   type Device,
@@ -10,19 +11,30 @@ import {
   MidiClip,
   MidiTrack,
   type Song,
+  type TakeLane,
   type Track,
 } from '@ableton-extensions/sdk';
 import {
+  type ChainId,
   type ClipId,
   type ClipSlotId,
   type DeviceId,
   staleReference,
+  unsupported,
   type ParamId,
+  type TakeLaneId,
   type TrackId,
   type TrackKind,
+  type TrackRole,
   wrongType,
 } from '@othmanadi/loophole-core';
-import { ReferenceService } from './reference-service.js';
+import {
+  ReferenceService,
+  descendLocator,
+  trackLocatorKey,
+  walkChains,
+  walkDeviceTree,
+} from './reference-service.js';
 
 /** The API version the extension pins in `initialize`. */
 export type V = '1.0.0';
@@ -32,6 +44,8 @@ export interface ResolvedClip {
   readonly location: 'session' | 'arrangement';
   readonly slotId?: ClipSlotId;
   readonly sceneIndex?: number;
+  /** Set when the clip was found on a take lane (and not in the track's `arrangementClips`). */
+  readonly takeLane?: TakeLane<V>;
 }
 
 export type ResolvedClipForDelete =
@@ -56,10 +70,30 @@ export class Resolver {
     return this.#context.application.song;
   }
 
-  resolveTrack(id: TrackId): { track: Track<V>; index: number } {
+  /**
+   * Resolve a track of ANY role. `index` is the position within its own group (regular
+   * tracks, return tracks, or 0 for the main track) and `key` is the private locator key
+   * to pass to the reference service when issuing references under this track.
+   */
+  resolveAnyTrack(id: TrackId): { track: Track<V>; role: TrackRole; index: number; key: number } {
     const track = this.#references.resolveTrack(id) as Track<V>;
-    const index = this.#indexOf(this.song.tracks, track);
-    if (index < 0) throw staleReference(id);
+    const regular = this.#indexOf(this.song.tracks, track);
+    if (regular >= 0) return { track, role: 'track', index: regular, key: regular };
+    const returned = this.#indexOf(this.song.returnTracks, track);
+    if (returned >= 0) {
+      return { track, role: 'return', index: returned, key: trackLocatorKey('return', returned) };
+    }
+    const main = this.song.mainTrack;
+    if (main === track && main.handle.id === track.handle.id) {
+      return { track, role: 'main', index: 0, key: trackLocatorKey('main', 0) };
+    }
+    throw staleReference(id);
+  }
+
+  /** Resolve a REGULAR track; a return or main reference is `WRONG_TYPE`. */
+  resolveTrack(id: TrackId): { track: Track<V>; index: number } {
+    const { track, role, index } = this.resolveAnyTrack(id);
+    if (role !== 'track') throw wrongType(id, 'regular track');
     return { track, index };
   }
 
@@ -108,6 +142,30 @@ export class Resolver {
       if (this.#indexOf(track.arrangementClips, clip) >= 0)
         return { clip, location: 'arrangement' };
     }
+    // A take lane clip. Whether Live also lists it in `arrangementClips` is not proven, so
+    // every Arrangement list is checked first and the lanes only when they all miss.
+    for (const track of this.song.tracks) {
+      for (const takeLane of track.takeLanes) {
+        if (this.#indexOf(takeLane.clips, clip) >= 0) {
+          return { clip, location: 'arrangement', takeLane };
+        }
+      }
+    }
+    throw staleReference(id);
+  }
+
+  /** Resolve a take lane with its regular track and both positions. */
+  resolveTakeLane(id: TakeLaneId): {
+    lane: TakeLane<V>;
+    track: Track<V>;
+    trackIndex: number;
+    laneIndex: number;
+  } {
+    const lane = this.#references.resolveTakeLane(id) as TakeLane<V>;
+    for (const [trackIndex, track] of this.song.tracks.entries()) {
+      const laneIndex = this.#indexOf(track.takeLanes, lane);
+      if (laneIndex >= 0) return { lane, track, trackIndex, laneIndex };
+    }
     throw staleReference(id);
   }
 
@@ -117,6 +175,14 @@ export class Resolver {
       const slotId = resolved.slotId;
       if (slotId === undefined) throw staleReference(id);
       return { kind: 'session', slot: this.resolveSlot(slotId).slot };
+    }
+    if (resolved.takeLane !== undefined) {
+      // Proven in Live 12.4.25: Track.deleteClip reports success and leaves a take lane clip
+      // in place, and no SDK member removes one (TakeLane has no delete). Refuse up front.
+      throw unsupported(
+        'A clip on a take lane cannot be deleted through the SDK: Track.deleteClip leaves it in place (proven in Live 12.4.25) and the SDK has no other way to remove a lane clip.',
+        'Delete the clip in Live, or leave it; live_list_take_lanes shows what is on the lane.',
+      );
     }
     for (const track of this.song.tracks) {
       if (this.#indexOf(track.arrangementClips, resolved.clip) >= 0) {
@@ -131,13 +197,126 @@ export class Resolver {
     return clip;
   }
 
-  resolveDevice(id: DeviceId): { device: Device<V>; trackIndex: number; deviceIndex: number } {
+  /**
+   * Resolve a device to itself and its container, anywhere in a rack tree. The container
+   * is the track whose device list holds it, or the rack chain that does; both have
+   * `deleteDevice`, `duplicateDevice` and `insertDevice`. `locator` is the private locator
+   * to issue references under this device with. `trackIndex` is the locator key of the
+   * track (or of the track the rack tree hangs off) and `deviceIndex` the device's index
+   * in its container.
+   */
+  resolveDevice(id: DeviceId): {
+    device: Device<V>;
+    container: Track<V> | Chain<V>;
+    track: Track<V>;
+    locator: readonly number[];
+    trackIndex: number;
+    deviceIndex: number;
+  } {
     const device = this.#references.resolveDevice(id) as Device<V>;
-    for (const [trackIndex, track] of this.song.tracks.entries()) {
-      const deviceIndex = this.#indexOf(track.devices, device);
-      if (deviceIndex >= 0) return { device, trackIndex, deviceIndex };
+    const quick = this.#quickDevice(id, device);
+    if (quick !== undefined) return quick;
+    for (const { track, key } of this.#allTrackGroups()) {
+      for (const found of walkDeviceTree(track.devices, [key])) {
+        if (found.device === device && found.device.handle.id === device.handle.id) {
+          return {
+            device,
+            container: (found.chain as unknown as Chain<V> | null) ?? track,
+            track,
+            locator: found.locator,
+            trackIndex: key,
+            deviceIndex: found.locator[found.locator.length - 1]!,
+          };
+        }
+      }
     }
     throw staleReference(id);
+  }
+
+  /** Resolve a rack chain to itself, its rack and its private locator. */
+  resolveChain(id: ChainId): {
+    chain: Chain<V>;
+    rack: Device<V>;
+    locator: readonly number[];
+    track: Track<V>;
+    role: TrackRole;
+  } {
+    const chain = this.#references.resolveChain(id) as Chain<V>;
+    const quick = this.#quickChain(id, chain);
+    if (quick !== undefined) return quick;
+    for (const { track, key, role } of this.#allTrackGroups()) {
+      for (const found of walkChains(track.devices, [key])) {
+        if (found.chain === chain && found.chain.handle.id === chain.handle.id) {
+          return {
+            chain,
+            rack: found.rack as unknown as Device<V>,
+            locator: found.locator,
+            track,
+            role,
+          };
+        }
+      }
+    }
+    throw staleReference(id);
+  }
+
+  /**
+   * The reference service has just confirmed the device and holds its locator. Follow that
+   * locator instead of walking every device of the Set; the identity check is repeated here
+   * so a wrong locator can only cost the walk, never a wrong answer.
+   */
+  #quickDevice(id: DeviceId, device: Device<V>): ReturnType<Resolver['resolveDevice']> | undefined {
+    const locator = this.#references.locatorOf(id);
+    const group = this.#groupOf(locator);
+    if (locator === undefined || group === undefined) return undefined;
+    const at = descendLocator(group.track.devices as never, locator.slice(1));
+    if (at === undefined || at.device !== (device as never)) return undefined;
+    if (at.device.handle.id !== device.handle.id) return undefined;
+    return {
+      device,
+      container: (at.chain as unknown as Chain<V> | null) ?? group.track,
+      track: group.track,
+      locator,
+      trackIndex: group.key,
+      deviceIndex: locator[locator.length - 1]!,
+    };
+  }
+
+  #quickChain(id: ChainId, chain: Chain<V>): ReturnType<Resolver['resolveChain']> | undefined {
+    const locator = this.#references.locatorOf(id);
+    const group = this.#groupOf(locator);
+    if (locator === undefined || group === undefined) return undefined;
+    const at = descendLocator(group.track.devices as never, locator.slice(1, -1));
+    // A chain locator is a device locator plus the chain index.
+    const found = at?.device.chains?.[locator[locator.length - 1]!];
+    if (at === undefined || found === undefined || found !== (chain as never)) return undefined;
+    if (found.handle.id !== chain.handle.id) return undefined;
+    return {
+      chain,
+      rack: at.device as unknown as Device<V>,
+      locator,
+      track: group.track,
+      role: group.role,
+    };
+  }
+
+  #groupOf(
+    locator: readonly number[] | undefined,
+  ): { track: Track<V>; key: number; role: TrackRole } | undefined {
+    if (locator === undefined) return undefined;
+    return this.#allTrackGroups().find((group) => group.key === locator[0]);
+  }
+
+  #allTrackGroups(): { track: Track<V>; key: number; role: TrackRole }[] {
+    return [
+      ...this.song.tracks.map((track, index) => ({ track, key: index, role: 'track' as const })),
+      ...this.song.returnTracks.map((track, index) => ({
+        track,
+        key: trackLocatorKey('return', index),
+        role: 'return' as const,
+      })),
+      { track: this.song.mainTrack, key: trackLocatorKey('main', 0), role: 'main' as const },
+    ];
   }
 
   resolveParam(id: ParamId): DeviceParameter<V> {

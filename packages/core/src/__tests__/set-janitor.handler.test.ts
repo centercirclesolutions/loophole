@@ -114,8 +114,10 @@ describe('runSetJanitor: applies chosen opaque targets with explicit undo phases
 
     expect(result.applied).toBe(3);
     expect(bridge.listClips(bass.id).filter(isPlayableClip)[0]?.color).toBe(12345);
-    // Two renames share one entry; the empty-track deletion is its own entry.
-    expect(bridge.transactionCount).toBe(2);
+    // The clip rename is one grouped entry, the track rename is its own undo step (track
+    // property writes are not grouped by withinTransaction in Live), and the empty-track
+    // deletion is its own entry.
+    expect(bridge.transactionCount).toBe(3);
   });
 
   it('groups chosen renames and a verified-palette recolor into one value transaction', async () => {
@@ -135,7 +137,9 @@ describe('runSetJanitor: applies chosen opaque targets with explicit undo phases
     });
 
     expect(result.applied).toBe(3);
-    expect(bridge.transactionCount).toBe(1);
+    // Track rename, clip rename and clip recolor are three synchronous property writes, one
+    // step each (only track name plus mute is proven in Live 12.4.25; the rest is assumed).
+    expect(bridge.transactionCount).toBe(3);
     expect(bridge.listTracks().find((track) => track.id === placeholder.id)?.name).toBe('Track 2');
     expect(bridge.listClips(placeholder.id).filter(isPlayableClip)[0]?.name).toBe('Clip 1');
     expect(bridge.listClips(bass.id).filter(isPlayableClip)[0]?.color).not.toBe(12345);
@@ -174,7 +178,8 @@ describe('runSetJanitor: applies chosen opaque targets with explicit undo phases
     });
 
     expect(result.applied).toBe(3);
-    expect(bridge.transactionCount).toBe(2);
+    // Grouped value edits (1), the ungrouped track rename (1), and the delete (1).
+    expect(bridge.transactionCount).toBe(3);
     expect(bridge.listTracks().map((track) => track.name)).toEqual(['Bass', 'Track 2']);
     expect(bridge.listClips(bass.id).filter(isPlayableClip)[0]?.color).not.toBe(12345);
   });

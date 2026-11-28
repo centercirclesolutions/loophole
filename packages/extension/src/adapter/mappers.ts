@@ -29,12 +29,16 @@ import {
   type Clip,
   type Device,
   type DeviceParameter,
+  DrumRack,
   MidiClip,
   MidiTrack,
   type NoteDescription,
+  RackDevice,
   type Scene,
+  Simpler,
   type Track,
   type TrackMixer,
+  WarpMode,
 } from '@ableton-extensions/sdk';
 import {
   type ClipId,
@@ -46,6 +50,7 @@ import {
   type DeviceId,
   type DeviceInfo,
   type DeviceParamInfo,
+  type DeviceType,
   type MixerInfo,
   type NoteDTO,
   type ParamId,
@@ -54,7 +59,14 @@ import {
   type TrackId,
   type TrackInfo,
   type TrackKind,
+  type MixerRanges,
+  type MixerSendInfo,
   type TrackMixerInfo,
+  type TrackRole,
+  nameWarpMode,
+  sceneInfoFromSdk,
+  sdkNumber,
+  type WarpModeName,
 } from '@othmanadi/loophole-core';
 import type { V } from './resolver.js';
 
@@ -131,10 +143,16 @@ export function trackKind(track: Track<V>): TrackKind {
  * sync getters; the {@link MixerInfo} is built separately (it is async, because a
  * mixer parameter's value is async) and passed in, so this stays a thin shaping step.
  */
-export function trackInfo(track: Track<V>, id: TrackId, mixer: MixerInfo): TrackInfo {
+export function trackInfo(
+  track: Track<V>,
+  id: TrackId,
+  mixer: MixerInfo,
+  role: TrackRole = 'track',
+): TrackInfo {
   return {
     id,
     kind: trackKind(track),
+    role,
     name: track.name,
     mute: track.mute,
     solo: track.solo,
@@ -177,7 +195,8 @@ export function clipInfo(
     loopStart: clip.loopStart,
     loopEnd: clip.loopEnd,
     endMarker: clip.endMarker,
-    color: clip.color,
+    startMarker: clip.startMarker,
+    color: sdkNumber(clip.color),
     muted: clip.muted,
   };
   if (location === 'session') {
@@ -185,10 +204,49 @@ export function clipInfo(
       throw new Error('Session clip mapping requires both slotId and sceneIndex.');
     }
     const session = { ...base, location, slotId, sceneIndex };
-    return clip instanceof AudioClip ? { ...session, filePath: clip.filePath } : session;
+    return clip instanceof AudioClip ? { ...session, ...audioFields(clip) } : session;
   }
   const arrangement = { ...base, location };
-  return clip instanceof AudioClip ? { ...arrangement, filePath: clip.filePath } : arrangement;
+  return clip instanceof AudioClip ? { ...arrangement, ...audioFields(clip) } : arrangement;
+}
+
+/** The SDK's {@link WarpMode} enum paired with the port's names (the enum skips 5). */
+function warpModes(): readonly (readonly [WarpMode, Exclude<WarpModeName, 'unknown'>])[] {
+  return [
+    [WarpMode.Beats, 'beats'],
+    [WarpMode.Tones, 'tones'],
+    [WarpMode.Texture, 'texture'],
+    [WarpMode.Repitch, 'repitch'],
+    [WarpMode.Complex, 'complex'],
+    [WarpMode.ComplexPro, 'complex-pro'],
+  ];
+}
+
+/** The SDK's {@link WarpMode} enum as the port's names (the enum skips 5). */
+export function warpModeName(mode: WarpMode): WarpModeName {
+  return nameWarpMode(mode, warpModes());
+}
+
+/** The SDK enum value for a port warp-mode name (the reverse of {@link warpModeName}). */
+export function warpModeValue(name: Exclude<WarpModeName, 'unknown'>): WarpMode {
+  const found = warpModes().find(([, known]) => known === name);
+  if (found === undefined) throw new Error(`No SDK warp mode for "${name}".`);
+  return found[0];
+}
+
+/** The audio-only fields of a {@link ClipInfo}: file path and warp state (sync getters). */
+function audioFields(clip: AudioClip<V>): {
+  filePath: string;
+  warping: boolean;
+  warpMode: WarpModeName;
+  warpMarkerCount: number;
+} {
+  return {
+    filePath: clip.filePath,
+    warping: clip.warping,
+    warpMode: warpModeName(clip.warpMode),
+    warpMarkerCount: clip.warpMarkers.length,
+  };
 }
 
 /**
@@ -211,6 +269,7 @@ export function emptySlotInfo(slotId: ClipSlotId, sceneIndex: number): ClipInfo 
     loopStart: 0,
     loopEnd: 0,
     endMarker: 0,
+    startMarker: 0,
     color: 0,
     muted: false,
   };
@@ -225,6 +284,8 @@ export function emptySlotInfo(slotId: ClipSlotId, sceneIndex: number): ClipInfo 
  */
 export async function paramInfo(param: DeviceParameter<V>, id: ParamId): Promise<DeviceParamInfo> {
   const value = await param.getValue();
+  // valueItems is read only for quantized parameters; continuous ones carry no labels.
+  const labels = param.isQuantized ? param.valueItems.map((item) => item.name) : [];
   return {
     id,
     name: param.name,
@@ -233,7 +294,28 @@ export async function paramInfo(param: DeviceParameter<V>, id: ParamId): Promise
     isQuantized: param.isQuantized,
     defaultValue: param.defaultValue,
     value,
+    ...(labels.length > 0 ? { valueItems: labels } : {}),
   };
+}
+
+/**
+ * Classify a device. Subclass first: `DrumRack` extends `RackDevice`. Anything else,
+ * including a VST3 / AU `PluginDevice`, is a plain `device`.
+ */
+export function deviceType(device: Device<V>): DeviceType {
+  if (device instanceof DrumRack) return 'drum-rack';
+  if (device instanceof RackDevice) return 'rack';
+  if (device instanceof Simpler) return 'simpler';
+  return 'device';
+}
+
+/**
+ * The loaded sample path of a Simpler, or null for no sample; undefined for any other
+ * device. `Simpler.sample` is a plain getter that is null when nothing is loaded.
+ */
+export function samplePathOf(device: Device<V>): string | null | undefined {
+  if (!(device instanceof Simpler)) return undefined;
+  return device.sample?.filePath ?? null;
 }
 
 /**
@@ -246,21 +328,60 @@ export async function deviceInfo(
   id: DeviceId,
   parameters: readonly DeviceParamInfo[],
 ): Promise<DeviceInfo> {
-  return { id, name: device.name, parameters };
+  const samplePath = samplePathOf(device);
+  return {
+    id,
+    name: device.name,
+    type: deviceType(device),
+    parameters,
+    ...(samplePath === undefined ? {} : { samplePath }),
+  };
+}
+
+/** The references a mixer read issues: one per parameter, plus the owning track. */
+export interface MixerReferences {
+  readonly trackId: TrackId;
+  readonly volume: ParamId;
+  readonly panning: ParamId;
+  readonly sends: readonly ParamId[];
+  /** For send `i`, the return track it feeds (`returnTracks[i]`), or null when none exists. */
+  readonly returns: readonly ({ readonly id: TrackId; readonly name: string } | null)[];
 }
 
 /**
- * Map a track's {@link TrackMixer} to a {@link TrackMixerInfo}: its volume as an
- * addressable {@link DeviceParamInfo} with an opaque, session-scoped parameter reference,
- * so Gain Stage Doctor can write the trim through `setParam`. ASYNC for the volume's
- * `getValue()`.
+ * Map a track's {@link TrackMixer} to a {@link TrackMixerInfo}: volume, panning and every
+ * send as addressable {@link DeviceParamInfo}s with opaque, session-scoped parameter
+ * references. ASYNC for each parameter's `getValue()`; the reads run in parallel and keep
+ * their order.
  */
 export async function trackMixerInfo(
-  mixer: TrackMixer<V>,
-  volumeId: ParamId,
+  track: Track<V>,
+  role: TrackRole,
+  refs: MixerReferences,
 ): Promise<TrackMixerInfo> {
-  const volume = await paramInfo(mixer.volume, volumeId);
-  return { volume };
+  const mixer = track.mixer;
+  const [volume, panning, sends] = await Promise.all([
+    paramInfo(mixer.volume, refs.volume),
+    paramInfo(mixer.panning, refs.panning),
+    Promise.all(
+      mixer.sends.map(async (send, sendIndex): Promise<MixerSendInfo> => ({
+        ...(await paramInfo(send, refs.sends[sendIndex]!)),
+        sendIndex,
+        returnTrackId: refs.returns[sendIndex]?.id ?? null,
+        returnTrackName: refs.returns[sendIndex]?.name ?? null,
+      })),
+    ),
+  ]);
+  return { trackId: refs.trackId, name: track.name, role, volume, panning, sends };
+}
+
+/** The `min..max` ranges of a mixer, from the synchronous parameter getters. */
+export function mixerRanges(mixer: TrackMixer<V>): MixerRanges {
+  return {
+    volume: { min: mixer.volume.min, max: mixer.volume.max },
+    panning: { min: mixer.panning.min, max: mixer.panning.max },
+    sends: mixer.sends.map((send) => ({ min: send.min, max: send.max })),
+  };
 }
 
 /**
@@ -276,18 +397,19 @@ export async function mixerInfo(mixer: TrackMixer<V>): Promise<MixerInfo> {
 // --- scenes / cue points ---
 
 /**
- * Map a live {@link Scene} to a {@link SceneInfo}. All getters are sync. The DTO models
- * "no Set-tempo override" as `null`, but the SDK's `Scene.tempo` always returns a
- * number, so a scene reports its effective tempo here (a faithful read of the surface).
+ * Map a live {@link Scene} to a {@link SceneInfo}. All getters are sync. Proven in Live
+ * 12.4.25: `tempo` is -1 for a scene without a tempo of its own, and the signature members
+ * arrive as BigInt (-1n when unset) although the typings say `number`. The conversion lives
+ * in core ({@link sceneInfoFromSdk}) so the fake exercises the same code.
  */
 export function sceneInfo(scene: Scene<V>, id: SceneId): SceneInfo {
-  return {
+  return sceneInfoFromSdk(
     id,
-    name: scene.name,
-    tempo: scene.tempo,
-    signatureNumerator: scene.signatureNumerator,
-    signatureDenominator: scene.signatureDenominator,
-  };
+    scene.name,
+    scene.tempo,
+    scene.signatureNumerator,
+    scene.signatureDenominator,
+  );
 }
 
 /**

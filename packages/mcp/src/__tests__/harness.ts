@@ -127,14 +127,25 @@ const REFERENCE_FIELD_NAMES = new Set([
   'slotId',
   'clipId',
   'deviceId',
+  'chainId',
+  'rackId',
   'paramId',
   'parameterId',
+  'returnTrackId',
+  'deletedClipId',
+  'deletedTrackId',
+  'deletedSceneId',
+  'deletedCuePointId',
+  'deletedDeviceId',
 ]);
 
-const OPAQUE_REFERENCE_PATTERN = /^lhref_(trk|scn|cue|slot|clip|dev|param)_[A-Za-z0-9_-]{16,128}$/;
+const OPAQUE_REFERENCE_PATTERN =
+  /^lhref_(trk|scn|cue|slot|clip|dev|chn|param|lane)_[A-Za-z0-9_-]{16,128}$/;
 
 /** Validate all object-reference fields while leaving numeric domain metadata intact. */
 function assertOpaqueReference(value: unknown, path: string): void {
+  // An absent reference (an empty slot's clipId) is null: it carries no handle.
+  if (value === null) return;
   if (typeof value !== 'string') {
     if (typeof value === 'number' || typeof value === 'bigint') {
       throw new Error(`Forbidden numeric id/reference at ${path} (= ${String(value)})`);
@@ -147,20 +158,60 @@ function assertOpaqueReference(value: unknown, path: string): void {
 }
 
 /**
- * The canonical list of all 12 tool names, in registration order, for the
+ * The canonical list of all tool names, in registration order, for the
  * `listTools` count + name assertions.
  */
 export const EXPECTED_TOOL_NAMES = [
   'live_get_song_overview',
+  'live_list_tracks',
+  'live_get_environment',
+  'live_list_take_lanes',
   'live_find_track',
   'live_list_clips',
   'live_get_notes',
+  'live_get_clip',
+  'live_list_devices',
+  'live_get_device_params',
+  'live_get_mixer',
+  'live_get_chain_mixer',
+  'live_list_scenes',
+  'live_list_cue_points',
+  'live_analyze_track_loudness',
+  'live_get_last_selection',
   'live_set_tempo',
   'live_set_track_props',
+  'live_set_mixer',
+  'live_set_chain_mixer',
   'live_set_notes',
   'live_create_track',
+  'live_duplicate_track',
+  'live_delete_track',
+  'live_create_scene',
+  'live_duplicate_scene',
+  'live_rename_scene',
+  'live_delete_scene',
+  'live_create_cue_point',
+  'live_rename_cue_point',
+  'live_delete_cue_point',
   'live_create_midi_clip',
+  'live_create_arrangement_midi_clip',
+  'live_create_arrangement_audio_clip',
+  'live_create_session_audio_clip',
+  'live_create_take_lane',
+  'live_rename_take_lane',
+  'live_create_take_lane_midi_clip',
+  'live_create_take_lane_audio_clip',
+  'live_import_audio',
+  'live_set_audio_warp',
+  'live_load_sample',
+  'live_build_drum_kit',
+  'live_clear_arrangement_range',
+  'live_delete_clip',
+  'live_set_clip_props',
   'live_set_param',
   'live_insert_device',
+  'live_duplicate_device',
+  'live_delete_device',
   'live_render_track',
+  'live_batch',
 ] as const;

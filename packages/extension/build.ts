@@ -26,6 +26,7 @@ import * as fs from 'node:fs';
 
 interface Manifest {
   readonly entry: string;
+  readonly version: string;
 }
 
 const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8')) as Manifest;
@@ -43,4 +44,7 @@ await esbuild.build({
   sourcemap: !production,
   // Inline the per-extension webview HTML as strings (the modal-dialog example pattern).
   loader: { '.html': 'text' },
+  // The manifest is the one place the version is set; the bundle reports it at activation
+  // and as the MCP serverInfo version.
+  define: { __LOOPHOLE_VERSION__: JSON.stringify(manifest.version) },
 });

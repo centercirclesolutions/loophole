@@ -28,7 +28,7 @@ export const setNotesTool = defineTool({
   description:
     'Replace ALL MIDI notes in one clip reference with the given array (whole-array assign-back: read with ' +
     'live_get_notes, transform, write back). One undo step. Pitch and velocity are clamped to ' +
-    '0-127. The clip reference must be a MIDI clip. Returns the clip reference, name, and resulting note count.',
+    '0-127. The clip reference must be a MIDI clip, Session or Arrangement. Returns the clip reference, name, and resulting note count.',
   inputSchema,
   annotations: {
     readOnlyHint: false,

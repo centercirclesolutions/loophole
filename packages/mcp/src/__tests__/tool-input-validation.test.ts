@@ -9,7 +9,7 @@
  * tests); here we assert the schema layer directly, which is where the rejection is
  * decided.
  *
- * The cases are driven off `collectTools()`, so EVERY one of the 12 tools is
+ * The cases are driven off `collectTools()`, so EVERY one of the registered tools is
  * covered by construction: each entry below is matched to a real tool by name, the
  * test fails if a tool is missing a case, and each tool's `inputSchema` must accept
  * its `valid` sample and reject every `invalid` sample. A Zod rejection has no
@@ -35,7 +35,12 @@ interface ToolInputCase {
 const TRACK_REFERENCE = 'lhref_trk_0123456789abcdef';
 const CLIP_REFERENCE = 'lhref_clip_0123456789abcdef';
 const CLIP_SLOT_REFERENCE = 'lhref_slot_0123456789abcdef';
+const TAKE_LANE_REFERENCE = 'lhref_lane_0123456789abcdef';
+const CHAIN_REFERENCE = 'lhref_chn_0123456789abcdef';
+const DEVICE_REFERENCE = 'lhref_dev_0123456789abcdef';
 const PARAMETER_REFERENCE = 'lhref_param_0123456789abcdef';
+const SCENE_REFERENCE = 'lhref_scn_0123456789abcdef';
+const CUE_REFERENCE = 'lhref_cue_0123456789abcdef';
 
 /**
  * One case per tool, keyed by tool name. Every tool in `collectTools()` must have
@@ -48,6 +53,19 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
     valid: {},
     invalid: [{ label: 'an unknown key (strict)', args: { foo: 1 } }],
   },
+  live_get_environment: {
+    valid: {},
+    invalid: [{ label: 'an unknown key (strict)', args: { userId: true } }],
+  },
+  live_list_tracks: {
+    valid: { offset: 0, limit: 50 },
+    invalid: [
+      { label: 'a zero limit', args: { limit: 0 } },
+      { label: 'a limit over 200', args: { limit: 201 } },
+      { label: 'a negative offset', args: { offset: -1 } },
+      { label: 'an unknown key (strict)', args: { trackId: 'x' } },
+    ],
+  },
   live_find_track: {
     valid: { query: 'bass' },
     invalid: [
@@ -55,6 +73,77 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
       { label: 'a non-string query', args: { query: 7 } },
       { label: 'a missing query', args: {} },
       { label: 'an unknown key (strict)', args: { query: 'bass', extra: true } },
+    ],
+  },
+  live_list_devices: {
+    valid: { trackId: TRACK_REFERENCE, includeChains: true, chainOffset: 16, chainLimit: 8 },
+    invalid: [
+      { label: 'a zero chainLimit', args: { trackId: TRACK_REFERENCE, chainLimit: 0 } },
+      { label: 'a negative chainOffset', args: { trackId: TRACK_REFERENCE, chainOffset: -1 } },
+      { label: 'a missing trackId', args: {} },
+      {
+        label: 'a device reference in place of a track reference',
+        args: { trackId: DEVICE_REFERENCE },
+      },
+      { label: 'an unknown key (strict)', args: { trackId: TRACK_REFERENCE, extra: true } },
+    ],
+  },
+  live_get_device_params: {
+    valid: { deviceId: DEVICE_REFERENCE },
+    invalid: [
+      { label: 'a missing deviceId', args: {} },
+      {
+        label: 'a track reference in place of a device reference',
+        args: { deviceId: TRACK_REFERENCE },
+      },
+      { label: 'an unknown key (strict)', args: { deviceId: DEVICE_REFERENCE, extra: true } },
+    ],
+  },
+  live_batch: {
+    valid: {
+      ops: [
+        { op: 'set_tempo', bpm: 120 },
+        { op: 'set_mixer', trackId: TRACK_REFERENCE, volume: 0.5 },
+        { op: 'set_clip_props', clipId: CLIP_REFERENCE, props: { muted: true } },
+        { op: 'rename_scene', sceneId: SCENE_REFERENCE, name: 'Drop' },
+        { op: 'rename_cue_point', cuePointId: CUE_REFERENCE, name: 'Drop' },
+        { op: 'delete_clip', clipId: CLIP_REFERENCE },
+      ],
+    },
+    invalid: [
+      { label: 'an empty ops array', args: { ops: [] } },
+      { label: 'a missing ops key', args: {} },
+      { label: 'a creator op', args: { ops: [{ op: 'create_track', kind: 'midi' }] } },
+      { label: 'an op with an unknown key', args: { ops: [{ op: 'set_tempo', bpm: 120, x: 1 }] } },
+      { label: 'an out-of-range tempo in an op', args: { ops: [{ op: 'set_tempo', bpm: 5 }] } },
+      {
+        label: 'a set_mixer op with a negative send index',
+        args: {
+          ops: [{ op: 'set_mixer', trackId: TRACK_REFERENCE, sends: [{ index: -1, value: 0.1 }] }],
+        },
+      },
+      {
+        label: 'a set_clip_props op with a color above 0xFFFFFF',
+        args: {
+          ops: [{ op: 'set_clip_props', clipId: CLIP_REFERENCE, props: { color: 0x1000000 } }],
+        },
+      },
+      {
+        label: 'a rename_scene op with a track reference',
+        args: { ops: [{ op: 'rename_scene', sceneId: TRACK_REFERENCE, name: 'x' }] },
+      },
+      {
+        label: 'a rename_cue_point op without a name',
+        args: { ops: [{ op: 'rename_cue_point', cuePointId: CUE_REFERENCE }] },
+      },
+      {
+        label: 'a delete_clip op with a slot reference',
+        args: { ops: [{ op: 'delete_clip', clipId: CLIP_SLOT_REFERENCE }] },
+      },
+      {
+        label: 'more than 64 ops',
+        args: { ops: Array.from({ length: 65 }, () => ({ op: 'set_tempo', bpm: 120 })) },
+      },
     ],
   },
   live_list_clips: {
@@ -243,6 +332,450 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
       { label: 'a missing kind', args: {} },
     ],
   },
+  live_create_arrangement_midi_clip: {
+    valid: { trackId: TRACK_REFERENCE, startBeat: 8, lengthBeats: 4 },
+    invalid: [
+      {
+        label: 'a negative start',
+        args: { trackId: TRACK_REFERENCE, startBeat: -1, lengthBeats: 4 },
+        expectedPath: ['startBeat'],
+      },
+      {
+        label: 'a length below the 0.25 minimum',
+        args: { trackId: TRACK_REFERENCE, startBeat: 0, lengthBeats: 0.1 },
+        expectedPath: ['lengthBeats'],
+      },
+      { label: 'a missing length', args: { trackId: TRACK_REFERENCE, startBeat: 0 } },
+      {
+        label: 'a clip reference as the track',
+        args: { trackId: CLIP_REFERENCE, startBeat: 0, lengthBeats: 4 },
+      },
+    ],
+  },
+  live_create_arrangement_audio_clip: {
+    valid: { trackId: TRACK_REFERENCE, startBeat: 8, filePath: 'C:\\Samples\\kick.wav' },
+    invalid: [
+      {
+        label: 'a negative start',
+        args: { trackId: TRACK_REFERENCE, startBeat: -1, filePath: 'C:\\a.wav' },
+        expectedPath: ['startBeat'],
+      },
+      {
+        label: 'a zero length',
+        args: { trackId: TRACK_REFERENCE, startBeat: 0, lengthBeats: 0, filePath: 'C:\\a.wav' },
+        expectedPath: ['lengthBeats'],
+      },
+      { label: 'a missing file path', args: { trackId: TRACK_REFERENCE, startBeat: 0 } },
+      {
+        label: 'a loop setting with a missing field',
+        args: {
+          trackId: TRACK_REFERENCE,
+          startBeat: 0,
+          filePath: 'C:\\a.wav',
+          loopSettings: { looping: true, startMarker: 0 },
+        },
+      },
+      {
+        label: 'a clip reference as the track',
+        args: { trackId: CLIP_REFERENCE, startBeat: 0, filePath: 'C:\\a.wav' },
+      },
+    ],
+  },
+  live_create_session_audio_clip: {
+    valid: { slotId: CLIP_SLOT_REFERENCE, filePath: 'C:\\Samples\\kick.wav', isWarped: true },
+    invalid: [
+      { label: 'an empty file path', args: { slotId: CLIP_SLOT_REFERENCE, filePath: '' } },
+      { label: 'a missing slot', args: { filePath: 'C:\\a.wav' } },
+      {
+        label: 'a track reference as the slot',
+        args: { slotId: TRACK_REFERENCE, filePath: 'C:\\a.wav' },
+      },
+      {
+        label: 'a non-boolean importIntoProject',
+        args: { slotId: CLIP_SLOT_REFERENCE, filePath: 'C:\\a.wav', importIntoProject: 'yes' },
+      },
+    ],
+  },
+  live_import_audio: {
+    valid: { filePath: 'C:\\Samples\\kick.wav' },
+    invalid: [
+      { label: 'a missing path', args: {} },
+      { label: 'an empty path', args: { filePath: '' } },
+      { label: 'an unknown key (strict)', args: { filePath: 'C:\\a.wav', copy: true } },
+    ],
+  },
+  live_load_sample: {
+    valid: { deviceId: DEVICE_REFERENCE, filePath: 'C:\\Samples\\kick.wav' },
+    invalid: [
+      { label: 'no target', args: { filePath: 'C:\\a.wav' } },
+      {
+        label: 'two targets',
+        args: { deviceId: DEVICE_REFERENCE, trackId: TRACK_REFERENCE, filePath: 'C:\\a.wav' },
+      },
+      { label: 'a missing path', args: { deviceId: DEVICE_REFERENCE } },
+      {
+        label: 'a track reference as the device',
+        args: { deviceId: TRACK_REFERENCE, filePath: 'C:\\a.wav' },
+      },
+      {
+        label: 'a negative index',
+        args: { trackId: TRACK_REFERENCE, filePath: 'C:\\a.wav', index: -1 },
+        expectedPath: ['index'],
+      },
+    ],
+  },
+  live_build_drum_kit: {
+    valid: {
+      trackId: TRACK_REFERENCE,
+      pads: [{ note: 36, filePath: 'C:\\Kit\\kick.wav' }],
+    },
+    invalid: [
+      { label: 'no pads', args: { trackId: TRACK_REFERENCE, pads: [] } },
+      {
+        label: 'a note above 127',
+        args: { trackId: TRACK_REFERENCE, pads: [{ note: 128, filePath: 'C:\\a.wav' }] },
+        expectedPath: ['pads', 0, 'note'],
+      },
+      {
+        label: 'a fractional note',
+        args: { trackId: TRACK_REFERENCE, pads: [{ note: 36.5, filePath: 'C:\\a.wav' }] },
+      },
+      {
+        label: 'a pad with no file',
+        args: { trackId: TRACK_REFERENCE, pads: [{ note: 36 }] },
+      },
+      {
+        label: 'more than 128 pads',
+        args: {
+          trackId: TRACK_REFERENCE,
+          pads: Array.from({ length: 129 }, () => ({ note: 1, filePath: 'C:\\a.wav' })),
+        },
+      },
+      { label: 'a missing track', args: { pads: [{ note: 36, filePath: 'C:\\a.wav' }] } },
+    ],
+  },
+  live_set_audio_warp: {
+    valid: { clipId: CLIP_REFERENCE, warpMode: 'complex-pro' },
+    invalid: [
+      { label: 'neither warping nor warpMode', args: { clipId: CLIP_REFERENCE } },
+      {
+        label: 'a warp mode outside the enum',
+        args: { clipId: CLIP_REFERENCE, warpMode: 'unknown' },
+      },
+      { label: 'a non-boolean warping', args: { clipId: CLIP_REFERENCE, warping: 1 } },
+      { label: 'a track reference as the clip', args: { clipId: TRACK_REFERENCE, warping: true } },
+    ],
+  },
+  live_clear_arrangement_range: {
+    valid: { trackId: TRACK_REFERENCE, startBeat: 0, endBeat: 8 },
+    invalid: [
+      {
+        label: 'an end equal to the start',
+        args: { trackId: TRACK_REFERENCE, startBeat: 4, endBeat: 4 },
+        expectedPath: ['endBeat'],
+      },
+      {
+        label: 'an end before the start',
+        args: { trackId: TRACK_REFERENCE, startBeat: 8, endBeat: 4 },
+        expectedPath: ['endBeat'],
+      },
+      { label: 'a negative start', args: { trackId: TRACK_REFERENCE, startBeat: -1, endBeat: 4 } },
+      {
+        label: 'an unknown key (strict)',
+        args: { trackId: TRACK_REFERENCE, startBeat: 0, endBeat: 4, x: 1 },
+      },
+    ],
+  },
+  live_delete_clip: {
+    valid: { clipId: CLIP_REFERENCE },
+    invalid: [
+      { label: 'a slot reference as the clip', args: { clipId: CLIP_SLOT_REFERENCE } },
+      { label: 'a missing clipId', args: {} },
+    ],
+  },
+  live_get_clip: {
+    valid: { clipId: CLIP_REFERENCE, includeWarpMarkers: false },
+    invalid: [
+      {
+        label: 'a non-boolean includeWarpMarkers',
+        args: { clipId: CLIP_REFERENCE, includeWarpMarkers: 'no' },
+      },
+      { label: 'a slot reference as the clip', args: { clipId: CLIP_SLOT_REFERENCE } },
+      { label: 'an unknown key (strict)', args: { clipId: CLIP_REFERENCE, extra: 1 } },
+    ],
+  },
+  live_set_clip_props: {
+    valid: { clipId: CLIP_REFERENCE, props: { name: 'Hook', color: 0xff0000, muted: true } },
+    invalid: [
+      {
+        label: 'an empty props object',
+        args: { clipId: CLIP_REFERENCE, props: {} },
+        expectedPath: ['props'],
+      },
+      {
+        label: 'a color above 0xFFFFFF',
+        args: { clipId: CLIP_REFERENCE, props: { color: 0x1000000 } },
+        expectedPath: ['props', 'color'],
+      },
+      {
+        label: 'a negative color',
+        args: { clipId: CLIP_REFERENCE, props: { color: -1 } },
+        expectedPath: ['props', 'color'],
+      },
+      {
+        label: 'a fractional color',
+        args: { clipId: CLIP_REFERENCE, props: { color: 1.5 } },
+        expectedPath: ['props', 'color'],
+      },
+      {
+        label: 'an empty name',
+        args: { clipId: CLIP_REFERENCE, props: { name: '' } },
+        expectedPath: ['props', 'name'],
+      },
+      { label: 'an unknown prop (strict)', args: { clipId: CLIP_REFERENCE, props: { gain: 1 } } },
+      {
+        label: 'a track reference as the clip',
+        args: { clipId: TRACK_REFERENCE, props: { muted: true } },
+      },
+    ],
+  },
+  live_get_mixer: {
+    valid: { trackId: TRACK_REFERENCE },
+    invalid: [
+      { label: 'a clip reference as the track', args: { trackId: CLIP_REFERENCE } },
+      { label: 'an unknown key (strict)', args: { extra: 1 } },
+    ],
+  },
+  live_get_chain_mixer: {
+    valid: { chainId: CHAIN_REFERENCE },
+    invalid: [
+      { label: 'a device reference as the chain', args: { chainId: DEVICE_REFERENCE } },
+      { label: 'a missing chain', args: {} },
+      { label: 'an unknown key (strict)', args: { chainId: CHAIN_REFERENCE, extra: 1 } },
+    ],
+  },
+  live_set_chain_mixer: {
+    valid: { chainId: CHAIN_REFERENCE, volume: 0.5, sends: [{ index: 0, value: 0.3 }] },
+    invalid: [
+      { label: 'no field to write', args: { chainId: CHAIN_REFERENCE } },
+      { label: 'a track reference as the chain', args: { chainId: TRACK_REFERENCE, volume: 0.5 } },
+      {
+        label: 'a negative send index',
+        args: { chainId: CHAIN_REFERENCE, sends: [{ index: -1, value: 0.1 }] },
+        expectedPath: ['sends', 0, 'index'],
+      },
+      { label: 'an unknown key (strict)', args: { chainId: CHAIN_REFERENCE, volume: 1, gain: 1 } },
+    ],
+  },
+  live_set_mixer: {
+    valid: {
+      trackId: TRACK_REFERENCE,
+      volume: 0.5,
+      panning: -0.25,
+      sends: [{ index: 0, value: 0.3 }],
+    },
+    invalid: [
+      { label: 'no field to write', args: { trackId: TRACK_REFERENCE } },
+      {
+        label: 'volume and volumeDb together',
+        args: { trackId: TRACK_REFERENCE, volume: 0.5, volumeDb: -6 },
+      },
+      { label: 'a non-finite volumeDb', args: { trackId: TRACK_REFERENCE, volumeDb: 'loud' } },
+      { label: 'an empty sends list alone', args: { trackId: TRACK_REFERENCE, sends: [] } },
+      {
+        label: 'a negative send index',
+        args: { trackId: TRACK_REFERENCE, sends: [{ index: -1, value: 0.1 }] },
+        expectedPath: ['sends', 0, 'index'],
+      },
+      {
+        label: 'a fractional send index',
+        args: { trackId: TRACK_REFERENCE, sends: [{ index: 0.5, value: 0.1 }] },
+        expectedPath: ['sends', 0, 'index'],
+      },
+      {
+        label: 'a non-finite volume',
+        args: { trackId: TRACK_REFERENCE, volume: Number.POSITIVE_INFINITY },
+        expectedPath: ['volume'],
+      },
+      { label: 'an unknown key (strict)', args: { trackId: TRACK_REFERENCE, gain: 1 } },
+    ],
+  },
+  live_duplicate_track: {
+    valid: { trackId: TRACK_REFERENCE },
+    invalid: [
+      { label: 'a clip reference as the track', args: { trackId: CLIP_REFERENCE } },
+      { label: 'a missing trackId', args: {} },
+    ],
+  },
+  live_delete_track: {
+    valid: { trackId: TRACK_REFERENCE },
+    invalid: [
+      { label: 'a scene reference as the track', args: { trackId: SCENE_REFERENCE } },
+      { label: 'an unknown key (strict)', args: { trackId: TRACK_REFERENCE, force: true } },
+    ],
+  },
+  live_list_scenes: {
+    valid: {},
+    invalid: [{ label: 'an unknown key (strict)', args: { limit: 1 } }],
+  },
+  live_get_last_selection: {
+    valid: {},
+    invalid: [{ label: 'an unknown key (strict)', args: { sequence: 1 } }],
+  },
+  live_create_scene: {
+    valid: { index: 1 },
+    invalid: [
+      { label: 'an index below -1', args: { index: -2 }, expectedPath: ['index'] },
+      { label: 'a fractional index', args: { index: 0.5 }, expectedPath: ['index'] },
+      { label: 'a non-numeric index', args: { index: 'end' }, expectedPath: ['index'] },
+    ],
+  },
+  live_duplicate_scene: {
+    valid: { sceneId: SCENE_REFERENCE },
+    invalid: [{ label: 'a track reference as the scene', args: { sceneId: TRACK_REFERENCE } }],
+  },
+  live_delete_scene: {
+    valid: { sceneId: SCENE_REFERENCE },
+    invalid: [{ label: 'a track reference as the scene', args: { sceneId: TRACK_REFERENCE } }],
+  },
+  live_list_take_lanes: {
+    valid: { trackId: TRACK_REFERENCE },
+    invalid: [
+      { label: 'a missing trackId', args: {} },
+      { label: 'a take lane reference as the track', args: { trackId: TAKE_LANE_REFERENCE } },
+    ],
+  },
+  live_create_take_lane: {
+    valid: { trackId: TRACK_REFERENCE, name: 'Take A' },
+    invalid: [
+      { label: 'a missing trackId', args: {} },
+      {
+        label: 'an empty name',
+        args: { trackId: TRACK_REFERENCE, name: '' },
+        expectedPath: ['name'],
+      },
+      {
+        label: 'a name over 256 characters',
+        args: { trackId: TRACK_REFERENCE, name: 'x'.repeat(257) },
+        expectedPath: ['name'],
+      },
+      { label: 'an unknown key (strict)', args: { trackId: TRACK_REFERENCE, color: 1 } },
+    ],
+  },
+  live_rename_take_lane: {
+    valid: { takeLaneId: TAKE_LANE_REFERENCE, name: 'Comp' },
+    invalid: [
+      { label: 'a missing name', args: { takeLaneId: TAKE_LANE_REFERENCE } },
+      { label: 'a track reference as the lane', args: { takeLaneId: TRACK_REFERENCE, name: 'x' } },
+      {
+        label: 'a name over 256 characters',
+        args: { takeLaneId: TAKE_LANE_REFERENCE, name: 'x'.repeat(257) },
+        expectedPath: ['name'],
+      },
+    ],
+  },
+  live_create_take_lane_midi_clip: {
+    valid: { takeLaneId: TAKE_LANE_REFERENCE, startBeat: 0, lengthBeats: 4 },
+    invalid: [
+      {
+        label: 'a track reference as the lane',
+        args: { takeLaneId: TRACK_REFERENCE, startBeat: 0, lengthBeats: 4 },
+      },
+      {
+        label: 'a negative start',
+        args: { takeLaneId: TAKE_LANE_REFERENCE, startBeat: -1, lengthBeats: 4 },
+        expectedPath: ['startBeat'],
+      },
+      {
+        label: 'a length under 0.25',
+        args: { takeLaneId: TAKE_LANE_REFERENCE, startBeat: 0, lengthBeats: 0.1 },
+        expectedPath: ['lengthBeats'],
+      },
+      { label: 'a missing length', args: { takeLaneId: TAKE_LANE_REFERENCE, startBeat: 0 } },
+    ],
+  },
+  live_create_take_lane_audio_clip: {
+    valid: { takeLaneId: TAKE_LANE_REFERENCE, startBeat: 8, filePath: 'C:\\Samples\\kick.wav' },
+    invalid: [
+      {
+        label: 'a negative start',
+        args: { takeLaneId: TAKE_LANE_REFERENCE, startBeat: -1, filePath: 'C:\\a.wav' },
+        expectedPath: ['startBeat'],
+      },
+      {
+        label: 'a zero length',
+        args: {
+          takeLaneId: TAKE_LANE_REFERENCE,
+          startBeat: 0,
+          lengthBeats: 0,
+          filePath: 'C:\\a.wav',
+        },
+        expectedPath: ['lengthBeats'],
+      },
+      { label: 'a missing file path', args: { takeLaneId: TAKE_LANE_REFERENCE, startBeat: 0 } },
+      {
+        label: 'a track reference as the lane',
+        args: { takeLaneId: TRACK_REFERENCE, startBeat: 0, filePath: 'C:\\a.wav' },
+      },
+    ],
+  },
+  live_rename_scene: {
+    valid: { sceneId: SCENE_REFERENCE, name: 'Drop' },
+    invalid: [
+      { label: 'a missing name', args: { sceneId: SCENE_REFERENCE } },
+      {
+        label: 'a numeric name',
+        args: { sceneId: SCENE_REFERENCE, name: 3 },
+        expectedPath: ['name'],
+      },
+      {
+        label: 'a name over 256 characters',
+        args: { sceneId: SCENE_REFERENCE, name: 'x'.repeat(257) },
+        expectedPath: ['name'],
+      },
+    ],
+  },
+  live_list_cue_points: {
+    valid: {},
+    invalid: [{ label: 'an unknown key (strict)', args: { from: 0 } }],
+  },
+  live_create_cue_point: {
+    valid: { beat: 16, name: 'Verse' },
+    invalid: [
+      { label: 'a negative beat', args: { beat: -1 }, expectedPath: ['beat'] },
+      { label: 'an empty name', args: { beat: 0, name: '' }, expectedPath: ['name'] },
+      { label: 'a missing beat', args: { name: 'Verse' } },
+    ],
+  },
+  live_rename_cue_point: {
+    valid: { cuePointId: CUE_REFERENCE, name: 'Chorus' },
+    invalid: [
+      {
+        label: 'a scene reference as the cue point',
+        args: { cuePointId: SCENE_REFERENCE, name: 'x' },
+      },
+      { label: 'a missing name', args: { cuePointId: CUE_REFERENCE } },
+    ],
+  },
+  live_delete_cue_point: {
+    valid: { cuePointId: CUE_REFERENCE },
+    invalid: [
+      { label: 'a scene reference as the cue point', args: { cuePointId: SCENE_REFERENCE } },
+    ],
+  },
+  live_delete_device: {
+    valid: { deviceId: DEVICE_REFERENCE },
+    invalid: [
+      { label: 'a parameter reference as the device', args: { deviceId: PARAMETER_REFERENCE } },
+    ],
+  },
+  live_duplicate_device: {
+    valid: { deviceId: DEVICE_REFERENCE },
+    invalid: [
+      { label: 'a track reference as the device', args: { deviceId: TRACK_REFERENCE } },
+      { label: 'an unknown key (strict)', args: { deviceId: DEVICE_REFERENCE, index: 0 } },
+    ],
+  },
   live_create_midi_clip: {
     valid: { slotId: CLIP_SLOT_REFERENCE, lengthBeats: 4 },
     invalid: [
@@ -282,6 +815,16 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
     valid: { paramId: PARAMETER_REFERENCE, value: 1000 },
     invalid: [
       {
+        label: 'reset: false (only true is meaningful)',
+        args: { paramId: PARAMETER_REFERENCE, reset: false },
+        expectedPath: ['reset'],
+      },
+      {
+        label: 'an empty label',
+        args: { paramId: PARAMETER_REFERENCE, label: '' },
+        expectedPath: ['label'],
+      },
+      {
         label: 'a non-numeric value',
         args: { paramId: PARAMETER_REFERENCE, value: 'loud' },
         expectedPath: ['value'],
@@ -301,7 +844,6 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
         label: 'a legacy positional paramId',
         args: { paramId: 'track:2/device:0/param:0', value: 1 },
       },
-      { label: 'a missing value', args: { paramId: PARAMETER_REFERENCE }, expectedPath: ['value'] },
       {
         label: 'an unknown key (strict)',
         args: { paramId: PARAMETER_REFERENCE, value: 1, unit: 'hz' },
@@ -340,6 +882,40 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
         label: 'a missing index',
         args: { trackId: TRACK_REFERENCE, deviceName: 'Reverb' },
         expectedPath: ['index'],
+      },
+    ],
+  },
+  live_analyze_track_loudness: {
+    valid: { trackId: TRACK_REFERENCE, startBeat: 0, endBeat: 8, targetRmsDb: -18 },
+    invalid: [
+      {
+        label: 'an endBeat equal to startBeat (refine)',
+        args: { trackId: TRACK_REFERENCE, startBeat: 4, endBeat: 4 },
+        expectedPath: ['endBeat'],
+      },
+      {
+        label: 'a negative startBeat',
+        args: { trackId: TRACK_REFERENCE, startBeat: -1, endBeat: 8 },
+        expectedPath: ['startBeat'],
+      },
+      {
+        label: 'a targetRmsDb above 0 dBFS',
+        args: { trackId: TRACK_REFERENCE, startBeat: 0, endBeat: 8, targetRmsDb: 3 },
+        expectedPath: ['targetRmsDb'],
+      },
+      {
+        label: 'a non-finite targetRmsDb',
+        args: {
+          trackId: TRACK_REFERENCE,
+          startBeat: 0,
+          endBeat: 8,
+          targetRmsDb: Number.NaN,
+        },
+        expectedPath: ['targetRmsDb'],
+      },
+      {
+        label: 'a legacy positional trackId',
+        args: { trackId: 'track:2', startBeat: 0, endBeat: 8 },
       },
     ],
   },

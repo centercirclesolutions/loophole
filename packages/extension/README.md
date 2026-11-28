@@ -127,7 +127,14 @@ can and cannot do today:
   transaction, then each structural deletion gets its own transaction. It cannot relink missing
   samples, consolidate the project folder, or fix automation.
 
-All five are **user-invoked only**: nothing runs unless you pick it from the menu. The
+All five are **user-invoked only**: nothing runs unless you pick it from the menu.
+
+A sixth menu entry, **Send to Loophole**, is not a workflow. The SDK has no getter for what is
+selected in Live, but a context-menu command receives the selection it was invoked on. Right-click
+an Arrangement time selection (audio or MIDI track), a selection of Session clip slots, a single
+clip slot, a clip, a track, a scene, a Drum Rack, a Simpler or a sample, and choose **Send to Loophole**. The extension keeps that one
+selection in memory (it writes nothing to the Set, so it is not an undo step) and the MCP tool
+`live_get_last_selection` returns it with names resolved, so you can say "this region" to the model. The
 Bridge tools mounted by `activate()` carry their own beta limits (device insertion is
 built-in Live devices only, and there is no automation, CC, clip-gain, or routing API); see
 the [Bridge README](../mcp).
@@ -236,3 +243,13 @@ separate in [`E2E_CHECKLIST.md`](E2E_CHECKLIST.md).
 
 Built by [Ahmad-Othman](https://github.com/OthmanAdi) (CodingWithAdi). License:
 [MIT](../../LICENSE).
+
+## Version and how to bump it
+
+The version is set in one place, `manifest.json` (`"version"`). Use `0.<wave>.<build>`: wave 1 is
+0.1.x, wave 2 is 0.2.x, wave 3 is 0.3.x, and the last number counts builds inside a wave. `build.ts`
+copies it into the bundle, so Live shows it, the extension logs it at activation
+(`[loophole] Loophole 0.3.1 activating.` in `ExtensionHost.txt`), and the MCP `initialize` handshake
+reports it as `serverInfo.version`. The packaging script (`build-ablx.ps1`) reads it from the manifest
+and names the staged file `Loophole-<version>.ablx`. To release: change `manifest.json`, add an entry
+to the root `CHANGELOG.md`, commit, and run the script. `package.json` versions are not read by anything.

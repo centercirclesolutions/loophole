@@ -10,10 +10,36 @@
  * the `AbletonLiveBridge` adapter stays a near-mechanical translation.
  */
 
-import type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, SceneId, TrackId } from './ids.js';
+import type {
+  ChainId,
+  ClipId,
+  ClipSlotId,
+  CuePointId,
+  DeviceId,
+  ParamId,
+  SceneId,
+  TakeLaneId,
+  TrackId,
+} from './ids.js';
 
 /** A track is one of these two concrete kinds in the SDK. */
 export type TrackKind = 'audio' | 'midi';
+
+/**
+ * Which group of the Set a track reference points into: a regular track (`Song.tracks`),
+ * a return track (`Song.returnTracks`) or the main track (`Song.mainTrack`). All three
+ * share the one `track` reference kind. Tools that only make sense on regular tracks
+ * (clip slots, arrangement clips, render, delete) reject the other roles with
+ * `WRONG_TYPE`.
+ */
+export type TrackRole = 'track' | 'return' | 'main';
+
+/**
+ * The warp modes the SDK defines (its enum skips 5), or `'unknown'` for a value the port
+ * does not recognise.
+ */
+export type WarpModeName =
+  'beats' | 'tones' | 'texture' | 'repitch' | 'complex' | 'complex-pro' | 'unknown';
 
 /** Where a clip lives: a Session-view clip slot or the Arrangement timeline. */
 export type ClipLocation = 'session' | 'arrangement';
@@ -63,6 +89,7 @@ export interface TrackRef {
   readonly name: string;
   /** Concrete track kind, surfaced as `type` to match the tool output naming. */
   readonly type: TrackKind;
+  readonly role: TrackRole;
 }
 
 /**
@@ -138,6 +165,10 @@ export interface SongOverview {
   readonly cuePointCount: number;
   /** The non-return, non-main tracks, each with its id, name, and kind. */
   readonly tracks: readonly TrackRef[];
+  /** The return tracks, in order; send `i` of a track feeds `returnTracks[i]` (a Live convention). */
+  readonly returnTracks: readonly TrackRef[];
+  /** The main track. */
+  readonly mainTrack: TrackRef;
 }
 
 /** Mixer summary for a track (volume / pan as current scalar values, 0..1-ish). */
@@ -154,6 +185,7 @@ export interface MixerInfo {
 export interface TrackInfo {
   readonly id: TrackId;
   readonly kind: TrackKind;
+  readonly role: TrackRole;
   readonly name: string;
   readonly mute: boolean;
   readonly solo: boolean;
@@ -169,6 +201,54 @@ export interface TrackInfo {
 }
 
 /**
+ * One track of the Set, any role, as `live_list_tracks` reports it: the state of its
+ * controls, its group, and how many devices it holds. Result of
+ * {@link import("./live-bridge.js").LiveBridge.listTrackDetails}. The mixer levels are not
+ * here: they come from `listMixer`, which returns the tracks in the same order.
+ *
+ * `mute`, `solo` and `mutedViaSolo` are `null` where Live has no such control on the track
+ * (the main track), and `arm` is `null` on a return or main track, which cannot be
+ * record-armed. Nothing is guessed: a value is `null` because the adapter could not read it.
+ */
+export interface TrackDetail {
+  readonly id: TrackId;
+  readonly name: string;
+  /**
+   * Concrete SDK kind. A group track has no kind of its own in the SDK, so the port reports
+   * it as `audio` (see {@link TrackDetail.isGroup}).
+   */
+  readonly kind: TrackKind;
+  readonly role: TrackRole;
+  /** True when at least one other track lists this track as its group. */
+  readonly isGroup: boolean;
+  readonly mute: boolean | null;
+  readonly solo: boolean | null;
+  readonly mutedViaSolo: boolean | null;
+  readonly arm: boolean | null;
+  /** The group track this track sits in, or null for a track outside any group. */
+  readonly groupTrackId: TrackId | null;
+  readonly groupTrackName: string | null;
+  readonly deviceCount: number;
+}
+
+/**
+ * What the host tells an extension about where it runs: the SDK's `Environment`. Each value
+ * is `null` when the host reports none. The user id the host may also know is not part of
+ * the port on purpose: it is undocumented and personal.
+ */
+export interface EnvironmentInfo {
+  /**
+   * Per-extension directory for temporary files, such as intermediate audio. The host may
+   * clean it up between sessions.
+   */
+  readonly tempDirectory: string | null;
+  /** Per-extension directory for persistent state, which survives across Live sessions. */
+  readonly storageDirectory: string | null;
+  /** Live's UI language as an uppercase ISO 639-1 code (`EN`, `DE`, `JA`). */
+  readonly language: string | null;
+}
+
+/**
  * A track match from {@link import("./live-bridge.js").LiveBridge.findTrack}: the
  * minimal `{ name, id, type }` triple the model needs to disambiguate and then
  * address a track. `type` is the concrete track kind.
@@ -177,6 +257,7 @@ export interface TrackMatch {
   readonly id: TrackId;
   readonly name: string;
   readonly type: TrackKind;
+  readonly role: TrackRole;
 }
 
 /**
@@ -219,9 +300,21 @@ interface ClipInfoBase {
    * through the port.
    */
   readonly endMarker: number;
+  /**
+   * Clip content start marker in beats (mirrors `Clip.startMarker`, a read-only SDK
+   * getter), in the same units as `endMarker` and the loop bounds. For an empty Session
+   * slot this is `0`.
+   */
+  readonly startMarker: number;
   /** Live's numeric color value. */
   readonly color: number;
   readonly muted: boolean;
+  /** Whether the audio clip is warped (`AudioClip.warping`). Present only for audio clips. */
+  readonly warping?: boolean;
+  /** Warp mode of an audio clip (`AudioClip.warpMode`). Present only for audio clips. */
+  readonly warpMode?: WarpModeName;
+  /** Number of warp markers of an audio clip (`AudioClip.warpMarkers.length`). Audio only. */
+  readonly warpMarkerCount?: number;
   /**
    * Absolute path to the source audio file, present ONLY for audio clips (mirrors
    * `AudioClip.filePath`). Omitted for MIDI clips and empty slots
@@ -230,6 +323,16 @@ interface ClipInfoBase {
    * recreates the clip on the Arrangement timeline.
    */
   readonly filePath?: string;
+}
+
+/**
+ * One warp marker of an audio clip, as the SDK reports it: `sampleTime` is the position in
+ * the source audio and `beatTime` the position in the clip, in beats. The markers pin the
+ * audio to the beat grid; evenly spaced pairs mean a constant tempo.
+ */
+export interface WarpMarkerInfo {
+  readonly sampleTime: number;
+  readonly beatTime: number;
 }
 
 /** An Arrangement clip has no Session-slot metadata. */
@@ -266,6 +369,24 @@ export function isPlayableClip(entry: ClipInfo): entry is PopulatedClipInfo {
   return entry.kind !== 'empty';
 }
 
+/**
+ * One take lane of a regular track, with the clips on it. A lane clip is an Arrangement
+ * clip (`location: 'arrangement'`) and carries a normal clip reference, so the clip tools
+ * work on it. Whether Live also lists a lane clip in the track's own `arrangementClips`
+ * is not verified; `live_list_clips` is not relied on to show them.
+ */
+export interface TakeLaneInfo {
+  readonly id: TakeLaneId;
+  /** The track the lane belongs to. */
+  readonly trackId: TrackId;
+  readonly trackName: string;
+  readonly trackKind: TrackKind;
+  /** Position in the track's `takeLanes`, from 0. */
+  readonly index: number;
+  readonly name: string;
+  readonly clips: readonly ArrangementClipInfo[];
+}
+
 /** A Session-view clip slot and whether it currently holds a clip. */
 export interface ClipSlotInfo {
   readonly id: ClipSlotId;
@@ -283,23 +404,169 @@ export interface DeviceParamInfo {
   readonly defaultValue: number;
   /** Current value (the adapter awaits `getValue()` before building this DTO). */
   readonly value: number;
+  /**
+   * Display labels of a quantized parameter, in index order (`DeviceParameter.valueItems`).
+   * Absent for continuous parameters and for parameters with no labels.
+   */
+  readonly valueItems?: readonly string[];
+}
+
+/** What kind of device a {@link DeviceSummary} describes. */
+export type DeviceType = 'device' | 'rack' | 'drum-rack' | 'simpler';
+
+/** A device parameter plus the device that owns it (as returned by `listDeviceParams`). */
+export interface TrackDeviceParamInfo extends DeviceParamInfo {
+  readonly deviceId: DeviceId;
+  readonly deviceName: string;
+  readonly deviceType: DeviceType;
 }
 
 /** A device on a track and its parameters, addressed by a {@link DeviceId}. */
 export interface DeviceInfo {
   readonly id: DeviceId;
   readonly name: string;
+  readonly type: DeviceType;
   readonly parameters: readonly DeviceParamInfo[];
+  /** Simpler only: the loaded sample's file path, or null when no sample is loaded. */
+  readonly samplePath?: string | null;
+}
+
+/**
+ * A device, without its parameters: a top-level device on a track or a device inside a
+ * rack chain. A rack type carries `chainCount`; its `chains` are listed only when the
+ * caller asked for them and the nesting depth allows (see `MAX_CHAIN_DEPTH`).
+ */
+export interface DeviceSummary {
+  readonly id: DeviceId;
+  readonly name: string;
+  readonly type: DeviceType;
+  readonly parameterCount: number;
+  /** Rack and drum-rack types only: how many chains the rack has. */
+  readonly chainCount?: number;
+  /** Rack types only, and only when chains were requested and the depth cap allows. */
+  readonly chains?: readonly ChainSummary[];
+  /** True when chains were requested but this rack sits at the depth cap, so they are not listed. */
+  readonly chainsTruncated?: boolean;
+  /** Simpler only: the loaded sample's file path, or null when no sample is loaded. */
+  readonly samplePath?: string | null;
+}
+
+/**
+ * One chain of a rack. `index` is its position in the rack. `receivingNote` is the MIDI
+ * note that triggers the chain and exists on Drum Rack chains only. The SDK has no chain
+ * name.
+ */
+export interface ChainSummary {
+  readonly id: ChainId;
+  readonly index: number;
+  readonly receivingNote?: number;
+  readonly devices: readonly DeviceSummary[];
+}
+
+/** Options for {@link import("./live-bridge.js").LiveBridge.listDevices}. */
+export interface ListDevicesOptions {
+  /** List rack chains (and the devices in them) down to `MAX_CHAIN_DEPTH` levels. */
+  readonly includeChains?: boolean;
+  /**
+   * First chain to list in each TOP-LEVEL rack (a rack directly on the track). Nested racks
+   * always start at chain 0, so a nested rack's chains stay listable by paging the top-level
+   * rack to the pad that holds it. Only with includeChains. Default 0.
+   */
+  readonly chainOffset?: number;
+  /**
+   * Most chains to list per rack (top-level: from `chainOffset`; nested: from 0). A rack
+   * still reports its full `chainCount`. References are issued only for what is listed.
+   * Default: every chain.
+   */
+  readonly chainLimit?: number;
+}
+
+/** One send of a chain mixer. Unlike a track send it names no return track. */
+export interface ChainSendInfo extends DeviceParamInfo {
+  readonly sendIndex: number;
+}
+
+/**
+ * A track of any role (regular, return or main) as a target for a write. Result of
+ * {@link import("./live-bridge.js").LiveBridge.getTrackTarget}. Unlike `listTracks` it
+ * covers return and main tracks and fails on a stale reference.
+ */
+export interface TrackTarget {
+  readonly id: TrackId;
+  readonly name: string;
+  readonly kind: TrackKind;
+  readonly role: TrackRole;
+  /** Number of devices on the track; the largest valid insert index. */
+  readonly deviceCount: number;
+}
+
+/**
+ * A device anywhere in a rack tree, with where it sits. Result of
+ * {@link import("./live-bridge.js").LiveBridge.getDeviceTarget}.
+ */
+export interface DeviceTarget {
+  readonly id: DeviceId;
+  readonly name: string;
+  readonly type: DeviceType;
+  /** The track whose device chain holds the device, directly or inside a rack. */
+  readonly trackId: TrackId;
+  readonly trackName: string;
+  readonly trackRole: TrackRole;
+  /** The rack chain the device sits in, or null for a device directly on the track. */
+  readonly chainId: ChainId | null;
+  /** Simpler only: the loaded sample's file path, or null when no sample is loaded. */
+  readonly samplePath?: string | null;
+}
+
+/** The rack a chain belongs to. Result of {@link import("./live-bridge.js").LiveBridge.getChainTarget}. */
+export interface ChainTarget {
+  readonly chainId: ChainId;
+  /** The rack's type: `drum-rack` for a Drum Rack, `rack` for any other rack. */
+  readonly rackType: DeviceType;
+  /** True for a Drum Rack chain (a pad). */
+  readonly isDrumChain: boolean;
+  /** Kind and role of the track that holds the rack, however deeply it is nested. */
+  readonly trackKind: TrackKind;
+  readonly trackRole: TrackRole;
+  /** Number of devices in the chain; the largest valid insert index. */
+  readonly deviceCount: number;
+}
+
+/** Where a Session audio clip would go. Result of {@link import("./live-bridge.js").LiveBridge.getSlotTarget}. */
+export interface SlotTarget {
+  readonly slotId: ClipSlotId;
+  readonly trackId: TrackId;
+  readonly trackKind: TrackKind;
+  /** True when the slot already holds a clip. */
+  readonly occupied: boolean;
+}
+
+/**
+ * The mixer of one rack chain: volume, panning and sends, each an addressable
+ * {@link DeviceParamInfo}. Result of
+ * {@link import("./live-bridge.js").LiveBridge.getChainMixer}.
+ */
+export interface ChainMixerInfo {
+  readonly chainId: ChainId;
+  /** Position of the chain in its rack. */
+  readonly index: number;
+  /** Drum Rack chains only. */
+  readonly receivingNote?: number;
+  readonly volume: DeviceParamInfo;
+  readonly panning: DeviceParamInfo;
+  readonly sends: readonly ChainSendInfo[];
 }
 
 /** A Session/Arrangement scene summary. */
 export interface SceneInfo {
   readonly id: SceneId;
   readonly name: string;
-  /** Scene tempo, or `null` when the scene does not override the Set tempo. */
+  /** The scene's own tempo in BPM, or null when it has none (Live reports -1; proven in Live 12.4.25). */
   readonly tempo: number | null;
-  readonly signatureNumerator: number;
-  readonly signatureDenominator: number;
+  /** The scene's own time signature numerator, or null when it has none (Live reports -1n). */
+  readonly signatureNumerator: number | null;
+  /** The scene's own time signature denominator, or null when it has none (Live reports -1n). */
+  readonly signatureDenominator: number | null;
 }
 
 /** An Arrangement cue point (marker). */
@@ -321,6 +588,20 @@ export interface TrackPropsPatch {
   readonly mute?: boolean;
   readonly solo?: boolean;
   readonly arm?: boolean;
+}
+
+/**
+ * Properties that {@link import("./live-bridge.js").LiveBridge.setClipProps} can write.
+ * Loop bounds, markers and position are read-only in the SDK. Every field is optional:
+ * only the keys present are applied. Enabling `looping` on an unwarped audio clip also
+ * enables warping (an SDK rule).
+ */
+export interface ClipPropsPatch {
+  readonly name?: string;
+  /** Live's numeric clip color, an integer 0..0xFFFFFF. */
+  readonly color?: number;
+  readonly muted?: boolean;
+  readonly looping?: boolean;
 }
 
 /**
@@ -370,6 +651,28 @@ export interface RenderResult {
 }
 
 /**
+ * Result of {@link import("./live-bridge.js").LiveBridge.analyzeTrackLoudness}: the level of a
+ * track's PRE-FX render (before devices and the fader). Levels are dBFS; silence reports the
+ * -120 dBFS floor with a 0 dB crest and `silent: true`.
+ */
+export interface TrackLoudnessInfo {
+  readonly track: string;
+  readonly peakDb: number;
+  readonly rmsDb: number;
+  /** Crest factor in dB (`peakDb - rmsDb`). */
+  readonly crestDb: number;
+  /** True when every sample is zero (or there are none). */
+  readonly silent: boolean;
+  readonly channelCount: number;
+  readonly sampleRate: number;
+  /** Samples in the longest channel. */
+  readonly samplesPerChannel: number;
+  readonly durationSeconds: number;
+  /** False when the host refused to delete the rendered temp file. */
+  readonly tempFileDeleted: boolean;
+}
+
+/**
  * Arguments for creating an audio clip on the Arrangement timeline by file
  * reference, mirroring `AudioTrack.createAudioClip({ filePath, startTime, duration })`.
  * `startTime` is the arrangement position in beats and `duration` is the clip length
@@ -382,24 +685,86 @@ export interface CreateAudioClipArgs {
   readonly filePath: string;
   /** Arrangement position in beats. */
   readonly startTime: number;
-  /** Clip length in beats (must be > 0). */
-  readonly duration: number;
+  /** Clip length in beats (must be > 0). Omitted: the sample's natural length at the current tempo. */
+  readonly duration?: number;
+  /** Whether warping is on. Omitted: Live's saved settings for the file or its Auto-Warp preference. */
+  readonly isWarped?: boolean;
+  /** Initial loop settings. Requires `isWarped` to be defined. */
+  readonly loopSettings?: ClipLoopSettingsDTO;
+}
+
+/** Initial loop settings of a new audio clip (mirrors the SDK's `ClipLoopSettings`), in beats. */
+export interface ClipLoopSettingsDTO {
+  readonly looping: boolean;
+  readonly startMarker: number;
+  readonly endMarker: number;
+  readonly loopStart: number;
+  readonly loopEnd: number;
+}
+
+/** Arguments for creating an audio clip in a Session clip slot (`ClipSlot.createAudioClip`). */
+export interface CreateSessionAudioClipArgs {
+  /** Absolute path to the source audio file. */
+  readonly filePath: string;
+  readonly isWarped?: boolean;
+  /** Requires `isWarped` to be defined. */
+  readonly loopSettings?: ClipLoopSettingsDTO;
+}
+
+/** A warp mode a caller may set (`'unknown'` is read-only). */
+export type SettableWarpMode = Exclude<WarpModeName, 'unknown'>;
+
+/** Patch for {@link import("./live-bridge.js").LiveBridge.setAudioWarp}; at least one key. */
+export interface AudioWarpPatch {
+  readonly warping?: boolean;
+  readonly warpMode?: SettableWarpMode;
+}
+
+/** Result of {@link import("./live-bridge.js").LiveBridge.importIntoProject}. */
+export interface ImportResult {
+  /** The path that was passed in. */
+  readonly sourcePath: string;
+  /** The copy Live manages inside the project folder; use this path from now on. */
+  readonly importedPath: string;
 }
 
 /**
- * The single writable mixer parameter Gain Stage Doctor cares about: the track's
- * volume, as a {@link DeviceParamInfo} carrying an opaque {@link ParamId}.
- *
- * Result of {@link import("./live-bridge.js").LiveBridge.getTrackMixer}. The handler
- * reads `volume.min` / `volume.max` / `volume.defaultValue` / `volume.value` to fit
- * the dB-to-internal mapping, then writes the new value through
- * {@link import("./live-bridge.js").LiveBridge.setParam} using `volume.id`. Exposing
- * the volume as an addressable parameter (rather than a bare number) is what lets
- * the existing one-undo `setParam` path drive the mixer with no new write method.
+ * One send of a track's mixer: the send level as an addressable parameter, plus the
+ * return track it feeds. That `sends[i]` feeds `returnTracks[i]` is Live's convention
+ * and is INFERRED, not stated by the SDK (a Live check confirms it); `returnTrackId` is
+ * `null` when there is no return at that index.
+ */
+export interface MixerSendInfo extends DeviceParamInfo {
+  readonly sendIndex: number;
+  readonly returnTrackId: TrackId | null;
+  readonly returnTrackName: string | null;
+}
+
+/**
+ * The mixer of any track (regular, return or main): volume, panning and sends, each an
+ * addressable {@link DeviceParamInfo}. Result of
+ * {@link import("./live-bridge.js").LiveBridge.getTrackMixer}. Gain Stage Doctor reads
+ * `volume` and commits a trim through `setParam` with `volume.id`. A main track has no
+ * sends.
  */
 export interface TrackMixerInfo {
-  /** The track's mixer volume, addressable by its {@link ParamId} via `setParam`. */
+  readonly trackId: TrackId;
+  readonly name: string;
+  readonly role: TrackRole;
   readonly volume: DeviceParamInfo;
+  readonly panning: DeviceParamInfo;
+  readonly sends: readonly MixerSendInfo[];
+}
+
+/**
+ * Values to write with {@link import("./live-bridge.js").LiveBridge.setMixer}, each in
+ * its parameter's own units and checked against that parameter's `min..max`. Only the
+ * keys present are written.
+ */
+export interface MixerPatch {
+  readonly volume?: number;
+  readonly panning?: number;
+  readonly sends?: readonly { readonly index: number; readonly value: number }[];
 }
 
 // ===========================================================================

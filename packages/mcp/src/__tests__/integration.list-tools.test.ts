@@ -2,9 +2,9 @@
  * Integration coverage for the tool catalogue over the MCP wire.
  *
  * A real `Client` lists the tools of a real `buildServer(FakeLiveBridge)` over an
- * in-memory transport, and we assert the published catalogue: exactly 12 tools,
+ * in-memory transport, and we assert the published catalogue: exactly 52 tools,
  * the right names, a valid JSON-Schema `inputSchema` per tool, and the annotation
- * hints (readOnly for the four reads, not for the eight writes; never destructive;
+ * hints (readOnly for the reads only; destructive only for the delete and clear tools;
  * always closed-world). This catches tool-registration regressions and
  * input-schema drift, failures that unit tests alone can miss.
  */
@@ -14,11 +14,34 @@ import { FakeLiveBridge } from '@othmanadi/loophole-core';
 
 import { connect, EXPECTED_TOOL_NAMES, type Connected } from './harness.js';
 
+/** The tools that delete or clear something; every other tool must not be destructive. */
+const DESTRUCTIVE_TOOLS = new Set([
+  'live_clear_arrangement_range',
+  'live_delete_clip',
+  'live_delete_track',
+  'live_delete_scene',
+  'live_delete_cue_point',
+  'live_delete_device',
+  'live_batch',
+]);
+
 const READ_TOOLS = new Set([
   'live_get_song_overview',
+  'live_list_tracks',
+  'live_get_environment',
+  'live_list_take_lanes',
   'live_find_track',
   'live_list_clips',
   'live_get_notes',
+  'live_get_clip',
+  'live_list_devices',
+  'live_get_device_params',
+  'live_get_mixer',
+  'live_get_chain_mixer',
+  'live_list_scenes',
+  'live_list_cue_points',
+  'live_analyze_track_loudness',
+  'live_get_last_selection',
 ]);
 
 describe('listTools over MCP', () => {
@@ -31,9 +54,9 @@ describe('listTools over MCP', () => {
     await conn.close();
   });
 
-  it('returns exactly 12 tools with the right names in a stable order', async () => {
+  it('returns exactly 52 tools with the right names in a stable order', async () => {
     const { tools } = await conn.client.listTools();
-    expect(tools).toHaveLength(12);
+    expect(tools).toHaveLength(52);
     expect(tools.map((t) => t.name)).toEqual([...EXPECTED_TOOL_NAMES]);
   });
 
@@ -71,7 +94,7 @@ describe('listTools over MCP', () => {
     expect(new Set(setNotes?.inputSchema.required)).toEqual(new Set(['clipId', 'notes']));
   });
 
-  it('sets readOnlyHint on the four reads and clears it on the eight writes', async () => {
+  it('sets readOnlyHint on the reads and clears it on the writes', async () => {
     const { tools } = await conn.client.listTools();
     for (const tool of tools) {
       const expectedReadOnly = READ_TOOLS.has(tool.name);
@@ -79,10 +102,12 @@ describe('listTools over MCP', () => {
     }
   });
 
-  it('marks no tool destructive and every tool closed-world', async () => {
+  it('marks only the delete and clear tools destructive and every tool closed-world', async () => {
     const { tools } = await conn.client.listTools();
     for (const tool of tools) {
-      expect(tool.annotations?.destructiveHint, `${tool.name} destructiveHint`).toBe(false);
+      expect(tool.annotations?.destructiveHint, `${tool.name} destructiveHint`).toBe(
+        DESTRUCTIVE_TOOLS.has(tool.name),
+      );
       expect(tool.annotations?.openWorldHint, `${tool.name} openWorldHint`).toBe(false);
     }
   });
@@ -94,13 +119,42 @@ describe('listTools over MCP', () => {
     for (const name of [
       'live_set_tempo',
       'live_set_track_props',
+      'live_set_mixer',
+      'live_set_chain_mixer',
       'live_set_notes',
       'live_set_param',
+      'live_clear_arrangement_range',
+      'live_set_clip_props',
+      'live_set_audio_warp',
+      'live_rename_scene',
+      'live_rename_cue_point',
     ]) {
       expect(byName.get(name)?.annotations?.idempotentHint, `${name} idempotent`).toBe(true);
     }
-    // Create/insert: each call adds another object.
-    for (const name of ['live_create_track', 'live_create_midi_clip', 'live_insert_device']) {
+    // Create, duplicate, insert and delete: each call changes the Set again (or fails stale).
+    for (const name of [
+      'live_create_track',
+      'live_create_midi_clip',
+      'live_create_arrangement_midi_clip',
+      'live_create_arrangement_audio_clip',
+      'live_create_session_audio_clip',
+      'live_import_audio',
+      'live_load_sample',
+      'live_build_drum_kit',
+      'live_delete_clip',
+      'live_insert_device',
+      'live_duplicate_track',
+      'live_create_scene',
+      'live_duplicate_scene',
+      'live_create_cue_point',
+      'live_duplicate_device',
+      'live_delete_track',
+      'live_delete_scene',
+      'live_delete_cue_point',
+      'live_delete_device',
+      // A batch may delete a clip, so a repeat can fail stale.
+      'live_batch',
+    ]) {
       expect(byName.get(name)?.annotations?.idempotentHint, `${name} not idempotent`).toBe(false);
     }
   });

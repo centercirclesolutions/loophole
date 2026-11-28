@@ -9,6 +9,8 @@
 
 import { z } from 'zod';
 
+import { runInsertDevice } from '@othmanadi/loophole-core';
+
 import { defineTool } from '../registry.js';
 import { ok } from '../../result/ok.js';
 import { TrackReference } from '../../schemas/primitives.js';
@@ -31,7 +33,9 @@ export const insertDeviceTool = defineTool({
   title: 'Insert device',
   description:
     'Insert a built-in Live device (e.g. Reverb, EQ Eight) onto a current track reference at a chain index. One ' +
-    'undo step. Built-in devices only; third-party / VST is not supported and an unknown name is ' +
+    'undo step. A MIDI track holds one instrument: inserting a built-in instrument (Simpler, Operator, Drum Rack, ' +
+    'Instrument Rack and so on) on a track that already has one is refused up front, naming the existing instrument. ' +
+    'Whether a plug-in on the track is an instrument is not known to the SDK, so Live may still refuse (SDK_REJECTED). Built-in devices only; third-party / VST is not supported and an unknown name is ' +
     'rejected. Returns the new device reference and its parameter references, ready for live_set_param.',
   inputSchema,
   annotations: {
@@ -43,7 +47,7 @@ export const insertDeviceTool = defineTool({
   },
   handle: async (args, bridge) => {
     const trackId = args.trackId;
-    const device = await bridge.insertDevice(trackId, args.deviceName, args.index);
+    const device = await runInsertDevice(bridge, trackId, args.deviceName, args.index);
     const data = {
       trackId,
       device: { id: device.id, name: device.name },

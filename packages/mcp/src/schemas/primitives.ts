@@ -1,6 +1,6 @@
 /**
  * Shared Zod v4 schema atoms: the building blocks every tool input reuses so
- * that references, beats, pitch, and the note shape are identical across all 12 tools.
+ * that references, beats, pitch, and the note shape are identical across all tools.
  *
  * Each atom carries a `.describe(...)` so the description surfaces in the tool's
  * published JSON Schema and the model knows the units and the source of a reference.
@@ -10,6 +10,7 @@
  */
 
 import {
+  type ChainReference as CoreChainReference,
   type ClipReference as CoreClipReference,
   type ClipSlotReference as CoreClipSlotReference,
   type CuePointReference as CoreCuePointReference,
@@ -17,6 +18,7 @@ import {
   type ParameterReference as CoreParameterReference,
   type SceneReference as CoreSceneReference,
   type SessionReferenceKind,
+  type TakeLaneReference as CoreTakeLaneReference,
   type TrackReference as CoreTrackReference,
 } from '@othmanadi/loophole-core';
 import { z } from 'zod';
@@ -65,6 +67,8 @@ function referenceTag(kind: SessionReferenceKind): string {
     'clip-slot': 'slot',
     clip: 'clip',
     device: 'dev',
+    chain: 'chn',
+    'take-lane': 'lane',
     parameter: 'param',
   };
   return tags[kind];
@@ -92,6 +96,18 @@ export const ClipSlotReference = opaqueReference<'clip-slot', CoreClipSlotRefere
 export const DeviceReference = opaqueReference<'device', CoreDeviceReference>(
   'device',
   'Opaque device reference from a current live read, formatted lhref_dev_<opaque-token>.',
+);
+
+/** A rack chain capability returned by `live_list_devices` with includeChains. */
+export const ChainReference = opaqueReference<'chain', CoreChainReference>(
+  'chain',
+  'Opaque rack chain reference from a current live_list_devices read with includeChains, formatted lhref_chn_<opaque-token>.',
+);
+
+/** A take lane capability returned by `live_list_take_lanes` or `live_create_take_lane`. */
+export const TakeLaneReference = opaqueReference<'take-lane', CoreTakeLaneReference>(
+  'take-lane',
+  'Opaque take lane reference from a current live_list_take_lanes or live_create_take_lane result, formatted lhref_lane_<opaque-token>.',
 );
 
 /** A parameter capability returned by a current track resource or insert result. */

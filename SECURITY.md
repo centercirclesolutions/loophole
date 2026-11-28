@@ -23,6 +23,7 @@ The Loophole Bridge is an HTTP MCP server that boots inside Live's Extension Hos
 Further boundaries, by design:
 
 - **No filesystem beyond the extension's own directories.** File arguments are validated against the SDK-scoped `storageDirectory` and `tempDirectory`. Path traversal is rejected. The Bridge does not widen the filesystem surface the SDK gives it.
+- **Audio file paths are checked before Live sees them.** The audio tools accept only an absolute local path to an existing regular file with an audio extension; relative, network (UNC), device, `..`, NUL and alternate-data-stream paths are refused. The error text distinguishes a missing file from an unreadable one or a folder, so a caller can learn whether a path that already ends in an audio extension exists on the machine running Live. The checks do not stop a symbolic link someone has already planted from being followed.
 - **Writes are explicit and undoable.** Every mutation serializes through one queue and is wrapped so one tool call equals one Live undo step. A user can always revert.
 - **Secrets stay in the storage directory.** Any credential the extension needs lives in the per-extension storage directory, never in the repository and never inside the shipped `.ablx`.
 

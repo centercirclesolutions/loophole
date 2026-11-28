@@ -121,6 +121,29 @@ describe('ok() shapes a success result', () => {
     });
   });
 
+  it('never ends a truncated array with a partial entry', () => {
+    const items = Array.from({ length: 200 }, (_, index) => ({
+      id: index,
+      name: `entry-${index}`,
+      sends: [{ value: 0.5, label: 'y'.repeat(300) }],
+    }));
+
+    const result = ok({ items }, 'Many entries');
+
+    const kept = result.structuredContent?.items as {
+      id: number;
+      name: string;
+      sends: unknown[];
+    }[];
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.length).toBeLessThan(items.length);
+    // Every kept entry is whole: a fragment like {} or one without sends is the bug.
+    for (const entry of kept) {
+      expect(Object.keys(entry).sort()).toEqual(['id', 'name', 'sends']);
+      expect(entry.sends).toHaveLength(1);
+    }
+  });
+
   it('normalizes circular references deterministically and reports the loss', () => {
     const payload: { name: string; self?: unknown } = { name: 'cycle' };
     payload.self = payload;

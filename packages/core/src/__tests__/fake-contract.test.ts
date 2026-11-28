@@ -49,6 +49,21 @@ describe('FakeLiveBridge: synchronous getters', () => {
     expect(overview.tracks[0]?.id).toMatch(/^lhref_trk_/);
   });
 
+  it('getTrackTarget reports kind, role and device count for any role and fails when stale', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const overview = bridge.getSongOverview();
+    const bass = bridge.listTracks().find((t) => t.name === 'Bass')!;
+    expect(bridge.getTrackTarget(bass.id)).toMatchObject({
+      kind: 'midi',
+      role: 'track',
+      deviceCount: bass.deviceCount,
+    });
+    expect(bridge.getTrackTarget(overview.returnTracks[0]!.id).role).toBe('return');
+    expect(bridge.getTrackTarget(overview.mainTrack.id).role).toBe('main');
+    await bridge.deleteTrack(bass.id);
+    expect(() => bridge.getTrackTarget(bass.id)).toThrow(/no longer exists/);
+  });
+
   it('listTracks / listClips / getNotes are synchronous reads', () => {
     const bridge = FakeLiveBridge.seeded();
     expect(bridge.listTracks()[0]?.name).toBe('Drums');
@@ -66,7 +81,12 @@ describe('FakeLiveBridge: synchronous getters', () => {
     const bridge = FakeLiveBridge.seeded();
     const bass = bridge.findTrack('bas');
     expect(bass.map((track) => track.name)).toEqual(['Bass']);
-    expect(bass[0]).toEqual({ id: trackAt(bridge, 1), name: 'Bass', type: 'midi' });
+    expect(bass[0]).toEqual({
+      id: trackAt(bridge, 1),
+      name: 'Bass',
+      type: 'midi',
+      role: 'track',
+    });
     expect(bridge.findTrack('VOCAL').map((track) => track.name)).toEqual(['Vocals']);
     expect(bridge.findTrack('nope')).toEqual([]);
   });
@@ -91,6 +111,65 @@ describe('FakeLiveBridge: async parameter reads', () => {
     await expect(FakeLiveBridge.seeded().listDeviceParams(unknownTrack())).rejects.toSatisfy(
       (error: unknown) => isBridgeErrorOfCode(error, 'STALE_REFERENCE'),
     );
+  });
+});
+
+describe('FakeLiveBridge: device identity', () => {
+  it('every listDeviceParams entry carries a device id that getDeviceParams resolves', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const params = await bridge.listDeviceParams(trackAt(bridge, 2));
+    expect(params.map((param) => param.deviceName)).toEqual(['EQ Eight', 'Compressor']);
+    for (const param of params) {
+      expect(param.deviceId).toMatch(/^lhref_dev_/);
+      const device = await bridge.getDeviceParams(param.deviceId);
+      expect(device.name).toBe(param.deviceName);
+      expect(device.parameters.map((p) => p.id)).toContain(param.id);
+    }
+  });
+
+  it('listDevices is a sync pure read with type and parameter count', () => {
+    const bridge = FakeLiveBridge.seeded();
+    const devices = bridge.listDevices(trackAt(bridge, 2));
+    expect(devices).toHaveLength(2);
+    expect(devices[0]).toMatchObject({ name: 'EQ Eight', type: 'device', parameterCount: 1 });
+    expect(bridge.listDevices(trackAt(bridge, 0))[0]).toMatchObject({
+      name: 'Drum Rack',
+      type: 'drum-rack',
+    });
+    expect(bridge.transactionCount).toBe(0);
+  });
+
+  it('exposes valueItems only on quantized parameters, and getParam reads them', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const device = await bridge.insertDevice(trackAt(bridge, 1), 'Auto Filter', 0);
+    expect(device.type).toBe('device');
+    const filterType = device.parameters.find((param) => param.name === 'Filter Type')!;
+    const frequency = device.parameters.find((param) => param.name === 'Frequency')!;
+    expect(filterType.isQuantized).toBe(true);
+    expect(filterType.valueItems?.[0]).toBe('Lowpass');
+    expect(frequency.valueItems).toBeUndefined();
+    expect((await bridge.getParam(filterType.id)).valueItems).toEqual(filterType.valueItems);
+  });
+
+  it('makes device and parameter ids stale when the track is deleted', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const track = trackAt(bridge, 2);
+    const [first] = await bridge.listDeviceParams(track);
+    await bridge.deleteTrack(track);
+    await expect(bridge.getDeviceParams(first!.deviceId)).rejects.toSatisfy((error: unknown) =>
+      isBridgeErrorOfCode(error, 'STALE_REFERENCE'),
+    );
+    await expect(bridge.getParam(first!.id)).rejects.toSatisfy((error: unknown) =>
+      isBridgeErrorOfCode(error, 'STALE_REFERENCE'),
+    );
+  });
+
+  it('rejects an unknown device ref', async () => {
+    await expect(
+      FakeLiveBridge.seeded().getDeviceParams(
+        makeSessionReference('device', 'unknowndeviceref001'),
+      ),
+    ).rejects.toSatisfy((error: unknown) => isBridgeErrorOfCode(error, 'STALE_REFERENCE'));
   });
 });
 
@@ -319,7 +398,8 @@ describe('FakeLiveBridge: MIDI snapshots and error contracts', () => {
     const [trackA] = bridge.listTracks();
     if (trackA === undefined) throw new Error('Expected seeded track A');
 
-    await bridge.getTrackMixer(trackA.id);
+    // A cheap resolve (a mixer read now issues a dozen references, which would evict A).
+    bridge.listDevices(trackA.id);
     await bridge.createTrack('midi');
     const updated = await bridge.setTrackProps(trackA.id, { name: 'Canonical A' });
 
@@ -358,17 +438,111 @@ describe('FakeLiveBridge: transaction and rollback contract', () => {
     expect(bridge.transactionCount).toBe(3);
   });
 
-  it('batches mutations into one undo step', async () => {
+  describe('undo steps per call, as measured in Live 12.4.25', () => {
+    it('a clip property call is one step however many properties it writes', async () => {
+      const bridge = FakeLiveBridge.seeded();
+      await bridge.setClipProps(clipAt(bridge, 0, 0), { name: 'A', muted: true, looping: false });
+      expect(bridge.transactionCount).toBe(1);
+    });
+
+    it('a mixer call is one step however many values it writes', async () => {
+      const bridge = FakeLiveBridge.seededSession();
+      const track = bridge.listTracks()[0]!;
+      const mixer = await bridge.getTrackMixer(track.id);
+      await bridge.setMixer(track.id, {
+        volume: 0.5,
+        panning: 0.1,
+        sends: mixer.sends.slice(0, 2).map((_send, index) => ({ index, value: 0.2 })),
+      });
+      expect(bridge.transactionCount).toBe(1);
+    });
+
+    it('a scene rename, a cue point rename and a tempo change are one step each', async () => {
+      const bridge = FakeLiveBridge.seededSession();
+      await bridge.setSceneName(bridge.listScenes()[0]!.id, 'S');
+      const cue = await bridge.createCuePoint(4);
+      expect(bridge.transactionCount).toBe(2);
+      await bridge.setCuePointName(cue.id, 'C');
+      await bridge.setTempo(130);
+      expect(bridge.transactionCount).toBe(4);
+    });
+
+    it('a named cue point create is two steps', async () => {
+      const bridge = FakeLiveBridge.seededSession();
+      await bridge.createCuePoint(4, 'Named');
+      expect(bridge.transactionCount).toBe(2);
+    });
+  });
+
+  describe('track property writes are not grouped (proven in Live 12.4.25)', () => {
+    it('charges one undo step per property written, even in a single call', async () => {
+      const bridge = FakeLiveBridge.seeded();
+      await bridge.setTrackProps(trackAt(bridge, 0), { name: 'Kit', mute: true });
+      expect(bridge.transactionCount).toBe(2);
+      await bridge.setTrackProps(trackAt(bridge, 0), {
+        name: 'A',
+        mute: false,
+        solo: true,
+        arm: true,
+      });
+      expect(bridge.transactionCount).toBe(6);
+    });
+
+    it('still charges per property inside a transaction, which adds a step only when it holds a grouped write', async () => {
+      const bridge = FakeLiveBridge.seeded();
+      await bridge.transaction(() =>
+        Promise.all([
+          bridge.setTrackProps(trackAt(bridge, 0), { name: 'Kit', mute: true }),
+          bridge.setTrackProps(trackAt(bridge, 1), { solo: true }),
+        ]),
+      );
+      // Three property writes, no grouped write: three steps and no step for the group.
+      expect(bridge.transactionCount).toBe(3);
+      await bridge.transaction(() =>
+        Promise.all([
+          bridge.setTempo(130),
+          bridge.setTrackProps(trackAt(bridge, 0), { name: 'Kit2' }),
+        ]),
+      );
+      // One grouped step for the tempo plus one for the rename.
+      expect(bridge.transactionCount).toBe(5);
+    });
+
+    it('charges nothing for a rejected property write or a rolled-back group', async () => {
+      const bridge = FakeLiveBridge.seeded();
+      const gone = trackAt(bridge, 2);
+      await bridge.deleteTrack(gone);
+      const before = bridge.transactionCount;
+      await expect(bridge.setTrackProps(gone, { name: 'x', mute: true })).rejects.toThrow();
+      expect(bridge.transactionCount).toBe(before);
+      await expect(
+        bridge.transaction(() =>
+          Promise.all([
+            bridge.setTrackProps(trackAt(bridge, 0), { name: 'Kit', mute: true }),
+            bridge.setTempo(Number.NaN),
+          ]),
+        ),
+      ).rejects.toThrow();
+      expect(bridge.transactionCount).toBe(before);
+    });
+  });
+
+  it('batches grouped mutations into one undo step', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    await bridge.transaction(() => Promise.all([bridge.createScene(-1), bridge.createScene(-1)]));
+    expect(bridge.transactionCount).toBe(1);
+  });
+
+  it('charges one undo step per synchronous property write, inside a transaction too', async () => {
     const bridge = FakeLiveBridge.seeded();
     await bridge.transaction(() =>
       Promise.all([
         bridge.setTempo(140),
-        bridge.setTrackProps(trackAt(bridge, 0), { name: 'Kit' }),
+        bridge.setClipProps(clipAt(bridge, 0, 0), { name: 'Kit' }),
       ]),
     );
     expect(bridge.getSongOverview().tempo).toBe(140);
-    expect(bridge.listTracks()[0]?.name).toBe('Kit');
-    expect(bridge.transactionCount).toBe(1);
+    expect(bridge.transactionCount).toBe(2);
   });
 
   it('rolls back all state and undo count when one grouped mutation rejects', async () => {
@@ -519,3 +693,35 @@ function captured(fn: () => unknown): unknown {
     return error;
   }
 }
+
+describe('FakeLiveBridge.transaction depth matches the adapter', () => {
+  it('a mutation started after an await inside the callback escapes the transaction', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const before = bridge.transactionCount;
+    // The callback is synchronous (as required) but its promise chain awaits before the
+    // second write. In Live that write is outside withinTransaction and gets its own undo
+    // step; the fake must show the same: transaction (1) + escaped write (1) = 2.
+    await bridge.transaction(() => bridge.setTempo(101).then(() => bridge.setTempo(102)));
+    expect(bridge.transactionCount).toBe(before + 2);
+  });
+
+  it('writes initiated synchronously in the callback collapse into one undo step', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const before = bridge.transactionCount;
+    await bridge.transaction(() => Promise.all([bridge.createScene(-1), bridge.createScene(-1)]));
+    expect(bridge.transactionCount).toBe(before + 1);
+  });
+
+  it('still rolls back everything when the group rejects', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const tempo = bridge.getSongOverview().tempo;
+    const before = bridge.transactionCount;
+    await expect(
+      bridge.transaction(() =>
+        Promise.all([bridge.setTempo(101), Promise.reject(new Error('refused'))]),
+      ),
+    ).rejects.toThrow('refused');
+    expect(bridge.getSongOverview().tempo).toBe(tempo);
+    expect(bridge.transactionCount).toBe(before);
+  });
+});

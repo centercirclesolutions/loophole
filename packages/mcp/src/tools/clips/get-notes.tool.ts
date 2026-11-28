@@ -47,7 +47,7 @@ export const getNotesTool = defineTool({
     'Read all MIDI notes from one clip reference as plain note objects (pitch, startTime, duration, and ' +
     'optional velocity / muted / probability). For a very large clip, returns a summary (count, ' +
     'pitch range, beat span, first notes) plus a hint instead of a full dump. The clip reference must ' +
-    'be a MIDI clip from live_list_clips.',
+    'be a MIDI clip (Session or Arrangement) from live_list_clips.',
   inputSchema,
   annotations: {
     readOnlyHint: true,

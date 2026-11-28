@@ -3,7 +3,7 @@
  *
  * Create an empty MIDI clip in a Session clip slot, ready for live_set_notes. One
  * queued transaction = one undo. Targets Session slots only; the slot must be
- * on a MIDI track and empty. Arrangement-clip creation is not supported.
+ * on a MIDI track and empty. For the Arrangement use live_create_arrangement_midi_clip.
  */
 
 import { z } from 'zod';
@@ -25,7 +25,8 @@ export const createMidiClipTool = defineTool({
   description:
     'Create an empty MIDI clip in a Session clip slot (given a length in beats, minimum 0.25), ' +
     'ready for live_set_notes. One undo step. The slot reference must be an empty slot on a MIDI track ' +
-    '(from live_list_clips). Returns the new clip and slot references.',
+    '(from live_list_clips). For a clip on the Arrangement timeline use live_create_arrangement_midi_clip. ' +
+    'Returns the new clip and slot references.',
   inputSchema,
   annotations: {
     readOnlyHint: false,

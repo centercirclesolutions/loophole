@@ -298,8 +298,8 @@ describe('cue points, transactions, and fixtures', () => {
         session.clearClipsInRange(trackAt(session, 0), 0, 64),
         session.createArrangementMidiClip(trackAt(session, 0), 0, 16),
         session.createArrangementMidiClip(trackAt(session, 0), 16, 16),
-        session.createCuePoint(0, 'Intro'),
-        session.createCuePoint(16, 'Verse'),
+        session.createCuePoint(0),
+        session.createCuePoint(16),
       ]),
     );
     expect(session.transactionCount).toBe(1);
@@ -315,7 +315,9 @@ describe('cue points, transactions, and fixtures', () => {
         messy.deleteTrack(trackAt(messy, 2)),
       ]),
     );
-    expect(messy.transactionCount).toBe(1);
+    // The delete is one grouped step; the clip recolor and the track rename each charge
+    // their own (synchronous property writes are not grouped).
+    expect(messy.transactionCount).toBe(3);
     expect(messy.listTracks().map((track) => track.name)).toEqual(['Bass', 'Keys']);
     const rollback = FakeLiveBridge.seededMessySet();
     const before = rollback.listClips(trackAt(rollback, 0))[0]?.color;
@@ -463,6 +465,31 @@ describe('retained independent bridge contracts', () => {
       bridge.listClips(trackAt(bridge, 1)).filter((clip) => clip.location === 'arrangement')[0],
     ).toMatchObject({ startTime: 0, duration: 4, endTime: 4 });
   });
+  it('cuts the head of a clip that starts inside the range and ends after it', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const track = trackAt(bridge, 1);
+    await bridge.clearClipsInRange(track, 0, 8); // empty the seeded 0..8 clip
+    await bridge.createArrangementMidiClip(track, 4, 8); // 4..12
+    await bridge.clearClipsInRange(track, 0, 8);
+    const left = bridge.listClips(track).filter((clip) => clip.location === 'arrangement');
+    // Mutation guard: leaving newStart at the old clip start would keep 4..12 uncut.
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatchObject({ startTime: 8, duration: 4, endTime: 12 });
+  });
+  it('splits a clip that spans the whole range (proven in Live 12.4.25)', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const track = trackAt(bridge, 1);
+    await bridge.clearClipsInRange(track, 0, 8);
+    const original = (await bridge.createArrangementMidiClip(track, 0, 16)) as { id: ClipId };
+    await bridge.clearClipsInRange(track, 4, 8);
+    const left = bridge.listClips(track).filter((clip) => clip.location === 'arrangement');
+    expect(left).toHaveLength(2);
+    // The head keeps the original reference; the tail is a new clip with a new reference.
+    expect(left[0]).toMatchObject({ id: original.id, startTime: 0, duration: 4, endTime: 4 });
+    expect(left[1]).toMatchObject({ startTime: 8, duration: 8, endTime: 16 });
+    expect(left[1]?.id).not.toBe(original.id);
+    expect(() => bridge.getClip(original.id)).not.toThrow();
+  });
   it('leaves a clip fully outside the range untouched', async () => {
     const bridge = FakeLiveBridge.seeded();
     await bridge.clearClipsInRange(trackAt(bridge, 1), 16, 24);
@@ -486,10 +513,22 @@ describe('retained independent bridge contracts', () => {
     await bridge.createCuePoint(32, 'Outro');
     expect((await bridge.createCuePoint(8, 'Intro')).id).toMatch(/^lhref_cue_/);
   });
-  it('createCuePoint commits exactly one undo step', async () => {
+  it('an unnamed createCuePoint commits one undo step and a named one commits two', async () => {
     const bridge = FakeLiveBridge.seeded();
-    await bridge.createCuePoint(4, 'A');
+    await bridge.createCuePoint(4);
     expect(bridge.transactionCount).toBe(1);
+    const named = await bridge.createCuePoint(8, 'A');
+    expect(named.name).toBe('A');
+    // Create, then rename: the SDK cannot do both in one transaction.
+    expect(bridge.transactionCount).toBe(3);
+  });
+  it('a named createCuePoint cannot join a transaction, like the adapter', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    await expect(
+      bridge.transaction(() => Promise.all([bridge.createCuePoint(0, 'Intro')])),
+    ).rejects.toSatisfy((e: unknown) => isBridgeErrorOfCode(e, 'BAD_INPUT'));
+    expect(bridge.transactionCount).toBe(0);
+    expect(bridge.listCuePoints()).toEqual([]);
   });
   it('a Session-to-Song-style build (clear + creates + cue points) is one undo', async () => {
     const bridge = FakeLiveBridge.seededSession();
@@ -497,12 +536,12 @@ describe('retained independent bridge contracts', () => {
       Promise.all([
         bridge.clearClipsInRange(trackAt(bridge, 0), 0, 64),
         bridge.createArrangementMidiClip(trackAt(bridge, 0), 0, 16),
-        bridge.createCuePoint(0, 'Intro'),
+        bridge.createCuePoint(0),
       ]),
     );
     expect(bridge.transactionCount).toBe(1);
   });
-  it('a Set-Janitor-style sweep (recolors + delete) is one undo', async () => {
+  it('a Set-Janitor-style sweep (recolors + delete) is one step per property plus one for the group', async () => {
     const bridge = FakeLiveBridge.seededMessySet();
     await bridge.transaction(() =>
       Promise.all([
@@ -511,7 +550,8 @@ describe('retained independent bridge contracts', () => {
         bridge.deleteTrack(trackAt(bridge, 2)),
       ]),
     );
-    expect(bridge.transactionCount).toBe(1);
+    // The grouped delete (1) plus the ungrouped clip recolor (1) and track rename (1).
+    expect(bridge.transactionCount).toBe(3);
   });
   it('rolls the whole sweep back on any rejection and commits no undo step', async () => {
     const bridge = FakeLiveBridge.seededMessySet();

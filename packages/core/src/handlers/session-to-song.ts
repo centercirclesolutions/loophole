@@ -23,7 +23,11 @@ import { cropMidiNotesForPlacement, planArrangement } from '../transforms/arrang
 export interface SessionToSongResult {
   readonly placementCount: number;
   readonly cuePointCount: number;
-  /** Exact undo entries committed by this run. */
+  /**
+   * Transaction phases committed by this run (clear, create, populate). Not a count of
+   * Live undo steps: synchronous property writes inside a phase (clip name, color, cue
+   * point name) may each be their own step in Live, which is unverified.
+   */
   readonly undoStepCount: 0 | 2 | 3;
 }
 
@@ -88,7 +92,8 @@ function resolveSections(
   });
 }
 
-function sceneTimeSig(numerator: number, denominator: number): TimeSig | undefined {
+function sceneTimeSig(numerator: number | null, denominator: number | null): TimeSig | undefined {
+  if (numerator === null || denominator === null) return undefined;
   return numerator === 4 && denominator === 4 ? undefined : { num: numerator, den: denominator };
 }
 
@@ -115,7 +120,12 @@ function readSession(bridge: LiveBridge): SessionDTO {
     }
   });
   return {
-    tracks: tracks.map((track) => ({ id: track.id, name: track.name, type: track.kind })),
+    tracks: tracks.map((track) => ({
+      id: track.id,
+      name: track.name,
+      type: track.kind,
+      role: track.role,
+    })),
     scenes,
     clips,
   };

@@ -57,6 +57,17 @@ export function safeHandle<Args>(name: string, fn: ToolHandler<Args>): ToolHandl
         { tool: name, correlationId, err: serializeError(error) },
         'unexpected tool failure',
       );
+      // Inside Live's Extension Host only console output reaches ExtensionHost.txt; pino's
+      // fd-2 destination does not (seen 2026-11-25: an internal failure left no trace).
+      // stderr is never the JSON-RPC stream, so this is safe in stdio mode too.
+      const summary =
+        error instanceof Error
+          ? `${error.name}: ${error.message}\n${(error.stack ?? '').split('\n').slice(0, 8).join('\n')}`
+          : `non-Error thrown: ${typeof error}`;
+      // eslint-disable-next-line no-console -- the only channel that reaches ExtensionHost.txt
+      console.error(
+        `[loophole] unexpected tool failure tool=${name} ref=${correlationId} ${summary}`,
+      );
       return err(
         `Unexpected internal failure. Reference: ${correlationId}`,
         'Retry once. If it persists, report the reference from this response.',

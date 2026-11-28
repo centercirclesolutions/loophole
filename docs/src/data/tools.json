@@ -1,8 +1,698 @@
 [
   {
+    "name": "live_analyze_track_loudness",
+    "title": "Analyze track loudness",
+    "description": "Measure the loudness of one audio track's PRE-FX audio over a beat range (startBeat..endBeat, same bounds as live_render_track): peak dBFS, RMS dBFS, crest factor in dB, sample count and duration, channel count, and a silent flag (true when every sample is zero). The audio is rendered to a temp file, measured and deleted, and the Set is not changed, so there is nothing to undo. The level is taken BEFORE the track's devices and BEFORE the fader, so it is the source level, not what reaches the master. Audio tracks only: a MIDI, return or main track is refused with WRONG_TYPE before anything is rendered. Live 12.4.25 does not normalize the render, so the levels are the track as recorded. Optionally pass targetRmsDb (for example -18) to also get suggestedFaderDb, the fader level (dB, from the fader curve measured in Live 12.4.25) that would put the track's RMS on that target if nothing after the render point changed its level; it is clamped to the fader range, and it is null for a silent track or a volume parameter outside the measured 0..1 range. That suggestion ignores track devices and the current fader position. Apply it with live_set_mixer volumeDb. While it renders, Live shows its progress dialog (it blocks Live's UI until the measurement ends); cancelling that dialog does not stop a render already running.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "startBeat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Non-negative position in beats"
+        },
+        "endBeat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Non-negative position in beats"
+        },
+        "targetRmsDb": {
+          "description": "Optional target RMS level in dBFS (-80..0, for example -18). When set, the result also carries a suggested fader level. The measurement is pre-FX and pre-fader, so the suggestion assumes the signal reaches the fader unchanged by the track devices.",
+          "type": "number",
+          "minimum": -80,
+          "maximum": 0
+        }
+      },
+      "required": [
+        "trackId",
+        "startBeat",
+        "endBeat"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_batch",
+    "title": "Apply several edits in one transaction",
+    "description": "Apply up to 64 edits in one transaction, in order. Each op is { op, ...the same fields as the single tool }: set_param (live_set_param: paramId plus one of value, label, reset), set_tempo (bpm), set_track_props (trackId, props), set_notes (clipId, notes), set_mixer (live_set_mixer: trackId plus volume, panning, sends), set_clip_props (clipId, props), rename_scene (sceneId, name), rename_cue_point (cuePointId, name) and delete_clip (clipId, destructive). Ops that create objects (tracks, clips, scenes, devices) are not allowed. Undo: two set_param edits in one batch were one undo step in Live; other op types are not verified, and Live records each track property written by set_track_props as its own undo step (proven for a single call), so a batch containing set_track_props can need several undos. Every op is validated before anything is written, so one bad op fails the whole batch with no change and the error names the op index (zero-based: the first op is index 0). A clip cannot be deleted twice in a batch, nor written to by another op of the same batch. If Live itself rejects a write after validation, the batch may be partly applied. Returns { applied, results } in op order.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ops": {
+          "minItems": 1,
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "set_param"
+                  },
+                  "paramId": {
+                    "type": "string",
+                    "pattern": "^lhref_param_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque parameter reference from a current live read, formatted lhref_param_<opaque-token>."
+                  },
+                  "value": {
+                    "description": "Target value within the parameter range",
+                    "type": "number"
+                  },
+                  "label": {
+                    "description": "valueItems label of a quantized parameter",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reset": {
+                    "description": "Write the default value",
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "op",
+                  "paramId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "set_tempo"
+                  },
+                  "bpm": {
+                    "type": "number",
+                    "minimum": 20,
+                    "maximum": 999
+                  }
+                },
+                "required": [
+                  "op",
+                  "bpm"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "set_track_props"
+                  },
+                  "trackId": {
+                    "type": "string",
+                    "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+                  },
+                  "props": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "mute": {
+                        "type": "boolean"
+                      },
+                      "solo": {
+                        "type": "boolean"
+                      },
+                      "arm": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "op",
+                  "trackId",
+                  "props"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "set_notes"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+                  },
+                  "notes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "pitch": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127,
+                          "description": "MIDI pitch 0-127"
+                        },
+                        "startTime": {
+                          "type": "number",
+                          "minimum": 0,
+                          "description": "Non-negative position in beats"
+                        },
+                        "duration": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "description": "Strictly positive duration in beats"
+                        },
+                        "velocity": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 127,
+                          "description": "MIDI velocity 0-127"
+                        },
+                        "muted": {
+                          "type": "boolean"
+                        },
+                        "probability": {
+                          "description": "Playback probability 0-1",
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "velocityDeviation": {
+                          "description": "Per-note velocity randomization range",
+                          "type": "number"
+                        },
+                        "releaseVelocity": {
+                          "description": "Note-off velocity 0-127",
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "selected": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "pitch",
+                        "startTime",
+                        "duration"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "Full replacement set of notes for the clip"
+                  }
+                },
+                "required": [
+                  "op",
+                  "clipId",
+                  "notes"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "set_mixer"
+                  },
+                  "trackId": {
+                    "type": "string",
+                    "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+                  },
+                  "volume": {
+                    "description": "Volume in Live internal units",
+                    "type": "number"
+                  },
+                  "panning": {
+                    "description": "Pan in Live internal units",
+                    "type": "number"
+                  },
+                  "sends": {
+                    "description": "Send levels; each index at most once",
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "index": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Send index, from 0"
+                        },
+                        "value": {
+                          "type": "number",
+                          "description": "Send level in Live internal units"
+                        }
+                      },
+                      "required": [
+                        "index",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "op",
+                  "trackId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "set_clip_props"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+                  },
+                  "props": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "description": "New clip name",
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "color": {
+                        "description": "Clip color, 0xRRGGBB",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 16777215
+                      },
+                      "muted": {
+                        "description": "Mute the clip",
+                        "type": "boolean"
+                      },
+                      "looping": {
+                        "description": "Turn clip looping on or off",
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "op",
+                  "clipId",
+                  "props"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "rename_scene"
+                  },
+                  "sceneId": {
+                    "type": "string",
+                    "pattern": "^lhref_scn_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque scene reference from a current live read, formatted lhref_scn_<opaque-token>."
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "description": "New scene name"
+                  }
+                },
+                "required": [
+                  "op",
+                  "sceneId",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "rename_cue_point"
+                  },
+                  "cuePointId": {
+                    "type": "string",
+                    "pattern": "^lhref_cue_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque cue-point reference from a current live read, formatted lhref_cue_<opaque-token>."
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "description": "New cue point name"
+                  }
+                },
+                "required": [
+                  "op",
+                  "cuePointId",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "delete_clip"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+                    "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+                  }
+                },
+                "required": [
+                  "op",
+                  "clipId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "description": "The edits to apply, in order. Errors name an op by its zero-based index."
+        }
+      },
+      "required": [
+        "ops"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_build_drum_kit",
+    "title": "Build drum kit",
+    "description": "Build a new Drum Rack on a regular MIDI track from {note, filePath} pairs: one pad (chain) per pair, triggered by note, each holding a Simpler with the file loaded. Pads are built in note order. Everything that can be checked without Live is checked first and nothing is changed if it fails: note range and duplicate notes, every path (absolute, existing file, audio extension .wav .aif .aiff .flac .mp3 .ogg .m4a), and the track kind (an audio, return or main track gives WRONG_TYPE). A MIDI track holds one instrument, so a track that already has one (a Drum Rack from an earlier build, a Simpler, an Operator) is refused with BAD_INPUT naming it; build on a new MIDI track. Files are copied into the project folder first by default (importIntoProject), each distinct file once, and the Simplers load the copies. The build is many separate writes (insert the rack, then per pad insert a chain, set its note, insert a Simpler, load the sample); the undo step count is not verified, so undo until the rack is gone and check with live_list_devices. If Live refuses a step part way, the error is SDK_REJECTED with Live's message and names the pad it stopped at, the chain and Simpler that pad had made, and the Drum Rack it left, which you can delete with live_delete_device (a failed pad is not cleaned up automatically). It always creates a new rack; it does not add pads to an existing one. A large kit takes a while: once the checks pass, Live shows its progress dialog with the pad being built (it blocks Live's UI until the build ends), and cancelling that dialog stops the build between steps with SDK_REJECTED, leaving the Drum Rack and the pads built so far, which the error names. Returns the rack reference and, per pad, note, chain reference and Simpler reference.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "pads": {
+          "minItems": 1,
+          "maxItems": 128,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 127,
+                "description": "MIDI note that triggers the pad, 0 to 127 (36 is C1, the first standard pad)"
+              },
+              "filePath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
+              }
+            },
+            "required": [
+              "note",
+              "filePath"
+            ],
+            "additionalProperties": false
+          },
+          "description": "One entry per pad; each note at most once"
+        },
+        "index": {
+          "description": "Position of the new Drum Rack in the track's device chain (default 0)",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "importIntoProject": {
+          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "trackId",
+        "pads"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_clear_arrangement_range",
+    "title": "Clear Arrangement range",
+    "description": "Delete the Arrangement clips of one track between startBeat and endBeat. Clips fully inside the range are removed; a clip crossing one edge is truncated to the part outside the range, and a clip spanning the whole range is split in two: the part before startBeat keeps its reference, the part after endBeat is a new clip with a new reference (proven in Live 12.4.25). Destructive: undo should bring the clips back in Live (not verified). Works on any regular track. Returns { trackId, startBeat, endBeat, remainingClips } where remainingClips counts the Arrangement clips left on the whole track.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "startBeat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Start of the range to clear, in beats"
+        },
+        "endBeat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "End of the range to clear, in beats; must be after startBeat"
+        }
+      },
+      "required": [
+        "trackId",
+        "startBeat",
+        "endBeat"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_create_arrangement_audio_clip",
+    "title": "Create Arrangement audio clip",
+    "description": "Create an audio clip from a file on the Arrangement timeline of an audio track, starting at startBeat. lengthBeats is optional: omitted, Live uses the sample length at the current tempo; a non-looping clip is capped at the sample length. By default the file is first copied into the project folder (importIntoProject) and the clip uses the copy. The path is checked before anything happens: absolute, existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a); loopSettings follow the same rules as live_create_session_audio_clip. What Live does with a clip that overlaps an existing one is not verified: clear the range first with live_clear_arrangement_range. A MIDI, return or main track gives WRONG_TYPE. The clip creation is expected to be one undo step (not verified), and whether undo removes the imported copy is not verified. Returns the clip reference, start and end beats, the file path and the warp state.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "startBeat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Arrangement position of the clip start, in beats"
+        },
+        "lengthBeats": {
+          "description": "Clip length in beats. Omitted: the sample's natural length at the current tempo",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "filePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
+        },
+        "importIntoProject": {
+          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
+          "type": "boolean"
+        },
+        "isWarped": {
+          "description": "Whether the clip is warped. Omitted: Live uses the file's saved settings or its Auto-Warp preference. Required when loopSettings is given.",
+          "type": "boolean"
+        },
+        "loopSettings": {
+          "description": "Initial loop settings in beats (needs isWarped). With looping false, loopStart and loopEnd must equal startMarker and endMarker. An unwarped clip cannot loop and needs non-negative positions.",
+          "type": "object",
+          "properties": {
+            "looping": {
+              "type": "boolean"
+            },
+            "startMarker": {
+              "type": "number",
+              "description": "Clip start, in beats"
+            },
+            "endMarker": {
+              "type": "number",
+              "description": "Clip end, in beats; at least startMarker"
+            },
+            "loopStart": {
+              "type": "number",
+              "description": "Loop start, in beats"
+            },
+            "loopEnd": {
+              "type": "number",
+              "description": "Loop end, in beats; the loop is at least 0.25 beats"
+            }
+          },
+          "required": [
+            "looping",
+            "startMarker",
+            "endMarker",
+            "loopStart",
+            "loopEnd"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "trackId",
+        "startBeat",
+        "filePath"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_create_arrangement_midi_clip",
+    "title": "Create Arrangement MIDI clip",
+    "description": "Create an empty MIDI clip on the Arrangement timeline of a MIDI track, starting at startBeat for lengthBeats (minimum 0.25). One undo step; adding notes afterwards with live_set_notes is a second undo step. The track must be a regular MIDI track (an audio, return or main track gives WRONG_TYPE). A clip that would overlap an existing Arrangement clip on the track is refused (BAD_INPUT, nothing written) because what Live does with an overlap is not verified: clear the range first with live_clear_arrangement_range, or choose a free position. A clip that only touches another is allowed. Returns the new clip reference and its start and end beats.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "startBeat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Arrangement position of the clip start, in beats"
+        },
+        "lengthBeats": {
+          "type": "number",
+          "minimum": 0.25,
+          "description": "Clip length in beats, minimum 0.25"
+        }
+      },
+      "required": [
+        "trackId",
+        "startBeat",
+        "lengthBeats"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_create_cue_point",
+    "title": "Create cue point",
+    "description": "Create an Arrangement cue point at beat. Without a name it is one undo step. With a name it is TWO undo steps (create, then rename; proven in Live 12.4.25), because the SDK cannot do both in one transaction, and one undo removes only the name. A cue point cannot be moved afterwards. Returns the cue point reference, its beat and its name.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "beat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Arrangement position of the cue point, in beats"
+        },
+        "name": {
+          "description": "Optional cue point name",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "beat"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_create_midi_clip",
     "title": "Create MIDI clip",
-    "description": "Create an empty MIDI clip in a Session clip slot (given a length in beats, minimum 0.25), ready for live_set_notes. One undo step. The slot reference must be an empty slot on a MIDI track (from live_list_clips). Returns the new clip and slot references.",
+    "description": "Create an empty MIDI clip in a Session clip slot (given a length in beats, minimum 0.25), ready for live_set_notes. One undo step. The slot reference must be an empty slot on a MIDI track (from live_list_clips). For a clip on the Arrangement timeline use live_create_arrangement_midi_clip. Returns the new clip and slot references.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -35,9 +725,277 @@
     }
   },
   {
+    "name": "live_create_scene",
+    "title": "Create scene",
+    "description": "Create an empty scene at index (0 inserts first, -1 or omitted appends). Later scenes shift down by one, and an empty clip slot appears at that position on every regular track, so existing clip and slot references keep pointing at the same clips. An index past the end is BAD_INPUT. One undo step. Returns the new scene reference (sceneId), its actual index and its name.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "description": "Position of the new scene, from 0; -1 (the default) appends it",
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 9007199254740991
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_create_session_audio_clip",
+    "title": "Create Session audio clip",
+    "description": "Create an audio clip from a file in an empty Session clip slot of an audio track (slot references come from live_list_clips). By default the file is first copied into the project folder (importIntoProject), and the clip uses the copy. The path is checked before anything happens: absolute, existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a); loopSettings must satisfy the loop rules (needs isWarped; startMarker <= endMarker; loop at least 0.25 beats; looping false means loop equals the markers; an unwarped clip cannot loop). A slot on a MIDI track gives WRONG_TYPE and an occupied slot SDK_REJECTED. The clip creation is expected to be one undo step (not verified), and whether undo removes the imported copy is not verified. Change warping afterwards with live_set_audio_warp. Returns the clip, slot, file path, length in beats, warping and warpMode.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "slotId": {
+          "type": "string",
+          "pattern": "^lhref_slot_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque clip-slot reference from a current live read, formatted lhref_slot_<opaque-token>."
+        },
+        "filePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
+        },
+        "importIntoProject": {
+          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
+          "type": "boolean"
+        },
+        "isWarped": {
+          "description": "Whether the clip is warped. Omitted: Live uses the file's saved settings or its Auto-Warp preference. Required when loopSettings is given.",
+          "type": "boolean"
+        },
+        "loopSettings": {
+          "description": "Initial loop settings in beats (needs isWarped). With looping false, loopStart and loopEnd must equal startMarker and endMarker. An unwarped clip cannot loop and needs non-negative positions.",
+          "type": "object",
+          "properties": {
+            "looping": {
+              "type": "boolean"
+            },
+            "startMarker": {
+              "type": "number",
+              "description": "Clip start, in beats"
+            },
+            "endMarker": {
+              "type": "number",
+              "description": "Clip end, in beats; at least startMarker"
+            },
+            "loopStart": {
+              "type": "number",
+              "description": "Loop start, in beats"
+            },
+            "loopEnd": {
+              "type": "number",
+              "description": "Loop end, in beats; the loop is at least 0.25 beats"
+            }
+          },
+          "required": [
+            "looping",
+            "startMarker",
+            "endMarker",
+            "loopStart",
+            "loopEnd"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "slotId",
+        "filePath"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_create_take_lane",
+    "title": "Create take lane",
+    "description": "Append a new empty take lane to a regular track (audio or MIDI); it goes after the existing lanes. Without a name it is one undo step and Live names the lane. With a name it is two writes, create then rename, so two undo steps, because the lane only exists after the first; that is why a name cannot be combined with other edits in one transaction. A return or main track gives WRONG_TYPE. Returns the lane (takeLaneId, index, name, no clips). Use the lane to hold alternate versions of a part: put a clip on it with live_create_take_lane_midi_clip or live_create_take_lane_audio_clip, and let the user comp the takes in Live.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "name": {
+          "description": "Name for the new lane. Omitted: Live names it itself.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "trackId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_create_take_lane_audio_clip",
+    "title": "Create take lane audio clip",
+    "description": "Create an audio clip from a file on a take lane of an audio track, starting at startBeat. Use it to lay down an alternate take without touching the clip on the track's main lane. It takes the same arguments and follows the same rules as live_create_arrangement_audio_clip: lengthBeats is optional (omitted, Live uses the sample length at the current tempo; a non-looping clip is capped at the sample length), the file is first copied into the project folder by default (importIntoProject) and the clip uses the copy, the path is checked before anything happens (absolute, existing file, audio extension .wav .aif .aiff .flac .mp3 .ogg .m4a), and loopSettings follow the rules of live_create_session_audio_clip. A lane of a MIDI track gives WRONG_TYPE. When lengthBeats is given, a clip that would overlap a clip already on the same lane is refused (BAD_INPUT, nothing written, no file copied); when it is omitted the overlap is not checked, because the length is not known before Live reads the file. The clip creation is expected to be one undo step (not verified), and whether undo removes the imported copy is not verified. Returns the clip reference, start and end beats, the file path and the warp state.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "takeLaneId": {
+          "type": "string",
+          "pattern": "^lhref_lane_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque take lane reference from a current live_list_take_lanes or live_create_take_lane result, formatted lhref_lane_<opaque-token>."
+        },
+        "startBeat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Arrangement position of the clip start, in beats"
+        },
+        "lengthBeats": {
+          "description": "Clip length in beats. Omitted: the sample's natural length at the current tempo",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "filePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
+        },
+        "importIntoProject": {
+          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
+          "type": "boolean"
+        },
+        "isWarped": {
+          "description": "Whether the clip is warped. Omitted: Live uses the file's saved settings or its Auto-Warp preference. Required when loopSettings is given.",
+          "type": "boolean"
+        },
+        "loopSettings": {
+          "description": "Initial loop settings in beats (needs isWarped). With looping false, loopStart and loopEnd must equal startMarker and endMarker. An unwarped clip cannot loop and needs non-negative positions.",
+          "type": "object",
+          "properties": {
+            "looping": {
+              "type": "boolean"
+            },
+            "startMarker": {
+              "type": "number",
+              "description": "Clip start, in beats"
+            },
+            "endMarker": {
+              "type": "number",
+              "description": "Clip end, in beats; at least startMarker"
+            },
+            "loopStart": {
+              "type": "number",
+              "description": "Loop start, in beats"
+            },
+            "loopEnd": {
+              "type": "number",
+              "description": "Loop end, in beats; the loop is at least 0.25 beats"
+            }
+          },
+          "required": [
+            "looping",
+            "startMarker",
+            "endMarker",
+            "loopStart",
+            "loopEnd"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "takeLaneId",
+        "startBeat",
+        "filePath"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_create_take_lane_midi_clip",
+    "title": "Create take lane MIDI clip",
+    "description": "Create an empty MIDI clip on a take lane of a MIDI track, starting at startBeat for lengthBeats (minimum 0.25). Use it to write an alternate version of a part without touching the clip on the track's main lane. One undo step; adding notes afterwards with live_set_notes is a second undo step. A lane of an audio track gives WRONG_TYPE. A clip that would overlap a clip already on the same lane is refused (BAD_INPUT, nothing written) because what Live does with an overlap is not verified: pick a free position or another lane. A clip that only touches another is allowed. Returns the new clip reference and its start and end beats.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "takeLaneId": {
+          "type": "string",
+          "pattern": "^lhref_lane_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque take lane reference from a current live_list_take_lanes or live_create_take_lane result, formatted lhref_lane_<opaque-token>."
+        },
+        "startBeat": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Arrangement position of the clip start, in beats"
+        },
+        "lengthBeats": {
+          "type": "number",
+          "minimum": 0.25,
+          "description": "Clip length in beats, minimum 0.25"
+        }
+      },
+      "required": [
+        "takeLaneId",
+        "startBeat",
+        "lengthBeats"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_create_track",
     "title": "Create track",
-    "description": "Create one empty MIDI or audio track at the end of the track list. One undo step. The track is unnamed; to name it, call live_set_track_props with the returned track reference (the SDK cannot create and configure in a single undo step). Returns the new track reference, name, and type.",
+    "description": "Create one empty MIDI or audio track. One undo step. Live places it after the currently selected track, or at the end when none is selected, and the position cannot be chosen or read beforehand, so use the returned reference and index, never a guessed position. The track is unnamed; to name it, call live_set_track_props with the returned track reference (the SDK cannot create and configure in a single undo step). Returns the new track reference, name, type, role and its index among regular tracks.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -52,6 +1010,238 @@
       },
       "required": [
         "kind"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_delete_clip",
+    "title": "Delete clip",
+    "description": "Delete one clip by its reference (Session or Arrangement). One undo step (undo should bring it back in Live; not verified). After the call the clip reference is stale. The call checks afterwards that the clip is really gone and returns SDK_REJECTED if Live left it in place. A clip on a take lane cannot be deleted through the SDK (Track.deleteClip leaves it in place, proven in Live 12.4.25): that gives UNSUPPORTED and changes nothing. A deleted Session clip leaves its slot empty and the result names that slot (slotId), which can take a new clip; an Arrangement clip has no slot. Returns { deletedClipId, slotId? }.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+        }
+      },
+      "required": [
+        "clipId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_delete_cue_point",
+    "title": "Delete cue point",
+    "description": "Delete one Arrangement cue point. One undo step (undo should bring it back in Live; not verified). The reference is stale afterwards. Returns { deletedCuePointId }.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "cuePointId": {
+          "type": "string",
+          "pattern": "^lhref_cue_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque cue-point reference from a current live read, formatted lhref_cue_<opaque-token>."
+        }
+      },
+      "required": [
+        "cuePointId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_delete_device",
+    "title": "Delete device",
+    "description": "Delete one device from its track (a regular, return or main track) or from a rack chain (a device from live_list_devices with includeChains). Deleting a rack deletes its chains and every device in them. One undo step (undo should bring it back in Live; not verified). The device reference and every parameter reference under it are stale afterwards. Returns { deletedDeviceId }.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "pattern": "^lhref_dev_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque device reference from a current live read, formatted lhref_dev_<opaque-token>."
+        }
+      },
+      "required": [
+        "deviceId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_delete_scene",
+    "title": "Delete scene",
+    "description": "Delete one scene together with the clip slot at its position on every regular track, clips included. Clip and slot references inside it become stale and later scenes shift up by one. The only remaining scene cannot be deleted (SDK_REJECTED; inferred from Live, unverified). One undo step (undo should bring it back in Live; not verified). Returns { deletedSceneId }.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sceneId": {
+          "type": "string",
+          "pattern": "^lhref_scn_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque scene reference from a current live read, formatted lhref_scn_<opaque-token>."
+        }
+      },
+      "required": [
+        "sceneId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_delete_track",
+    "title": "Delete track",
+    "description": "Delete one regular track (not a return or main track) with all its clips and devices. Undo should bring it back in Live (not verified). After the call, the track reference and every clip, slot, device and parameter reference under it are stale. Returns { deletedTrackId }.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        }
+      },
+      "required": [
+        "trackId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_duplicate_device",
+    "title": "Duplicate device",
+    "description": "Duplicate one device: the copy sits right after the original in the same track or rack chain and is expected to keep its parameter values (not verified: read them with live_get_device_params), and has its own device and parameter references (read them with live_get_device_params). A device inside a rack chain (from live_list_devices with includeChains) works too. Effects and effect racks only: Live cannot duplicate an instrument (Simpler, Operator, Instrument Rack, Drum Rack), so those are refused up front; duplicate the track instead with live_duplicate_track. A renamed rack or a plug-in is not recognised here and Live may refuse it. Expected to be one undo step (not verified). Returns the copy as { deviceId, name, type, parameterCount } (a rack copy also has chainCount).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "pattern": "^lhref_dev_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque device reference from a current live read, formatted lhref_dev_<opaque-token>."
+        }
+      },
+      "required": [
+        "deviceId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_duplicate_scene",
+    "title": "Duplicate scene",
+    "description": "Duplicate one scene: a new scene right after it is expected to hold a copy of every track clip in that scene (not verified; any copied clips have new references, and Live may name the copy differently, so use the returned name). Expected to be one undo step (not verified). Returns the new scene reference (sceneId), its index and its name.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sceneId": {
+          "type": "string",
+          "pattern": "^lhref_scn_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque scene reference from a current live read, formatted lhref_scn_<opaque-token>."
+        }
+      },
+      "required": [
+        "sceneId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_duplicate_track",
+    "title": "Duplicate track",
+    "description": "Duplicate one regular track (MIDI or audio; not a return or main track). The copy is expected to carry the original track's clips, devices and mixer values (not verified: read the copy to check), every object in it has a new reference, and it is placed right after the original. Whether Live renames the copy is not verified, so use the returned name. Expected to be one undo step (not verified). Returns the copy reference (trackId), name, type and index among regular tracks.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        }
+      },
+      "required": [
+        "trackId"
       ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false
@@ -96,9 +1286,178 @@
     }
   },
   {
+    "name": "live_get_chain_mixer",
+    "title": "Get chain mixer",
+    "description": "Read the mixer of one rack chain (a chain reference, chainId, from live_list_devices with includeChains; a Drum Rack pad is a chain). Returns chainId, index (its position in the rack), receivingNote (Drum Rack chains only), volume and panning ({ paramId, value, min, max, defaultValue }) and sends (each with index, name, paramId, value, min, max, defaultValue). Values are Live internal units, not dB. Unlike a track send, a chain send names no return track: the SDK does not expose the rack return chains. Write with live_set_chain_mixer, or pass any paramId to live_set_param.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chainId": {
+          "type": "string",
+          "pattern": "^lhref_chn_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque rack chain reference from a current live_list_devices read with includeChains, formatted lhref_chn_<opaque-token>."
+        }
+      },
+      "required": [
+        "chainId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_get_clip",
+    "title": "Get clip",
+    "description": "Read one clip reference (Session or Arrangement): location, kind (midi / audio), name, color, muted, looping, start and end beats, length, loop start and end, and the start and end markers (the content bounds inside the clip, in beats). A Session clip also returns its slotId and sceneIndex. An audio clip also returns warping, warpMode (beats, tones, texture, repitch, complex, complex-pro, or unknown for a mode this server does not recognise), warpMarkerCount and warpMarkers: each marker pairs sampleTime (a position in the source audio) with beatTime (its position in the clip, in beats), so evenly spaced pairs mean a constant tempo and the spacing gives the loop native tempo. At most 200 markers are listed (warpMarkersTruncated says when more exist); pass includeWarpMarkers false to leave them out. Notes are not included: use live_get_notes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+        },
+        "includeWarpMarkers": {
+          "description": "Audio clips only: list the warp markers (default true). Pass false to skip them for a clip with many.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "clipId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_get_device_params",
+    "title": "Get device parameters",
+    "description": "Read one device (from live_list_devices, including a device inside a rack chain, or from live_insert_device) and all its parameters. Each parameter has a parameter reference (paramId), name, current value, min, max, defaultValue and isQuantized; a quantized parameter also lists its valueItems labels (index = value). Pass a paramId to live_set_param.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "pattern": "^lhref_dev_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque device reference from a current live read, formatted lhref_dev_<opaque-token>."
+        }
+      },
+      "required": [
+        "deviceId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_get_environment",
+    "title": "Get environment",
+    "description": "Read where the Loophole extension runs inside Live: tempDirectory (the extension's scratch folder: a sanctioned place to write a file you generate, such as a WAV, before live_import_audio or live_create_arrangement_audio_clip; Live may clean it up between sessions, so do not keep anything there), storageDirectory (the extension's persistent folder, which survives restarts of Live; it holds the extension's own state, so write nothing there), and language (Live's UI language as an uppercase two-letter code such as EN, DE or JA, useful because built-in device names may be localized: whether live_insert_device needs the English name in another language is not verified). Each is null when Live reports none. The paths are on the machine running Live. Read only: nothing in the Set changes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_get_last_selection",
+    "title": "Get last selection",
+    "description": "Read what the user last pointed at with \"Send to Loophole\". The user right-clicks in Live and chooses \"Send to Loophole\" on: an Arrangement time selection (audio or MIDI track), a selection of Session clip slots, a single clip slot, a clip, a track, a scene, a Drum Rack, a Simpler or a sample. Use this to resolve \"this region\", \"these clips\", \"this track\" or \"this Drum Rack\". The result carries kind (arrangement, clip-slots, track, clip, scene, device or sample), menuScope, sequence (1 for the first send of this Live session, +1 per send), sentAt, ageSeconds, and the selection with references resolved to current names: for an Arrangement selection startBeat, endBeat and the selected tracks (trackId, name, kind; a take lane also carries takeLane as it was when sent); for clip slots each slotId with its track, scene index and clip (or null if empty); for a track, clip or scene its reference and name; for a Drum Rack or Simpler (kind device) deviceId, name, type (drum-rack or simpler), the track it sits on (trackId, track, trackRole) and chainId when it sits in a rack chain such as a Drum Rack pad (null on the track itself), so deviceId works with live_get_device_params, live_load_sample and the other device tools; for a sample (kind sample) the Simpler that holds it (deviceId, device) and its current samplePath, because the SDK gives a sample no reference of its own (load a different one into that Simpler with live_load_sample). stale is true, with staleReasons, when any reference no longer resolves (the object was deleted after the send); that entry is marked stale and has no name. A selection is a snapshot from the click: the Set may have changed since, so check ageSeconds and sequence before acting on an old one. If nothing was sent this session the result is sent: false with a message telling the user to right-click and choose \"Send to Loophole\"; that is not an error. Read-only, and the Set is not changed. The selection is held in memory only and does not survive restarting Live or reloading the extension.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_get_mixer",
+    "title": "Get mixer",
+    "description": "Read the mixer of one track reference (regular, return or main), or of every track when trackId is omitted: regular tracks, then return tracks, then the main track. Each entry has trackId, name, role (track / return / main), volume and panning ({ paramId, value, min, max, defaultValue }), and sends (each with index, paramId, value, min, max and the returnTrackId and returnTrackName it feeds). Values are Live internal units, not dB, except volumeDb: volume also carries volumeDb, the fader level in dB (null means -Infinity, value 0), from the fader curve measured in Live 12.4.25 on 2026-11-26 (accurate to about 0.05 dB down to -48 dB, extrapolated below). ONLY TRACK VOLUME WAS MEASURED: volumeDb is also given for return and main tracks when their volume has the same 0..1 range, but that is an assumption, not a measurement. Sends have no dB. Send i feeding return i is how Live orders them but the SDK does not state it. The main track has no sends. Without trackId the regular tracks come in pages (offset and limit; a page also shrinks to stay under the result size cap) and every return track and the main track are always included, so they are never cut. The result has totalTracks, regularTotal, offset, returned and nextOffset (null on the last page), and the summary says how to fetch the next page. Write with live_set_mixer, or pass any paramId to live_set_param.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "description": "One track (regular, return or main). Omit it to read every track. Paging is ignored when set.",
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$"
+        },
+        "offset": {
+          "description": "Index of the first regular track to return (default 0). Return and main tracks are always included.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "description": "Most regular tracks to return (default 25). The page may hold fewer to stay under the size cap.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_get_notes",
     "title": "Get notes",
-    "description": "Read all MIDI notes from one clip reference as plain note objects (pitch, startTime, duration, and optional velocity / muted / probability). For a very large clip, returns a summary (count, pitch range, beat span, first notes) plus a hint instead of a full dump. The clip reference must be a MIDI clip from live_list_clips.",
+    "description": "Read all MIDI notes from one clip reference as plain note objects (pitch, startTime, duration, and optional velocity / muted / probability). For a very large clip, returns a summary (count, pitch range, beat span, first notes) plus a hint instead of a full dump. The clip reference must be a MIDI clip (Session or Arrangement) from live_list_clips.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -145,9 +1504,39 @@
     }
   },
   {
+    "name": "live_import_audio",
+    "title": "Import audio file",
+    "description": "Copy an audio file into the Live project folder so Live manages it, and return importedPath, the path to use in later calls. The path must be absolute, point at an existing file and end in .wav .aif .aiff .flac .mp3 .ogg or .m4a; anything else is refused before Live is called (BAD_INPUT). This is a file copy, not a Set edit: whether it adds an undo step, and whether undo removes the copy, is not verified. The audio clip tools do this import for you by default, so call this only to import a file without creating a clip. Importing the same file twice makes Live pick the copy name.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "filePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
+        }
+      },
+      "required": [
+        "filePath"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_insert_device",
     "title": "Insert device",
-    "description": "Insert a built-in Live device (e.g. Reverb, EQ Eight) onto a current track reference at a chain index. One undo step. Built-in devices only; third-party / VST is not supported and an unknown name is rejected. Returns the new device reference and its parameter references, ready for live_set_param.",
+    "description": "Insert a built-in Live device (e.g. Reverb, EQ Eight) onto a current track reference at a chain index. One undo step. A MIDI track holds one instrument: inserting a built-in instrument (Simpler, Operator, Drum Rack, Instrument Rack and so on) on a track that already has one is refused up front, naming the existing instrument. Whether a plug-in on the track is an instrument is not known to the SDK, so Live may still refuse (SDK_REJECTED). Built-in devices only; third-party / VST is not supported and an unknown name is rejected. Returns the new device reference and its parameter references, ready for live_set_param.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -189,7 +1578,7 @@
   {
     "name": "live_list_clips",
     "title": "List clips",
-    "description": "List the clips on one current track reference: Session-view slots (empty slots included, so you can see where to create a clip) and Arrangement clips, each with its opaque reference, name, and kind (midi / audio / empty). Pass a clip reference to live_get_notes / live_set_notes, or a slot reference to live_create_midi_clip.",
+    "description": "List the clips on one current track reference: Session-view slots (empty slots included, so you can see where to create a clip) and Arrangement clips, each with its opaque reference, name, and kind (midi / audio / empty). Arrangement entries also carry startBeat, endBeat, lengthBeats, muted and looping. Pass a clip reference (Session or Arrangement) to live_get_notes / live_set_notes / live_delete_clip, or a slot reference to live_create_midi_clip. Clips on take lanes are NOT in the arrangement list (proven in Live 12.4.25): takeLanes lists each lane with its takeLaneId, name and clipCount, and live_list_take_lanes lists the clips on them.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -216,9 +1605,316 @@
     }
   },
   {
+    "name": "live_list_cue_points",
+    "title": "List cue points",
+    "description": "List every Arrangement cue point, earliest first: cue point reference (cuePointId), position in beats and name (Live-provided, untrusted data). A cue point cannot be moved: delete it and create another.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_list_devices",
+    "title": "List devices",
+    "description": "List the devices on one current track reference, in chain order. Each entry has a device reference (deviceId), name, type (device / rack / drum-rack / simpler) and parameterCount; a rack also has chainCount and a Simpler has samplePath (null when no sample is loaded). A VST3 or AU plugin is one device of type \"device\". With includeChains, every rack lists its chains: each has a chain reference (chainId), its index, the devices in it (which can be racks with chains of their own) and, on a Drum Rack, receivingNote (the MIDI note that triggers it). Nesting is listed down to 4 levels; a rack at that depth shows chainsTruncated and no chains. Chains come in a window (chainOffset, chainLimit) that shrinks to stay under the result size cap. chainOffset applies to racks directly on the track; a rack nested in a chain always lists from its first chain. Compare chains.length with chainCount and call again with another chainOffset to see the rest of a top-level rack; to see a nested rack in a later pad, page the top-level rack to that pad. The SDK has no chain name. Pass a deviceId to live_get_device_params to read its parameters (also for a device inside a chain), or a chainId to live_get_chain_mixer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "includeChains": {
+          "description": "List the chains of racks and Drum Racks, and the devices in them, down to 4 levels of nested racks (default false)",
+          "type": "boolean"
+        },
+        "chainOffset": {
+          "description": "Index of the first chain to list in each rack that sits directly on the track (default 0). Racks nested inside a chain always list from their first chain. Only with includeChains.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "chainLimit": {
+          "description": "Most chains to list in every rack (default 16). The list may hold fewer to stay under the size cap. Only with includeChains.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128
+        }
+      },
+      "required": [
+        "trackId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_list_scenes",
+    "title": "List scenes",
+    "description": "List every scene in order: index, scene reference (sceneId), name (Live-provided, untrusted data), tempo and time signature. A scene without a tempo of its own has tempo null, and one without a time signature of its own has null signature numbers (Live reports -1 for these; proven in Live 12.4.25). Scene i holds clip slot i of every regular track. Scenes are renamed with live_rename_scene; their tempo and signature cannot be changed. A very long scene list is truncated by the result size cap.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_list_take_lanes",
+    "title": "List take lanes",
+    "description": "List the take lanes of one regular track (audio or MIDI), in order. Each lane has takeLaneId, index, name (Live-provided, untrusted data), clipCount and its clips (clipId, name, kind midi or audio, startBeat, endBeat, lengthBeats, muted, looping). A clip on a take lane has a normal clip reference, so live_get_clip, live_get_notes, live_set_notes, live_set_clip_props and live_set_audio_warp work on it; live_delete_clip refuses it with UNSUPPORTED because the SDK cannot delete a take lane clip (proven in Live 12.4.25). A track with no take lanes returns an empty list, which is not an error. Lane clips are not in live_list_clips' arrangement list (proven in Live 12.4.25), so use this tool to see what is on a lane. A return or main track gives WRONG_TYPE. Create a lane with live_create_take_lane and put clips on it with live_create_take_lane_midi_clip or live_create_take_lane_audio_clip. Read only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        }
+      },
+      "required": [
+        "trackId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_list_tracks",
+    "title": "List tracks",
+    "description": "List every track of the Set: regular tracks in order, then return tracks, then the main track. Each entry has trackId, name (Live-provided, untrusted data), kind (midi or audio), role (track, return or main), isGroup (another track lists this one as its group), mute, solo, mutedViaSolo (silenced because another track is soloed), arm, groupTrackId and groupTrackName (the group track this track sits in, or null), deviceCount, and the fader: volume and panning in Live internal units, plus volumeDb (null means -Infinity) from the fader curve measured in Live 12.4.25. A control Live does not have on that track is null: the main track has no mute, solo or mutedViaSolo, and return and main tracks have no arm. A group track has no kind of its own in the SDK and is reported as audio: use isGroup. The sends and their return tracks are not here: read them with live_get_mixer. Regular tracks come in pages (offset and limit; a page also shrinks to stay under the result size cap) and every return track and the main track are always included. The result has totalTracks, regularTotal, offset, returned and nextOffset (null on the last page). Read only: change a track with live_set_track_props or live_set_mixer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "offset": {
+          "description": "Index of the first regular track to return (default 0). Return and main tracks are always included.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "description": "Most regular tracks to return (default 50). The page may hold fewer to stay under the size cap.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_load_sample",
+    "title": "Load sample into Simpler",
+    "description": "Load an audio file into a Simpler without the browser. Name exactly one target: deviceId replaces the sample of an existing Simpler; trackId or chainId first inserts a new Simpler (at index, default 0) and then loads the file into it. By default the file is first copied into the project folder (importIntoProject) and the Simpler loads the copy. The path is checked before anything is changed: absolute, existing file, audio extension (.wav .aif .aiff .flac .mp3 .ogg .m4a). Replacing a sample is one write; inserting a Simpler and loading it are two writes, so expected to be two undo steps (not verified); whether undo removes the imported copy is not verified. If the load fails after a new Simpler was inserted, the new Simpler is deleted again (best effort) and the error says whether that worked, naming the copy and, when the delete failed, the Simpler. A MIDI track holds one instrument, so trackId is refused up front when the track already has one (the error names it; use deviceId to swap its sample). Third-party plug-ins cannot be loaded this way. Returns the Simpler reference, its name and samplePath.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "filePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
+        },
+        "importIntoProject": {
+          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
+          "type": "boolean"
+        },
+        "deviceId": {
+          "description": "An existing Simpler (type \"simpler\" in live_list_devices): its sample is replaced",
+          "type": "string",
+          "pattern": "^lhref_dev_[A-Za-z0-9_-]{16,128}$"
+        },
+        "trackId": {
+          "description": "Insert a new Simpler on this track",
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$"
+        },
+        "chainId": {
+          "description": "Insert a new Simpler in this rack chain",
+          "type": "string",
+          "pattern": "^lhref_chn_[A-Za-z0-9_-]{16,128}$"
+        },
+        "index": {
+          "description": "Position of a new Simpler in its device chain (default 0)",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "filePath"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_rename_cue_point",
+    "title": "Rename cue point",
+    "description": "Set the name of one cue point. One undo step. Returns the cue point reference, its beat and its name after the write.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "cuePointId": {
+          "type": "string",
+          "pattern": "^lhref_cue_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque cue-point reference from a current live read, formatted lhref_cue_<opaque-token>."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "New cue point name; an empty string clears it"
+        }
+      },
+      "required": [
+        "cuePointId",
+        "name"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_rename_scene",
+    "title": "Rename scene",
+    "description": "Set the name of one scene. One undo step. Returns the scene reference and its name after the write.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sceneId": {
+          "type": "string",
+          "pattern": "^lhref_scn_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque scene reference from a current live read, formatted lhref_scn_<opaque-token>."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "New scene name; an empty string clears it"
+        }
+      },
+      "required": [
+        "sceneId",
+        "name"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_rename_take_lane",
+    "title": "Rename take lane",
+    "description": "Set the name of one take lane. One write. Returns the lane (takeLaneId, index, name and its clips) after the write.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "takeLaneId": {
+          "type": "string",
+          "pattern": "^lhref_lane_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque take lane reference from a current live_list_take_lanes or live_create_take_lane result, formatted lhref_lane_<opaque-token>."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "New lane name; an empty string clears it"
+        }
+      },
+      "required": [
+        "takeLaneId",
+        "name"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_render_track",
     "title": "Render track",
-    "description": "Render a current track reference's pre-FX audio over a beat range (startBeat..endBeat) to a WAV file in the temp directory, and return the path. The render is PRE-FX (before the track's device chain) and practical for audio tracks; it is not a post-FX master bounce. This writes a file and does not change the Set, so there is nothing to undo.",
+    "description": "Render a current track reference's pre-FX audio over a beat range (startBeat..endBeat) to a WAV file in the temp directory, and return the path. The render is PRE-FX (before the track's device chain) and practical for audio tracks; it is not a post-FX master bounce. This writes a file and does not change the Set, so there is nothing to undo. While it renders, Live shows its progress dialog (it blocks Live's UI until the render ends); cancelling that dialog does not stop a render already running.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -257,9 +1953,237 @@
     }
   },
   {
+    "name": "live_set_audio_warp",
+    "title": "Set audio warp",
+    "description": "Set warping and / or the warp mode (beats, tones, texture, repitch, complex, complex-pro) of one audio clip, Session or Arrangement. At least one of the two. A MIDI clip gives WRONG_TYPE. The two writes go in one transaction; whether the two writes make one undo step is modelled on clip properties and not verified in Live for warp. Idempotent. Warp markers cannot be edited with this SDK. Returns the clip reference, warping and warpMode.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+        },
+        "warping": {
+          "description": "Turn warping on or off",
+          "type": "boolean"
+        },
+        "warpMode": {
+          "description": "beats, tones, texture, repitch, complex or complex-pro",
+          "type": "string",
+          "enum": [
+            "beats",
+            "tones",
+            "texture",
+            "repitch",
+            "complex",
+            "complex-pro"
+          ]
+        }
+      },
+      "required": [
+        "clipId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_set_chain_mixer",
+    "title": "Set chain mixer",
+    "description": "Set volume, panning and / or send levels of one rack chain reference (chainId from live_list_devices with includeChains). Values are Live internal units; read each range with live_get_chain_mixer. Every value and send index is validated before any write, so a bad value or a send index that does not exist changes nothing. The writes go in one transaction; how many undo steps a chain mixer call takes in Live is not verified (a track mixer call was one step). Returns the post-write chain mixer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chainId": {
+          "type": "string",
+          "pattern": "^lhref_chn_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque rack chain reference from a current live_list_devices read with includeChains, formatted lhref_chn_<opaque-token>."
+        },
+        "volume": {
+          "description": "Volume in Live internal units (see live_get_chain_mixer min and max)",
+          "type": "number"
+        },
+        "panning": {
+          "description": "Pan in Live internal units (see live_get_chain_mixer min and max)",
+          "type": "number"
+        },
+        "sends": {
+          "description": "Send levels to write; each index at most once",
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Send index, from 0"
+              },
+              "value": {
+                "type": "number",
+                "description": "Send level in Live internal units"
+              }
+            },
+            "required": [
+              "index",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "chainId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_set_clip_props",
+    "title": "Set clip properties",
+    "description": "Set a clip reference's name, color, muted flag and / or looping flag (Session or Arrangement clip). Provide at least one property; only the given keys are written. Loop start, loop end, markers and position cannot be changed after creation. Turning looping on for an unwarped audio clip also turns warping on (the result shows warping). Whether Live keeps the color exactly or snaps it to its clip palette is not verified: read the returned color. One call is ONE undo step however many properties it writes (name, muted and looping reverted with a single undo; proven in Live 12.4.25). Track properties are different: see live_set_track_props. Returns the post-write clip state.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "type": "string",
+          "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+        },
+        "props": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "description": "New clip name",
+              "type": "string",
+              "minLength": 1
+            },
+            "color": {
+              "description": "Clip color as 0xRRGGBB (0..16777215); Live may snap it to its own palette",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 16777215
+            },
+            "muted": {
+              "description": "Mute the clip (deactivate it)",
+              "type": "boolean"
+            },
+            "looping": {
+              "description": "Turn clip looping on or off; on an unwarped audio clip this also turns warping on",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "clipId",
+        "props"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_set_mixer",
+    "title": "Set mixer",
+    "description": "Set volume, panning and / or send levels of one track reference (regular, return or main). Values are Live internal units; read each range with live_get_mixer. Volume can instead be given as volumeDb (fader dB, converted with the curve measured on track volume in Live 12.4.25; refused together with volume, and refused when the track volume range is not 0..1). Every value and send index is validated before any write, so a bad value or a send index that does not exist changes nothing. One call is ONE undo step however many values it writes (volume, pan and two sends reverted with a single undo; proven in Live 12.4.25). Returns the post-write mixer of that track; its volume has the resulting internal value and volumeDb.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+          "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+        },
+        "volume": {
+          "description": "Volume in Live internal units (see live_get_mixer min and max)",
+          "type": "number"
+        },
+        "volumeDb": {
+          "description": "Volume as a fader level in dB, instead of volume (give one, not both). From the fader curve measured on track volume in Live 12.4.25: above +6 dB clamps to the top (1.0), very low dB clamps toward 0. For -Infinity pass volume 0.",
+          "type": "number"
+        },
+        "panning": {
+          "description": "Pan in Live internal units (see live_get_mixer min and max)",
+          "type": "number"
+        },
+        "sends": {
+          "description": "Send levels to write; each index at most once",
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Send index, from 0"
+              },
+              "value": {
+                "type": "number",
+                "description": "Send level in Live internal units"
+              }
+            },
+            "required": [
+              "index",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "trackId"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_set_notes",
     "title": "Set notes",
-    "description": "Replace ALL MIDI notes in one clip reference with the given array (whole-array assign-back: read with live_get_notes, transform, write back). One undo step. Pitch and velocity are clamped to 0-127. The clip reference must be a MIDI clip. Returns the clip reference, name, and resulting note count.",
+    "description": "Replace ALL MIDI notes in one clip reference with the given array (whole-array assign-back: read with live_get_notes, transform, write back). One undo step. Pitch and velocity are clamped to 0-127. The clip reference must be a MIDI clip, Session or Arrangement. Returns the clip reference, name, and resulting note count.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -348,7 +2272,7 @@
   {
     "name": "live_set_param",
     "title": "Set device parameter",
-    "description": "Set one device parameter reference to a value (which must fall within the parameter's own min..max). One undo step. Get a parameter reference from the matching ableton://track resource or from live_insert_device. Returns the parameter reference, value written, and its min / max.",
+    "description": "Set one device parameter reference. Give exactly one of: value (a number within the parameter's own min..max), label (a valueItems label of a quantized parameter, such as a filter type), or reset: true (write the parameter's defaultValue). An unknown label returns the list of valid labels. One undo step. Get a parameter reference from live_get_device_params, the matching ableton://track resource, or live_insert_device. Returns the parameter reference, value written, and its min / max.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -358,13 +2282,22 @@
           "description": "Opaque parameter reference from a current live read, formatted lhref_param_<opaque-token>."
         },
         "value": {
-          "type": "number",
-          "description": "Target value; must fall within the parameter's own min..max"
+          "description": "Target value; must fall within the parameter's own min..max",
+          "type": "number"
+        },
+        "label": {
+          "description": "For a quantized parameter: one of its valueItems labels (e.g. \"Highpass\"), matched case-insensitively. Read the labels with live_get_device_params.",
+          "type": "string",
+          "minLength": 1
+        },
+        "reset": {
+          "description": "Set true to write the parameter's defaultValue instead of a value or label",
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
-        "paramId",
-        "value"
+        "paramId"
       ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false
@@ -412,7 +2345,7 @@
   {
     "name": "live_set_track_props",
     "title": "Set track properties",
-    "description": "Set a current track reference's name, mute, solo, and / or arm in ONE undo step. Provide at least one property; only the given keys are written. Returns the post-write track state. Use the track reference from live_find_track or live_get_song_overview.",
+    "description": "Set a current track reference's name, mute, solo, and / or arm. Provide at least one property; only the given keys are written. Works on a return track (name, mute, solo) and on the main track (name); arm on a return or main track, and mute or solo on the main track, may be refused by Live (SDK_REJECTED, unverified). Live records each track property as its own undo step (writing name and mute in one call needed two undos), so do not expect one undo to revert several properties. Returns the post-write track state. Use the track reference from live_find_track or live_get_song_overview.",
     "inputSchema": {
       "type": "object",
       "properties": {

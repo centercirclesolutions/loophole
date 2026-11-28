@@ -74,7 +74,7 @@ describe('write tools over MCP (response + state + one undo)', () => {
     assertNoForbiddenShapes(res);
   });
 
-  it('live_set_track_props sets name + mute in ONE undo step', async () => {
+  it('live_set_track_props sets name + mute, one undo step per property', async () => {
     const res = await callTool(conn.client, 'live_set_track_props', {
       trackId: drumsTrack,
       props: { name: 'Kit', mute: true },
@@ -86,8 +86,9 @@ describe('write tools over MCP (response + state + one undo)', () => {
     const track = live.listTracks()[0];
     expect(track?.name).toBe('Kit');
     expect(track?.mute).toBe(true);
-    // Two property writes batched into ONE undo step (the headline claim).
-    expect(live.transactionCount).toBe(1);
+    // Live does NOT group track property writes: one call writing name and mute became two
+    // undo steps (proven in Live 12.4.25), and the fake charges one step per property.
+    expect(live.transactionCount).toBe(2);
     assertNoForbiddenShapes(res);
   });
 
@@ -150,6 +151,46 @@ describe('write tools over MCP (response + state + one undo)', () => {
     assertNoForbiddenShapes(res);
   });
 
+  it('live_set_param accepts a label and a reset flag, each one undo step', async () => {
+    const inserted = await callTool(conn.client, 'live_insert_device', {
+      trackId: bassTrack,
+      deviceName: 'Auto Filter',
+      index: 0,
+    });
+    const params = inserted.structuredContent?.params as { id: string; name: string }[];
+    const filterType = params.find((p) => p.name === 'Filter Type')!.id;
+    const frequency = params.find((p) => p.name === 'Frequency')!.id;
+    const base = live.transactionCount;
+
+    const labelled = await callTool(conn.client, 'live_set_param', {
+      paramId: filterType,
+      label: 'Notch',
+    });
+    expect(labelled.isError).toBeFalsy();
+    expect(labelled.structuredContent?.value).toBe(3);
+    expect(live.transactionCount).toBe(base + 1);
+
+    const bad = await callTool(conn.client, 'live_set_param', {
+      paramId: filterType,
+      label: 'Wobble',
+    });
+    expect(bad.isError).toBe(true);
+    expect(JSON.stringify(bad)).toContain('Lowpass');
+    expect(live.transactionCount).toBe(base + 1);
+
+    await callTool(conn.client, 'live_set_param', { paramId: frequency, value: 9000 });
+    const reset = await callTool(conn.client, 'live_set_param', {
+      paramId: frequency,
+      reset: true,
+    });
+    expect(reset.structuredContent?.value).toBe(1200);
+    expect(live.transactionCount).toBe(base + 3);
+
+    const none = await callTool(conn.client, 'live_set_param', { paramId: frequency });
+    expect(none.isError).toBe(true);
+    assertNoForbiddenShapes(labelled);
+  });
+
   it('live_insert_device adds a built-in device and commits one undo step', async () => {
     // Bass has no devices initially.
     const res = await callTool(conn.client, 'live_insert_device', {
@@ -168,6 +209,94 @@ describe('write tools over MCP (response + state + one undo)', () => {
     expect((await live.listDeviceParams(bassTrack)).length).toBeGreaterThan(0);
     expect(live.transactionCount).toBe(1);
     assertNoForbiddenShapes(res);
+  });
+
+  it('live_list_devices and live_get_device_params attribute parameters to their device', async () => {
+    const listed = await callTool(conn.client, 'live_list_devices', { trackId: vocalsTrack });
+    expect(listed.isError).toBeFalsy();
+    const devices = listed.structuredContent?.devices as {
+      deviceId: string;
+      name: string;
+      type: string;
+      parameterCount: number;
+    }[];
+    expect(devices.map((d) => d.name)).toEqual(['EQ Eight', 'Compressor']);
+    expect(devices[0]?.deviceId).toMatch(/^lhref_dev_/);
+    expect(devices[0]?.parameterCount).toBe(1);
+    assertNoForbiddenShapes(listed);
+
+    const got = await callTool(conn.client, 'live_get_device_params', {
+      deviceId: devices[1]?.deviceId,
+    });
+    expect(got.isError).toBeFalsy();
+    expect(got.structuredContent?.name).toBe('Compressor');
+    const params = got.structuredContent?.params as {
+      paramId: string;
+      name: string;
+      defaultValue: number;
+    }[];
+    expect(params[0]?.paramId).toMatch(/^lhref_param_/);
+    expect(params[0]?.name).toBe('Threshold');
+    expect(params[0]?.defaultValue).toBe(-12);
+    assertNoForbiddenShapes(got);
+    // Reads add no undo step.
+    expect(live.transactionCount).toBe(0);
+  });
+
+  it('live_get_device_params lists valueItems for a quantized parameter', async () => {
+    const inserted = await callTool(conn.client, 'live_insert_device', {
+      trackId: bassTrack,
+      deviceName: 'Auto Filter',
+      index: 0,
+    });
+    const deviceId = (inserted.structuredContent?.device as { id: string }).id;
+    const got = await callTool(conn.client, 'live_get_device_params', { deviceId });
+    const params = got.structuredContent?.params as { name: string; valueItems?: string[] }[];
+    const type = params.find((p) => p.name === 'Filter Type');
+    expect(type?.valueItems).toEqual(['Lowpass', 'Highpass', 'Bandpass', 'Notch', 'Morph']);
+    expect(params.find((p) => p.name === 'Frequency')?.valueItems).toBeUndefined();
+    assertNoForbiddenShapes(got);
+  });
+
+  it('live_batch applies mixed ops (grouped ops share one step) and rejects a bad batch untouched', async () => {
+    const base = live.transactionCount;
+    const res = await callTool(conn.client, 'live_batch', {
+      ops: [
+        { op: 'set_tempo', bpm: 101 },
+        { op: 'set_param', paramId: drumParameter, value: 10 },
+        { op: 'set_track_props', trackId: bassTrack, props: { mute: true } },
+      ],
+    });
+    expect(res.isError).toBeFalsy();
+    expect(res.structuredContent?.applied).toBe(3);
+    expect((res.structuredContent?.results as { op: string }[]).map((r) => r.op)).toEqual([
+      'set_tempo',
+      'set_param',
+      'set_track_props',
+    ]);
+    // The parameter write is the transaction's one grouped step. Tempo and the track mute
+    // are synchronous property writes, charged one step each by the fake (only track name
+    // plus mute is proven in Live: two steps).
+    expect(live.transactionCount).toBe(base + 3);
+    expect(live.getSongOverview().tempo).toBe(101);
+    assertNoForbiddenShapes(res);
+
+    const bad = await callTool(conn.client, 'live_batch', {
+      ops: [
+        { op: 'set_tempo', bpm: 150 },
+        { op: 'set_param', paramId: drumParameter, value: 99999 },
+      ],
+    });
+    expect(bad.isError).toBe(true);
+    expect(JSON.stringify(bad)).toContain('Batch op index 1 (zero-based');
+    expect(live.transactionCount).toBe(base + 3);
+    expect(live.getSongOverview().tempo).toBe(101);
+
+    const creator = await callTool(conn.client, 'live_batch', {
+      ops: [{ op: 'create_track', kind: 'midi' }],
+    });
+    expect(creator.isError).toBe(true);
+    expect(live.transactionCount).toBe(base + 3);
   });
 
   it('live_render_track returns a WAV path and commits ZERO undo steps (the exception)', async () => {

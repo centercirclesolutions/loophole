@@ -1,0 +1,18 @@
+---
+title: Batch tool
+description: Apply several edits in one transaction.
+---
+
+import ToolCategory from '../../../../components/ToolCategory.astro';
+
+`live_batch` applies up to 64 edits (`set_param`, `set_tempo`, `set_track_props`,
+`set_notes`, `set_mixer`, `set_clip_props`, `rename_scene`, `rename_cue_point`,
+`delete_clip`) in one transaction. Every op is validated before anything is written, so a
+bad op fails the whole batch with no change; errors name the op by its zero-based
+index. Ops that create objects are not allowed, and a clip cannot be deleted twice or
+written to in the same batch that deletes it. Two `set_param` edits in one batch were one
+undo step in Live; other op types are unverified, and a track property written by
+`set_track_props` is its own undo step. If Live itself rejects a write after validation,
+the batch may be partly applied.
+
+<ToolCategory names={['live_batch']} />

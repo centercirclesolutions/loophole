@@ -5,17 +5,28 @@
 import { randomBytes } from 'node:crypto';
 import { isBridgeError, sdkRejected, staleReference, wrongType } from '@othmanadi/loophole-core';
 import type {
+  ChainId,
   ClipId,
   ClipSlotId,
   CuePointId,
   DeviceId,
   ParamId,
   SceneId,
+  TakeLaneId,
   TrackId,
 } from '@othmanadi/loophole-core';
 type ReferenceKind =
-  'track' | 'scene' | 'cue-point' | 'clip-slot' | 'clip' | 'device' | 'parameter';
-type AnyReference = TrackId | SceneId | CuePointId | ClipSlotId | ClipId | DeviceId | ParamId;
+  | 'track'
+  | 'scene'
+  | 'cue-point'
+  | 'clip-slot'
+  | 'clip'
+  | 'device'
+  | 'chain'
+  | 'parameter'
+  | 'take-lane';
+type AnyReference =
+  TrackId | SceneId | CuePointId | ClipSlotId | ClipId | DeviceId | ChainId | ParamId | TakeLaneId;
 type Entry = {
   readonly kind: ReferenceKind;
   readonly fingerprint: bigint;
@@ -25,15 +36,122 @@ type Entry = {
 };
 type HandleBacked = { readonly handle: { readonly id: bigint } };
 type ClipSlotNode = HandleBacked & { readonly clip: HandleBacked | null };
-type DeviceNode = HandleBacked & { readonly parameters: readonly HandleBacked[] };
+type DeviceNode = HandleBacked & {
+  readonly parameters: readonly HandleBacked[];
+  /** Present only on a rack device (the SDK's `RackDevice.chains`). */
+  readonly chains?: readonly ChainNode[];
+};
+type ChainNode = HandleBacked & {
+  readonly devices: readonly DeviceNode[];
+  readonly mixer: {
+    readonly volume: HandleBacked;
+    readonly panning: HandleBacked;
+    readonly sends: readonly HandleBacked[];
+  };
+};
+
+/** A device found by {@link walkDeviceTree}: where it sits, as a private locator. */
+export interface WalkedDevice {
+  readonly device: DeviceNode;
+  readonly locator: readonly number[];
+  /** The chain whose device list holds it, or null for a device directly on a track. */
+  readonly chain: ChainNode | null;
+}
+
+/** A chain found by {@link walkChains}. */
+export interface WalkedChain {
+  readonly chain: ChainNode;
+  readonly locator: readonly number[];
+  readonly rack: DeviceNode;
+}
+
+/**
+ * Follow a private locator below a track straight to its device or chain, without walking
+ * the Set. `rest` is the locator minus the track key: device index, then chain index and
+ * device index for each level down. An odd-length `rest` ends at a device, an even-length
+ * one at a chain. Returns undefined when the path no longer exists (the caller then falls
+ * back to the full walk, which also decides STALE_REFERENCE). The result is only a
+ * candidate: the caller still checks object identity and handle fingerprint.
+ */
+export function descendLocator(
+  devices: readonly DeviceNode[],
+  rest: readonly number[],
+): { device: DeviceNode; chain: ChainNode | null; rack: DeviceNode | null } | undefined {
+  let list = devices;
+  let device: DeviceNode | undefined;
+  let chain: ChainNode | null = null;
+  let rack: DeviceNode | null = null;
+  for (const [step, at] of rest.entries()) {
+    if (step % 2 === 0) {
+      device = list[at];
+      if (device === undefined) return undefined;
+    } else {
+      const next: ChainNode | undefined = device?.chains?.[at];
+      if (next === undefined) return undefined;
+      chain = next;
+      rack = device ?? null;
+      list = next.devices;
+    }
+  }
+  return device === undefined ? undefined : { device, chain, rack };
+}
+
+/**
+ * Every device in a device list and in every rack chain below it, depth first, each with a
+ * private locator (`base` plus the device index, then chain index and device index for each
+ * level down). Duck-typed on `chains`, so a non-rack device is a leaf. The locator is never
+ * sent over the wire: references resolve by object identity and handle fingerprint.
+ */
+export function* walkDeviceTree(
+  devices: readonly DeviceNode[],
+  base: readonly number[],
+  chain: ChainNode | null = null,
+): Generator<WalkedDevice> {
+  for (const [index, device] of devices.entries()) {
+    const locator = [...base, index];
+    yield { device, locator, chain };
+    for (const [chainIndex, inner] of (device.chains ?? []).entries()) {
+      yield* walkDeviceTree(inner.devices, [...locator, chainIndex], inner);
+    }
+  }
+}
+
+/** Every rack chain below a device list, depth first, with the rack that owns it. */
+export function* walkChains(
+  devices: readonly DeviceNode[],
+  base: readonly number[],
+): Generator<WalkedChain> {
+  for (const [index, device] of devices.entries()) {
+    const locator = [...base, index];
+    for (const [chainIndex, chain] of (device.chains ?? []).entries()) {
+      const chainLocator = [...locator, chainIndex];
+      yield { chain, locator: chainLocator, rack: device };
+      yield* walkChains(chain.devices, chainLocator);
+    }
+  }
+}
+/** One take lane of a track: a list of clips. */
+type TakeLaneNode = HandleBacked & { readonly clips: readonly HandleBacked[] };
 type TrackNode = HandleBacked & {
   readonly clipSlots: readonly ClipSlotNode[];
   readonly arrangementClips: readonly HandleBacked[];
+  /** Optional so a minimal test double without take lanes still works. */
+  readonly takeLanes?: readonly TakeLaneNode[];
   readonly devices: readonly DeviceNode[];
-  readonly mixer: { readonly volume: HandleBacked };
+  /** `panning` and `sends` are always present in the SDK; optional here so a minimal test double works. */
+  readonly mixer: {
+    readonly volume: HandleBacked;
+    readonly panning?: HandleBacked;
+    readonly sends?: readonly HandleBacked[];
+  };
 };
+/** Which group of the Set a track belongs to; mirrors core's `TrackRole`. */
+export type TrackGroup = 'track' | 'return' | 'main';
 type SongNode = {
   readonly tracks: readonly TrackNode[];
+  /** Return and main tracks are always present in the SDK; optional so a minimal test double works. */
+  readonly returnTracks?: readonly TrackNode[];
+  readonly mainTrack?: TrackNode;
   readonly scenes: readonly HandleBacked[];
   readonly cuePoints: readonly HandleBacked[];
 };
@@ -47,8 +165,22 @@ const PREFIX: Record<ReferenceKind, string> = {
   'clip-slot': 'lhref_slot',
   clip: 'lhref_clip',
   device: 'lhref_dev',
+  chain: 'lhref_chn',
   parameter: 'lhref_param',
+  'take-lane': 'lhref_lane',
 };
+/**
+ * A private number that stands in for "which track" in a locator: the index for a regular
+ * track, a large offset for a return track, and a fixed value for the main track. It is
+ * never sent over the wire and never parsed back; only the handle identity resolves a
+ * reference.
+ */
+export function trackLocatorKey(role: TrackGroup, index: number): number {
+  if (role === 'return') return 10_000 + index;
+  if (role === 'main') return 20_000;
+  return index;
+}
+
 const MAX_REFERENCES = 4096;
 const MAX_LIFETIME_ISSUANCES = 65_536;
 const MAX_TOKEN_ATTEMPTS = 32;
@@ -90,8 +222,8 @@ export class ReferenceService {
     }
   }
 
-  issueTrack(track: HandleBacked, index: number): TrackId {
-    return this.#issue('track', track, [index]) as TrackId;
+  issueTrack(track: HandleBacked, index: number, role: TrackGroup = 'track'): TrackId {
+    return this.#issue('track', track, [trackLocatorKey(role, index)]) as TrackId;
   }
 
   issueScene(scene: HandleBacked, index: number): SceneId {
@@ -110,22 +242,88 @@ export class ReferenceService {
     return this.#issue('clip', clip, [track, index]) as ClipId;
   }
 
+  /** A take lane of regular track `track`, at index `index` of its `takeLanes`. */
+  issueTakeLane(lane: HandleBacked, track: number, index: number): TakeLaneId {
+    return this.#issue('take-lane', lane, [track, index]) as TakeLaneId;
+  }
+
+  /**
+   * A clip on a take lane. The locator ends in 2 where an Arrangement clip's ends in 1 and
+   * a Session clip's in 0; `clip` is the clip's index in `TakeLane.clips` (-1 for a clip just
+   * created, rebased on the first resolve).
+   */
+  issueTakeLaneClip(clip: HandleBacked, track: number, lane: number, index: number): ClipId {
+    return this.#issue('clip', clip, [track, lane, index, 2]) as ClipId;
+  }
+
   issueDevice(device: HandleBacked, track: number, index: number): DeviceId {
     return this.#issue('device', device, [track, index]) as DeviceId;
+  }
+
+  /** A device anywhere in a rack tree; `locator` comes from {@link walkDeviceTree}. */
+  issueDeviceAt(device: HandleBacked, locator: readonly number[]): DeviceId {
+    return this.#issue('device', device, locator) as DeviceId;
   }
 
   issueParameter(param: HandleBacked, track: number, device: number, index: number): ParamId {
     return this.#issue('parameter', param, [track, device, index]) as ParamId;
   }
 
+  /** A parameter of the device at `deviceLocator` (any depth), at parameter `index`. */
+  issueParameterAt(param: HandleBacked, deviceLocator: readonly number[], index: number): ParamId {
+    return this.#issue('parameter', param, [...deviceLocator, index]) as ParamId;
+  }
+
+  /** A rack chain; `locator` comes from {@link walkChains}. */
+  issueChain(chain: HandleBacked, locator: readonly number[]): ChainId {
+    return this.#issue('chain', chain, locator) as ChainId;
+  }
+
+  issueChainVolume(param: HandleBacked, chainLocator: readonly number[]): ParamId {
+    return this.#issue('parameter', param, [...chainLocator, -1, 0]) as ParamId;
+  }
+
+  issueChainPanning(param: HandleBacked, chainLocator: readonly number[]): ParamId {
+    return this.#issue('parameter', param, [...chainLocator, -2, 0]) as ParamId;
+  }
+
+  issueChainSend(param: HandleBacked, chainLocator: readonly number[], sendIndex: number): ParamId {
+    return this.#issue('parameter', param, [...chainLocator, -3, sendIndex]) as ParamId;
+  }
+
+  /** `track` is a {@link trackLocatorKey}. */
   issueMixerVolume(param: HandleBacked, track: number): ParamId {
     return this.#issue('parameter', param, [track, -1, 0]) as ParamId;
   }
 
+  issueMixerPanning(param: HandleBacked, track: number): ParamId {
+    return this.#issue('parameter', param, [track, -2, 0]) as ParamId;
+  }
+
+  issueMixerSend(param: HandleBacked, track: number, sendIndex: number): ParamId {
+    return this.#issue('parameter', param, [track, -3, sendIndex]) as ParamId;
+  }
+
+  /** Resolve a track of any role: regular, return or main. */
   resolveTrack(ref: TrackId): HandleBacked {
     return this.#resolve(ref, 'track', () =>
-      this.#context.application.song.tracks.map((object, index) => ({ object, locator: [index] })),
+      this.#allTracks().map(({ track, key }) => ({ object: track, locator: [key] })),
     );
+  }
+
+  /** Every track of the Set with its locator key: regular, then returns, then main. */
+  #allTracks(): { track: TrackNode; key: number }[] {
+    const song = this.#context.application.song;
+    return [
+      ...song.tracks.map((track, index) => ({ track, key: trackLocatorKey('track', index) })),
+      ...(song.returnTracks ?? []).map((track, index) => ({
+        track,
+        key: trackLocatorKey('return', index),
+      })),
+      ...(song.mainTrack === undefined
+        ? []
+        : [{ track: song.mainTrack, key: trackLocatorKey('main', 0) }]),
+    ];
   }
 
   resolveScene(ref: SceneId): HandleBacked {
@@ -161,31 +359,98 @@ export class ReferenceService {
           object,
           locator: [trackIndex, clipIndex, 1],
         })),
+        // A clip on a take lane. Whether Live also lists it in `arrangementClips` is not
+        // proven; the Arrangement entry above wins when it does.
+        ...(track.takeLanes ?? []).flatMap((lane, laneIndex) =>
+          lane.clips.map((object, clipIndex) => ({
+            object,
+            locator: [trackIndex, laneIndex, clipIndex, 2],
+          })),
+        ),
       ]),
     );
   }
 
-  resolveDevice(ref: DeviceId): HandleBacked {
-    return this.#resolve(ref, 'device', () =>
+  resolveTakeLane(ref: TakeLaneId): HandleBacked {
+    return this.#resolve(ref, 'take-lane', () =>
       this.#context.application.song.tracks.flatMap((track, trackIndex) =>
-        track.devices.map((object, deviceIndex) => ({
+        (track.takeLanes ?? []).map((object, laneIndex) => ({
           object,
-          locator: [trackIndex, deviceIndex],
+          locator: [trackIndex, laneIndex],
         })),
       ),
     );
   }
 
-  resolveParameter(ref: ParamId): HandleBacked {
-    return this.#resolve(ref, 'parameter', () =>
-      this.#context.application.song.tracks.flatMap((track, trackIndex) => [
-        { object: track.mixer.volume, locator: [trackIndex, -1, 0] },
-        ...track.devices.flatMap((device, deviceIndex) =>
-          device.parameters.map((object, parameterIndex) => ({
-            object,
-            locator: [trackIndex, deviceIndex, parameterIndex],
+  resolveDevice(ref: DeviceId): HandleBacked {
+    return this.#resolve(
+      ref,
+      'device',
+      () =>
+        this.#allTracks().flatMap(({ track, key }) =>
+          [...walkDeviceTree(track.devices, [key])].map(({ device, locator }) => ({
+            object: device,
+            locator,
           })),
         ),
+      (locator) => this.#descend(locator)?.device,
+    );
+  }
+
+  resolveChain(ref: ChainId): HandleBacked {
+    return this.#resolve(
+      ref,
+      'chain',
+      () =>
+        this.#allTracks().flatMap(({ track, key }) =>
+          [...walkChains(track.devices, [key])].map(({ chain, locator }) => ({
+            object: chain,
+            locator,
+          })),
+        ),
+      (locator) => this.#descend(locator)?.chain ?? undefined,
+    );
+  }
+
+  /** The locator an entry was last confirmed at, or undefined for an unknown reference. */
+  locatorOf(ref: string): readonly number[] | undefined {
+    return this.#entries.get(ref)?.locator;
+  }
+
+  /** Follow a device or chain locator from its track key without walking the Set. */
+  #descend(
+    locator: readonly number[],
+  ): { device: DeviceNode; chain: ChainNode | null; rack: DeviceNode | null } | undefined {
+    const [key, ...rest] = locator;
+    const track = this.#allTracks().find((entry) => entry.key === key)?.track;
+    return track === undefined ? undefined : descendLocator(track.devices, rest);
+  }
+
+  resolveParameter(ref: ParamId): HandleBacked {
+    return this.#resolve(ref, 'parameter', () =>
+      this.#allTracks().flatMap(({ track, key }) => [
+        { object: track.mixer.volume, locator: [key, -1, 0] },
+        ...(track.mixer.panning === undefined
+          ? []
+          : [{ object: track.mixer.panning, locator: [key, -2, 0] }]),
+        ...(track.mixer.sends ?? []).map((object, sendIndex) => ({
+          object,
+          locator: [key, -3, sendIndex],
+        })),
+        ...[...walkDeviceTree(track.devices, [key])].flatMap(({ device, locator }) =>
+          device.parameters.map((object, parameterIndex) => ({
+            object,
+            locator: [...locator, parameterIndex],
+          })),
+        ),
+        ...[...walkChains(track.devices, [key])].flatMap(({ chain, locator }) => [
+          { object: chain.mixer.volume, locator: [...locator, -1, 0] },
+          { object: chain.mixer.panning, locator: [...locator, -2, 0] },
+          ...chain.mixer.sends.map((object, sendIndex) => ({
+            object,
+            locator: [...locator, -3, sendIndex],
+          })),
+        ]),
       ]),
     );
   }
@@ -234,10 +499,29 @@ export class ReferenceService {
     ref: string,
     expected: ReferenceKind,
     candidates: () => readonly Located[],
+    atLocator?: (locator: readonly number[]) => HandleBacked | undefined,
   ): HandleBacked {
     const entry = this.#entries.get(ref);
     if (entry === undefined) throw staleReference(ref);
     if (entry.kind !== expected) throw wrongType(ref, expected);
+    // Fast path: the object is usually still where it was issued. Identity AND handle
+    // fingerprint must both match, exactly as in the full walk, so a moved, replaced or
+    // deleted object falls through to the walk (which finds it again or reports it stale).
+    if (atLocator !== undefined) {
+      try {
+        const there = atLocator(entry.locator);
+        if (
+          there !== undefined &&
+          there === entry.object &&
+          there.handle.id === entry.fingerprint
+        ) {
+          this.#touch(ref);
+          return there;
+        }
+      } catch {
+        // A host getter threw on a dead handle: let the full walk decide.
+      }
+    }
     try {
       const found = candidates().find(
         ({ object }) => object === entry.object && object.handle.id === entry.fingerprint,

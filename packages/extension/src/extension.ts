@@ -59,6 +59,15 @@ import { register as registerHumanize } from './commands/humanize.command.js';
 import { register as registerGainStageDoctor } from './commands/gain-stage-doctor.command.js';
 import { register as registerSessionToSong } from './commands/session-to-song.command.js';
 import { register as registerSetJanitor } from './commands/set-janitor.command.js';
+import { register as registerSendSelection } from './commands/send-selection.command.js';
+
+/**
+ * The extension version, injected at bundle time from `manifest.json` by `build.ts`
+ * (esbuild `define`), so the manifest is the one place the number is set. Absent in a
+ * plain `tsc` or test run, where it reads as `0.0.0`.
+ */
+declare const __LOOPHOLE_VERSION__: string | undefined;
+const EXTENSION_VERSION = typeof __LOOPHOLE_VERSION__ === 'string' ? __LOOPHOLE_VERSION__ : '0.0.0';
 
 /** The API version this extension pins everywhere (matches the adapter's `V`). */
 const API_VERSION = '1.0.0';
@@ -78,6 +87,7 @@ const HTTP_NOT_FOUND = 404;
  */
 export function activate(activation: ActivationContext): void {
   const context = initialize(activation, API_VERSION);
+  console.error(`[loophole] Loophole ${EXTENSION_VERSION} activating.`);
   const references = new ReferenceService(context);
   const bridge = new AbletonLiveBridge(context, references);
 
@@ -88,6 +98,8 @@ export function activate(activation: ActivationContext): void {
   registerGainStageDoctor(context, bridge, references);
   registerSessionToSong(context, bridge);
   registerSetJanitor(context, bridge);
+  // Not a sixth workflow: the "Send to Loophole" menu action that feeds live_get_last_selection.
+  registerSendSelection(context, bridge, references);
 
   // Start the in-process Streamable HTTP MCP server. Fire and forget: `activate` is
   // synchronous (the SDK's contract), the bind is async, and any
@@ -108,23 +120,13 @@ async function startBridgeServer(
   let transport: StreamableHTTPServerTransport | undefined;
   let http: ReturnType<typeof createHttpServer> | undefined;
   try {
-    const bridgeServer = buildServer(bridge);
-    server = bridgeServer;
-    // Stateless mode: one Live session is one logical MCP session.
-    // per the SDK docstring, OMITTING `sessionIdGenerator` disables session management,
-    // identical to the docstring's `sessionIdGenerator: undefined`. We omit it rather
-    // than pass `undefined` because the SDK types the field as optional-not-`| undefined`
-    // and our `exactOptionalPropertyTypes` rejects an explicit `undefined`.
-    const httpTransport = new StreamableHTTPServerTransport({});
-    transport = httpTransport;
-    // Wire the McpServer to the transport once, at boot. `StreamableHTTPServerTransport`
-    // IS a `Transport`, but it declares `onclose`/`onerror`/`onmessage` as accessor pairs
-    // typed `(() => void) | undefined`, which under `exactOptionalPropertyTypes` are not
-    // assignable to `Transport`'s optional `onclose?: () => void` form. This is a
-    // third-party `.d.ts` ergonomics gap (the SDK's own `StdioServerTransport` uses plain
-    // optionals and connects with no cast), not a real incompatibility, so we widen to the
-    // `Transport` interface the method expects at this one boundary.
-    await bridgeServer.connect(httpTransport as Transport);
+    // Stateless mode with a fresh McpServer + transport PER REQUEST. MCP SDK >= 1.2x
+    // refuses to reuse a stateless StreamableHTTPServerTransport ("Stateless transport
+    // cannot be reused across requests. Create a new transport per request."), so a
+    // single boot-time transport answered only the first request and every later one
+    // returned HTTP 500. The bridge (and its write queue) stays one shared instance;
+    // only the thin protocol objects are per request. `server`/`transport` stay
+    // undefined for cleanupPartialBridge: nothing long-lived is connected at boot.
 
     const { token, allowedOrigins } = readOrCreateAuth(context.environment.storageDirectory);
 
@@ -149,12 +151,25 @@ async function startBridgeServer(
         res.writeHead(HTTP_UNAUTHORIZED).end();
         return;
       }
-      void httpTransport.handleRequest(req, res).catch((error: unknown) => {
-        console.error('[loophole] transport.handleRequest failed:', error);
-        if (!res.headersSent) {
-          res.writeHead(500).end();
-        }
+      // Omitting `sessionIdGenerator` disables session management (stateless); see the
+      // exactOptionalPropertyTypes note on the Transport cast below.
+      const requestServer = buildServer(bridge, { version: EXTENSION_VERSION });
+      const requestTransport = new StreamableHTTPServerTransport({});
+      res.on('close', () => {
+        void requestTransport.close();
+        void requestServer.close();
       });
+      // `StreamableHTTPServerTransport` IS a `Transport`; the cast only widens its
+      // accessor-typed handlers for `exactOptionalPropertyTypes` (third-party .d.ts gap).
+      void requestServer
+        .connect(requestTransport as Transport)
+        .then(() => requestTransport.handleRequest(req, res))
+        .catch((error: unknown) => {
+          console.error('[loophole] transport.handleRequest failed:', error);
+          if (!res.headersSent) {
+            res.writeHead(500).end();
+          }
+        });
     });
     http = httpServer;
 

@@ -26,6 +26,8 @@ environment has neither a resolvable Extensions CLI nor an Ableton Live installa
 - Clean no-hardlink verification passed the frozen script-free install, recursive typecheck,
   lint, formatting, 632 coverage tests (core 302, MCP 205, extension 125), recursive build,
   packed MCP consumer smoke with 12 tools, and production dependency audits.
+  (That receipt is for `86eae1c`, which had 12 tools. The MCP server on the device-identity
+  branch has 43; re-run the consumer smoke against the commit being evaluated.)
 - GitHub CI run `33304814551`, security run `33304814550`, and docs tools drift run
   `33304814555` all completed successfully on the same exact commit.
 - This proves the SDK-free contracts and distribution checks only. It does not prove the
@@ -141,6 +143,45 @@ For each attempt, record:
 
 Use a disposable Set and save a separate copy before destructive cases.
 
+- Send to Loophole: for each scope (audio and MIDI Arrangement selection, a multi-slot Session
+  selection, a single slot, clip, track and scene), confirm the entry appears in the right-click
+  menu and that `live_get_last_selection` returns it with `sequence` +1, correct names, and the
+  beat range or slots you selected. Confirm the Undo menu is unchanged after the click, a take
+  lane selection reports its parent track, then delete a sent track and confirm `stale: true`.
+  Record what a time selection spanning several tracks actually passes in `selected_lanes`.
+- Track list: with a group track holding two tracks, a return track and an armed track, call
+  `live_list_tracks` and confirm `groupTrackId` and `groupTrackName` on the members, `isGroup` on
+  the group, mute, solo, `mutedViaSolo` (solo one track) and `arm`, and the fader `volumeDb`.
+  Record what a group track reports as `kind`, and whether reading `mute`, `solo` or
+  `mutedViaSolo` on the main track and `arm` on a return track throws (the adapter reads those
+  only where Live has the control; the main track is expected to report null for all three).
+- Take lanes: on a MIDI track and an audio track, show take lanes in Live and call
+  `live_create_take_lane` (with and without a name), `live_list_take_lanes`,
+  `live_rename_take_lane`, `live_create_take_lane_midi_clip` and
+  `live_create_take_lane_audio_clip`. Record what Live names an unnamed lane, whether the Undo
+  menu shows one entry for an unnamed lane and two for a named one, whether the clip appears on
+  the lane, (proven: `live_list_clips` does not list it). Then fill the MIDI lane clip with
+  `live_set_notes`, confirm `live_delete_clip` on a lane clip returns UNSUPPORTED and the clip stays, and
+  try a clip that overlaps another on the lane.
+- Clip read and environment: call `live_get_clip` on a warped audio clip and an unwarped one and
+  record the `warpMarkers` (do `sampleTime` and `beatTime` arrive as numbers) and `startMarker`
+  for a clip trimmed at the start. Call `live_get_environment` and confirm `tempDirectory`,
+  `storageDirectory` and `language` and that no user id appears.
+- Progress dialog: call `live_render_track` and `live_analyze_track_loudness` on an audio track
+  with a clip, and `live_build_drum_kit` with 8 or more pads, from the MCP client while Live is
+  in the foreground and then while it is in the background. Confirm Live shows its progress
+  dialog with the text the tool set, the dialog closes by itself, and the tool call returns.
+  Record whether the dialog blocks Live's UI, whether two calls fired together queue behind each
+  other, what Cancel does during a render (the render is expected to finish) and during a
+  drum kit (the build is expected to stop between pads with `SDK_REJECTED` naming the rack), and
+  whether the Undo menu has any extra entry.
+- Send to Loophole on devices: right-click a Drum Rack, a Simpler on a MIDI track, a Simpler
+  inside a Drum Rack pad, a Simpler on a return track, and the waveform of a loaded sample, and
+  confirm each shows the entry. `live_get_last_selection` should return `kind` `device` (with the
+  right `type`, track and, for a pad, `chainId`) or `sample` (with the Simpler's name and
+  `samplePath`). Record whether the entry also appears for a Simpler nested in an Instrument
+  Rack, and what a Sample right-click does inside a Drum Rack pad. Swap the sample with
+  `live_load_sample` and confirm a second read reports the new path.
 - Scale Lock: confirm selected MIDI notes change as previewed, then record the actual undo entry.
 - Humanize: confirm timing, velocity, and probability stay within the shown limits, then record
   the actual undo entry.

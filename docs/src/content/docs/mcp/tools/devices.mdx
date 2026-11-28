@@ -1,14 +1,26 @@
 ---
 title: Device tools
-description: Insert a built-in Live device on a track and set a device parameter.
+description: List a track's devices, read their parameters, insert a built-in device and set a parameter.
 ---
 
 import ToolCategory from '../../../../components/ToolCategory.astro';
 
-Tools for the device chain. `live_insert_device` adds a built-in Live device and
+Tools for the device chain. `live_list_devices` lists a track's devices with an opaque reference, name and type (with `includeChains`, rack chains too, nested to four levels, with `chainOffset` paging the racks on the track and `chainLimit` capping every rack), and `live_get_device_params` reads one device's parameters, including the labels of quantized ones. `live_set_param` takes a value, a label or `reset: true`. `live_insert_device` adds a built-in Live device and
 returns its parameters with current opaque references, so the model can immediately set one with
 `live_set_param`. Built-in Live devices only: third-party and VST plugins are not
 addressable in this beta. A parameter value must fall within the parameter's own
 min and max, which the tool reports and enforces.
 
-<ToolCategory names={['live_insert_device', 'live_set_param']} />
+`live_duplicate_device` copies a device right after the original and `live_delete_device`
+removes one; both work on a device inside a rack chain. A rack chain has its own reference (`chainId`), a Drum Rack chain reports its `receivingNote`, and a Simpler reports its `samplePath`. The SDK has no chain name.
+
+<ToolCategory
+  names={[
+    'live_list_devices',
+    'live_get_device_params',
+    'live_insert_device',
+    'live_duplicate_device',
+    'live_delete_device',
+    'live_set_param',
+  ]}
+/>

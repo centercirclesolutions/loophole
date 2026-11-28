@@ -2,6 +2,6 @@
   "name": "Loophole",
   "author": "Ahmad Othman Ammar Adi",
   "entry": "dist/extension.js",
-  "version": "0.1.0",
+  "version": "0.3.1",
   "minimumApiVersion": "1.0.0"
 }

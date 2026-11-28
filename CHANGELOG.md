@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## Loophole Kit versions
+
+The `.ablx` carries the version in `packages/extension/manifest.json`. The scheme is
+`0.<wave>.<build>`: wave 1 is 0.1.x, wave 2 is 0.2.x, wave 3 is 0.3.x, and the last number counts
+builds inside a wave. The same number is the MCP `serverInfo.version` and the `.ablx` file name.
+These entries were written afterwards from the commit history; builds before 0.3.1 were all
+labelled 0.1.0 in the manifest.
+
+### 0.3.1 (2026-11-27)
+
+- Fix: `live_delete_clip` on a take lane clip reported success and left the clip (proven in Live
+  12.4.25). It now refuses with UNSUPPORTED, and every clip delete checks the clip is really gone.
+  `live_list_clips` gains a `takeLanes` summary because lane clips are not in the Arrangement list.
+
+### 0.3.0 (2026-11-27)
+
+- Wave 3: `live_list_tracks`, `live_get_environment`, five take lane tools, start marker and warp
+  markers in `live_get_clip`, Send to Loophole on a Drum Rack, a Simpler or a sample, and Live's
+  progress dialog around the render, loudness and drum kit tools. 52 tools.
+
+### 0.2.4 (2026-11-27)
+
+- Wave 2c3: the Send to Loophole menu action and `live_get_last_selection`. 45 tools.
+
+### 0.2.3 (2026-11-27)
+
+- Wave 2c2: `live_analyze_track_loudness`, a pre-FX loudness read tool.
+
+### 0.2.2 (2026-11-26)
+
+- Wave 2c1: dB-labelled track volume from the fader curve measured in Live 12.4.25, refusals for a
+  second instrument on a MIDI track, and audio paths passed to Live when the host refuses `stat`.
+
+### 0.2.1 (2026-11-25)
+
+- Wave 2b: rack chains and their mixers, audio import, Session and Arrangement audio clips, warp
+  settings, `live_load_sample` and `live_build_drum_kit`.
+
+### 0.2.0 (2026-11-25)
+
+- Wave 2a: the mixer (return and main tracks included), structure tools for tracks, scenes, cue
+  points and devices, Arrangement clip tools, `live_get_clip` and `live_set_clip_props`.
+
+### 0.1.0 (2026-11-24)
+
+- Wave 1: device identity on parameters, `live_list_devices`, labelled `live_set_param` writes and
+  `live_batch`, on top of upstream `4b5d000`.
+
 ### Added
 
 - Initial repository skeleton: pnpm monorepo, strict TypeScript base, ESLint plus Prettier, Vitest.

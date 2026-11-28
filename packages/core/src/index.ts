@@ -11,35 +11,65 @@
  */
 
 // The seam: port + fake.
+export { sdkNumber, sceneInfoFromSdk } from './sdk-numbers.js';
 export type { LiveBridge } from './live-bridge.js';
 export { FakeLiveBridge } from './fake-live-bridge.js';
+export type { FakeChainSpec, FakeRackSpec } from './fake-live-bridge.js';
 
 // Serializable DTOs carried across the MCP wire.
 export type {
+  ChainMixerInfo,
+  ChainTarget,
+  SlotTarget,
+  TrackTarget,
+  ChainSendInfo,
+  ChainSummary,
   ClipEntryKind,
+  ArrangementClipInfo,
   ClipInfo,
   ClipLocation,
+  ClipPropsPatch,
   ClipSlotInfo,
+  AudioWarpPatch,
+  ClipLoopSettingsDTO,
   CreateAudioClipArgs,
+  CreateSessionAudioClipArgs,
+  ImportResult,
+  SettableWarpMode,
   CreateMidiClipArgs,
   CuePointInfo,
   DeviceInfo,
   DeviceParamInfo,
+  DeviceSummary,
+  DeviceTarget,
+  DeviceType,
+  EnvironmentInfo,
   GridInfo,
+  ListDevicesOptions,
   MixerInfo,
+  MixerPatch,
+  MixerSendInfo,
   NoteDTO,
+  PopulatedClipInfo,
   RenderResult,
+  TrackLoudnessInfo,
   ScaleInfo,
   SceneInfo,
   SetNotesResult,
   SongOverview,
+  TakeLaneInfo,
+  TrackDetail,
   TrackInfo,
+  TrackDeviceParamInfo,
   TrackKind,
   TrackMatch,
   TrackMixerInfo,
   TrackPropsPatch,
   TrackQuery,
   TrackRef,
+  TrackRole,
+  WarpMarkerInfo,
+  WarpModeName,
 } from './dtos.js';
 
 // Transform input/output types: the serializable shapes consumed and produced by
@@ -68,7 +98,17 @@ export type {
 } from './dtos.js';
 
 // Opaque session references (handles and positional locators never cross this boundary).
-export type { ClipId, ClipSlotId, CuePointId, DeviceId, ParamId, SceneId, TrackId } from './ids.js';
+export type {
+  ChainId,
+  ClipId,
+  ClipSlotId,
+  CuePointId,
+  DeviceId,
+  ParamId,
+  SceneId,
+  TakeLaneId,
+  TrackId,
+} from './ids.js';
 
 // The bounded registry contains no Node or SDK dependency.
 export {
@@ -85,6 +125,7 @@ export type {
   ClipReference,
   ClipSlotReference,
   CuePointReference,
+  ChainReference,
   DeviceReference,
   ParameterReference,
   ParsedSessionReference,
@@ -94,6 +135,7 @@ export type {
   SessionReferenceLookup,
   SessionReferenceRegistryOptions,
   SessionReferenceTokenFactory,
+  TakeLaneReference,
   TrackReference,
 } from './references.js';
 
@@ -106,9 +148,17 @@ export {
   sdkRejected,
   staleReference,
   unsupported,
+  withArticle,
   wrongType,
 } from './errors.js';
 export type { BridgeErrorCode } from './errors.js';
+
+export {
+  mapSendsToReturns,
+  nameWarpMode,
+  sortCuePointsByTime,
+  type SendLayout,
+} from './transforms/live-order.js';
 
 // Pure domain transforms.
 export {
@@ -129,6 +179,23 @@ export {
 // extensions. Plain data in, plain data out; the handlers below wrap these.
 
 // Scale Lock.
+export {
+  assertValidReceivingNote,
+  chainWindowRange,
+  MAX_CHAIN_DEPTH,
+  mayExpandChains,
+} from './transforms/chains.js';
+export {
+  assertAudioFilePath,
+  assertValidAudioClipArgs,
+  assertValidAudioWarpPatch,
+  assertValidLoopSettings,
+  AUDIO_EXTENSIONS,
+  MIN_LOOP_BEATS,
+  pathBasename,
+  pathExtension,
+  SETTABLE_WARP_MODES,
+} from './transforms/audio.js';
 export { snapToScale } from './transforms/scale.js';
 export type { SnapResult } from './transforms/scale.js';
 
@@ -144,8 +211,11 @@ export {
 // Gain Stage Doctor loudness math.
 export {
   analyzeLoudness,
-  ASSUMED_DB_FROM_MIN_TO_UNITY,
   dbToParamValue,
+  FADER_KNEE_VALUE,
+  FADER_MAX_DB,
+  isMeasuredVolumeRange,
+  paramValueToDb,
   SILENCE_FLOOR_DB,
   suggestTrimDb,
 } from './transforms/loudness.js';
@@ -160,7 +230,62 @@ export { DEFAULT_CLIP_PALETTE, detectIssues, planFixes } from './transforms/jani
 // pure transforms above. They stay SDK-free, so the same handlers run against
 // FakeLiveBridge in tests and the real adapter in the extension host.
 
+// Song structure.
+export {
+  assertValidSceneIndex,
+  runCreateScene,
+  runCreateTrack,
+  runDuplicateDevice,
+  runDuplicateScene,
+  runDuplicateTrack,
+  runInsertDevice,
+} from './handlers/structure.js';
+export type { Placed } from './handlers/structure.js';
+
+// Mixer.
+export { mixerRangesOf, validateMixerPatch } from './handlers/mixer.js';
+export type { MixerRanges } from './handlers/mixer.js';
+
+// Clip properties.
+export { assertValidClipProps, MAX_CLIP_COLOR, runSetClipProps } from './handlers/clip-props.js';
+
+// Arrangement tools.
+export {
+  runClearArrangementRange,
+  runCreateArrangementMidiClip,
+  runDeleteClip,
+} from './handlers/arrangement.js';
+export type { ClearRangeResult, DeleteClipResult } from './handlers/arrangement.js';
+
+// Audio tools.
+export { runCreateArrangementAudioClip, runCreateSessionAudioClip } from './handlers/audio.js';
+export type { AudioClipCreation } from './handlers/audio.js';
+
+// Drum kit building.
+export { assertValidDrumPads, MAX_DRUM_PADS, runBuildDrumKit } from './handlers/drum-kit.js';
+export type {
+  BuildDrumKitArgs,
+  BuiltPad,
+  DrumKitResult,
+  DrumPadSpec,
+} from './handlers/drum-kit.js';
+
+// Sample loading.
+export { isInstrumentDevice, isInstrumentName } from './transforms/instruments.js';
+export { runLoadSample } from './handlers/samples.js';
+export type { LoadSampleArgs, LoadSampleResult } from './handlers/samples.js';
+
 // Scale Lock.
+export { runBatch } from './handlers/batch.js';
+export type { BatchOp, BatchOpResult, BatchResult } from './handlers/batch.js';
+export {
+  assertOneParamTarget,
+  valueForTarget,
+  labelToValue,
+  resolveParamValue,
+  runSetParam,
+} from './handlers/set-param.js';
+export type { ParamTarget } from './handlers/set-param.js';
 export { runScaleLock } from './handlers/scale-lock.js';
 export type { ScaleLockArgs, ScaleLockResult } from './handlers/scale-lock.js';
 
@@ -180,6 +305,37 @@ export type {
   GainStageProposedTrim,
   GainStageSilence,
 } from './handlers/gain-stage-doctor.js';
+
+// Track loudness measurement shared by the adapter and the fake bridge.
+export { measureRenderedTrack } from './handlers/track-loudness.js';
+export type { DecodeAudioFile, DecodedAudio, RemoveFile } from './handlers/track-loudness.js';
+
+// Progress dialog around slow work.
+export { NO_PROGRESS, ProgressRunner } from './progress.js';
+export type { ProgressControl, ShowProgressDialog } from './progress.js';
+
+// Take lane clip creation.
+export { runCreateTakeLaneAudioClip, runCreateTakeLaneMidiClip } from './handlers/take-lanes.js';
+
+// The "Send to Loophole" selection hand-off.
+export { SelectionStore } from './selection-store.js';
+export type {
+  SelectionLane,
+  SelectionMenuScope,
+  SelectionRecordInput,
+  StoredSelection,
+} from './selection-store.js';
+export { EMPTY_SELECTION_MESSAGE, resolveLastSelection } from './handlers/last-selection.js';
+export type {
+  LastSelectionEmpty,
+  LastSelectionResult,
+  SelectedClip,
+  SelectedDevice,
+  SelectedSample,
+  SelectedScene,
+  SelectedSlot,
+  SelectedTrack,
+} from './handlers/last-selection.js';
 
 // Session-to-Song Builder.
 export { runSessionToSong } from './handlers/session-to-song.js';

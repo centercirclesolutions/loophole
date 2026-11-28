@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ChainReference,
   ClipReference,
   ClipSlotReference,
   CuePointReference,
   DeviceReference,
   ParameterReference,
   SceneReference,
+  TakeLaneReference,
   TrackReference,
 } from '../schemas/primitives.js';
 
@@ -18,7 +20,9 @@ const references = [
   ['clip-slot', ClipSlotReference, `lhref_slot_${TOKEN}`],
   ['clip', ClipReference, `lhref_clip_${TOKEN}`],
   ['device', DeviceReference, `lhref_dev_${TOKEN}`],
+  ['chain', ChainReference, `lhref_chn_${TOKEN}`],
   ['parameter', ParameterReference, `lhref_param_${TOKEN}`],
+  ['take-lane', TakeLaneReference, `lhref_lane_${TOKEN}`],
 ] as const;
 
 describe('opaque reference schemas', () => {
