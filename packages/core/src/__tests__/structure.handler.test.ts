@@ -9,8 +9,9 @@ import {
   runCreateTrack,
   runDuplicateScene,
   runDuplicateTrack,
+  runInsertChainDevice,
 } from '../handlers/structure.js';
-import type { ClipId, TrackId } from '../ids.js';
+import type { ChainId, ClipId, TrackId } from '../ids.js';
 
 function code(fn: () => unknown): unknown {
   try {
@@ -305,5 +306,78 @@ describe('devices: delete and duplicate', () => {
     expect(bridge.listDevices(ret)).toHaveLength(2);
     await bridge.deleteDevice(device.id);
     expect(bridge.listDevices(ret)).toHaveLength(1);
+  });
+});
+
+describe('devices: insert into a rack chain', () => {
+  /** The chains of the first rack on a track, with their device names. */
+  function chainsOf(bridge: FakeLiveBridge, track: TrackId) {
+    const [rack] = bridge.listDevices(track, { includeChains: true });
+    return rack!.chains!.map((chain) => ({
+      id: chain.id,
+      devices: chain.devices.map((device) => device.name),
+    }));
+  }
+
+  it('puts an effect after the Simpler on one Drum Rack pad and returns its parameters', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const drums = trackByName(bridge, 'Drums');
+    const before = chainsOf(bridge, drums);
+    const snare = before[1]!;
+    const device = await runInsertChainDevice(bridge, snare.id, 'Compressor', 1);
+    expect(device.parameters.map((p) => p.name)).toEqual(['Threshold']);
+    const after = chainsOf(bridge, drums);
+    expect(after[1]!.devices).toEqual([...snare.devices, 'Compressor']);
+    // Mutation guard: the other pads are untouched.
+    expect(after[0]!.devices).toEqual(before[0]!.devices);
+    expect(after[2]!.devices).toEqual(before[2]!.devices);
+    const [rack] = bridge.listDevices(drums, { includeChains: true });
+    expect(rack!.chains![1]!.devices[1]!.id).toBe(device.id);
+  });
+
+  it('inserts at the given position inside the chain', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const drums = trackByName(bridge, 'Drums');
+    const kick = chainsOf(bridge, drums)[0]!;
+    await runInsertChainDevice(bridge, kick.id, 'Utility', 0);
+    expect(chainsOf(bridge, drums)[0]!.devices).toEqual(['Utility', ...kick.devices]);
+  });
+
+  it('refuses an instrument for a chain whose rack sits on an audio track, and allows an effect', async () => {
+    const { bridge, trackId } = FakeLiveBridge.withRack(
+      { name: 'Audio Effect Rack', chains: [{ devices: ['Reverb'] }] },
+      { kind: 'audio' },
+    );
+    const chain = chainsOf(bridge, trackId)[0]!;
+    expect(await codeAsync(runInsertChainDevice(bridge, chain.id, 'Operator', 0))).toBe(
+      'WRONG_TYPE',
+    );
+    expect(chainsOf(bridge, trackId)[0]!.devices).toEqual(['Reverb']);
+    await runInsertChainDevice(bridge, chain.id, 'Delay', 1);
+    expect(chainsOf(bridge, trackId)[0]!.devices).toEqual(['Reverb', 'Delay']);
+  });
+
+  it('refuses an index past the end of the chain before writing', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const drums = trackByName(bridge, 'Drums');
+    const kick = chainsOf(bridge, drums)[0]!;
+    expect(await codeAsync(runInsertChainDevice(bridge, kick.id, 'Reverb', 5))).toBe('BAD_INPUT');
+    expect(chainsOf(bridge, drums)[0]!.devices).toEqual(kick.devices);
+  });
+
+  it('leaves an unknown device name to Live, which refuses it', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const kick = chainsOf(bridge, trackByName(bridge, 'Drums'))[0]!;
+    expect(await codeAsync(runInsertChainDevice(bridge, kick.id, 'Not A Device', 0))).toBe(
+      'SDK_REJECTED',
+    );
+  });
+
+  it('reports a chain reference that does not resolve', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const bogus = 'lhref_chn_AAAAAAAAAAAAAAAAAAAA' as ChainId;
+    expect(await codeAsync(runInsertChainDevice(bridge, bogus, 'Reverb', 0))).toBe(
+      'STALE_REFERENCE',
+    );
   });
 });

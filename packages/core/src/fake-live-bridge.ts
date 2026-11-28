@@ -786,15 +786,20 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   /**
-   * A Set with one MIDI track whose device chain holds the rack described by `spec`, plus
-   * the track's reference, so a test can build a rack tree of any shape and depth.
+   * A Set whose first MIDI track (or first audio track, with `kind: 'audio'`) holds only the
+   * rack described by `spec`, plus the track's reference, so a test can build a rack tree of
+   * any shape and depth.
    */
-  static withRack(spec: FakeRackSpec): {
+  static withRack(
+    spec: FakeRackSpec,
+    options: { readonly kind?: 'midi' | 'audio' } = {},
+  ): {
     readonly bridge: FakeLiveBridge;
     readonly trackId: TrackId;
   } {
     const bridge = FakeLiveBridge.seeded();
-    const track = bridge.#song.tracks.find((candidate) => candidate.kind === 'midi')!;
+    const kind = options.kind ?? 'midi';
+    const track = bridge.#song.tracks.find((candidate) => candidate.kind === kind)!;
     track.devices = [deviceFromSpec(spec)];
     bridge.#hydrateIdentities();
     return { bridge, trackId: bridge.#referenceFor('track', track) };

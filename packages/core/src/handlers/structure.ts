@@ -6,8 +6,8 @@
  */
 
 import type { DeviceInfo, DeviceSummary, SceneInfo, TrackInfo } from '../dtos.js';
-import { badInput, staleReference } from '../errors.js';
-import type { DeviceId, SceneId, TrackId } from '../ids.js';
+import { badInput, staleReference, withArticle, wrongType } from '../errors.js';
+import type { ChainId, DeviceId, SceneId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { isInstrumentName } from '../transforms/instruments.js';
 import { assertDeviceDuplicable, assertTrackHasNoInstrument } from './instrument-guard.js';
@@ -100,4 +100,40 @@ export async function runInsertDevice(
     await assertTrackHasNoInstrument(bridge, trackId, `"${deviceName}"`);
   }
   return bridge.insertDevice(trackId, deviceName, index);
+}
+
+/**
+ * Insert a built-in device into a rack chain (a Drum Rack pad, or a chain of an Instrument
+ * or Effect Rack), after the checks that need no Live: an instrument only goes into a chain
+ * of a rack on a regular MIDI track, and the index must be within the chain. Whether Live
+ * refuses a second instrument in one chain is not measured, so that is left to Live.
+ */
+export async function runInsertChainDevice(
+  bridge: LiveBridge,
+  chainId: ChainId,
+  deviceName: string,
+  index: number,
+): Promise<DeviceInfo> {
+  const target = bridge.getChainTarget(chainId);
+  if (
+    isInstrumentName(deviceName) &&
+    (target.trackRole !== 'track' || target.trackKind !== 'midi')
+  ) {
+    const where =
+      target.trackRole === 'track'
+        ? withArticle(`${target.trackKind} track`)
+        : `the ${target.trackRole} track`;
+    throw wrongType(
+      chainId,
+      'chain of a rack on a MIDI track',
+      `"${deviceName}" is an instrument; this chain sits on ${where}.`,
+    );
+  }
+  if (Number.isInteger(index) && index > target.deviceCount) {
+    throw badInput(
+      `Device index ${String(index)} is past the end of the chain, which has ${String(target.deviceCount)} device(s).`,
+      `Use an index from 0 to ${String(target.deviceCount)}.`,
+    );
+  }
+  return bridge.insertChainDevice(chainId, deviceName, index);
 }

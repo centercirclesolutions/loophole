@@ -50,7 +50,7 @@ The recipes reference only these registered MCP tools. No recipe invents a tool.
 | `live_create_track`      | write         | create one empty MIDI or audio track                                  |
 | `live_create_midi_clip`  | write         | create an empty MIDI clip in a session clip slot                      |
 | `live_set_param`         | write         | set one device parameter using its returned opaque session reference  |
-| `live_insert_device`     | write         | insert a built-in Live device on a track                              |
+| `live_insert_device`     | write         | insert a built-in Live device on a track or into a rack chain         |
 | `live_render_track`      | write         | render a track's pre-FX audio over a beat range to a WAV              |
 
 ## Mutation boundaries (read before running any recipe)
