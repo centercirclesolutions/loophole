@@ -57,7 +57,9 @@ export const insertDeviceTool = defineTool({
     "Live's own refusals come back as SDK_REJECTED with these reasons in the hint. Whether a plug-in is an " +
     'instrument is not known to the SDK, so Live may refuse one too. ' +
     'Built-in devices only; third-party / VST is not supported and an unknown name is rejected. Returns the new ' +
-    'device reference and its parameter references, ready for live_set_param.',
+    'device reference and its parameters, each as { id, name, value, min, max } in Live internal units, ready ' +
+    'for live_set_param or a live_batch set_param op without another read (labels of quantized parameters ' +
+    'and default values come from live_get_device_params, which pages a large device).',
   inputSchema,
   annotations: {
     readOnlyHint: false,
@@ -76,7 +78,13 @@ export const insertDeviceTool = defineTool({
     const data = {
       ...target,
       device: { id: device.id, name: device.name },
-      params: device.parameters.map((p) => ({ id: p.id, name: p.name })),
+      params: device.parameters.map((p) => ({
+        id: p.id,
+        name: p.name,
+        value: p.value,
+        min: p.min,
+        max: p.max,
+      })),
     };
     return ok(
       data,

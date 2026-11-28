@@ -349,6 +349,21 @@ const KNOWN_BUILTIN_DEVICES: ReadonlyMap<string, () => ParamModel[]> = new Map([
     ],
   ],
   [
+    // Fixture standing in for Operator (195 parameters in Live 12.4.25): big enough that
+    // its full parameter read is over the result size cap and must be paged.
+    'Plugin195',
+    () => [
+      ...Array.from({ length: 170 }, (_, i) => makeParam(`Parameter ${String(i + 1)}`, 0, 1, 0.5)),
+      ...Array.from({ length: 25 }, (_, i) =>
+        makeQuantizedParam(
+          `Selector ${String(i + 1)}`,
+          Array.from({ length: 8 }, (_, n) => `Choice ${String(n + 1)}`),
+          0,
+        ),
+      ),
+    ],
+  ],
+  [
     'Auto Filter',
     () => [
       makeParam('Frequency', 20, 20000, 1200),

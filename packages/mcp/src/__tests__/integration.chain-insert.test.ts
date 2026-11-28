@@ -43,7 +43,7 @@ describe('live_insert_device into a rack chain', () => {
     expect(res.structuredContent).toMatchObject({
       chainId: snare.id,
       device: { name: 'Compressor' },
-      params: [{ name: 'Threshold' }],
+      params: [{ name: 'Threshold', value: -12, min: -60, max: 0 }],
     });
     expect(res.structuredContent).not.toHaveProperty('trackId');
     expect(live.transactionCount).toBe(steps + 1);
