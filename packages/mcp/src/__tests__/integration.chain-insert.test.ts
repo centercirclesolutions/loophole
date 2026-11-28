@@ -88,6 +88,22 @@ describe('live_insert_device into a rack chain', () => {
     expect(live.transactionCount).toBe(0);
   });
 
+  it('returns Live refusing a second instrument in a pad with a hint that says why', async () => {
+    const live = FakeLiveBridge.seeded();
+    conn = await connect(live);
+    const kick = drums(live).chains[0]!;
+    const res = await callTool(conn.client, 'live_insert_device', {
+      chainId: kick.id,
+      deviceName: 'Operator',
+      index: 1,
+    });
+    expect(resultCode(res)).toBe('SDK_REJECTED');
+    const text = JSON.stringify(res.content);
+    expect(text).toContain('Failed to insert device');
+    expect(text).toContain('second instrument');
+    expect(drums(live).chains[0]!.devices).toEqual(kick.devices);
+  });
+
   it('refuses an index past the end of the chain up front', async () => {
     const live = FakeLiveBridge.seeded();
     conn = await connect(live);

@@ -6,7 +6,14 @@
  */
 
 import type { DeviceInfo, DeviceSummary, SceneInfo, TrackInfo } from '../dtos.js';
-import { badInput, staleReference, withArticle, wrongType } from '../errors.js';
+import {
+  badInput,
+  isBridgeErrorOfCode,
+  sdkRejected,
+  staleReference,
+  withArticle,
+  wrongType,
+} from '../errors.js';
 import type { ChainId, DeviceId, SceneId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { isInstrumentName } from '../transforms/instruments.js';
@@ -89,6 +96,31 @@ export async function runDuplicateDevice(
   return bridge.duplicateDevice(deviceId);
 }
 
+/** Live's message when it refuses a device insert. */
+const LIVE_INSERT_REFUSAL = 'Failed to insert device';
+
+/**
+ * The refusals seen in Live 12.4.25b2 (2026-11-27) for an insert on a track and in a rack
+ * chain: an audio effect placed before the instrument, and a second instrument. Live only
+ * says "Failed to insert device", so the hint names both.
+ */
+export const INSERT_REFUSAL_HINT =
+  'Live refuses an audio effect placed before the instrument, and a second instrument on one MIDI track ' +
+  'or in one rack chain (both seen in Live 12.4.25b2). Put an audio effect after the instrument ' +
+  '(live_list_devices shows the order), and a second instrument on another track or chain.';
+
+/** Add the known reasons to Live's bare "Failed to insert device"; other errors pass through. */
+async function explainInsertRefusal(write: Promise<DeviceInfo>): Promise<DeviceInfo> {
+  try {
+    return await write;
+  } catch (error) {
+    if (isBridgeErrorOfCode(error, 'SDK_REJECTED') && error.message.includes(LIVE_INSERT_REFUSAL)) {
+      throw sdkRejected(error.message, INSERT_REFUSAL_HINT);
+    }
+    throw error;
+  }
+}
+
 /** Insert a built-in device on a track, after refusing a second instrument on a MIDI track. */
 export async function runInsertDevice(
   bridge: LiveBridge,
@@ -99,14 +131,15 @@ export async function runInsertDevice(
   if (isInstrumentName(deviceName)) {
     await assertTrackHasNoInstrument(bridge, trackId, `"${deviceName}"`);
   }
-  return bridge.insertDevice(trackId, deviceName, index);
+  return explainInsertRefusal(bridge.insertDevice(trackId, deviceName, index));
 }
 
 /**
  * Insert a built-in device into a rack chain (a Drum Rack pad, or a chain of an Instrument
  * or Effect Rack), after the checks that need no Live: an instrument only goes into a chain
- * of a rack on a regular MIDI track, and the index must be within the chain. Whether Live
- * refuses a second instrument in one chain is not measured, so that is left to Live.
+ * of a rack on a regular MIDI track, and the index must be within the chain. A second
+ * instrument in the chain and an audio effect before the instrument are refused by Live
+ * (proven 2026-11-27) and come back with {@link INSERT_REFUSAL_HINT}.
  */
 export async function runInsertChainDevice(
   bridge: LiveBridge,
@@ -135,5 +168,5 @@ export async function runInsertChainDevice(
       `Use an index from 0 to ${String(target.deviceCount)}.`,
     );
   }
-  return bridge.insertChainDevice(chainId, deviceName, index);
+  return explainInsertRefusal(bridge.insertChainDevice(chainId, deviceName, index));
 }

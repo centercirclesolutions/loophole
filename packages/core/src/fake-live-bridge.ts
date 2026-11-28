@@ -2801,6 +2801,12 @@ export class FakeLiveBridge implements LiveBridge {
           `Use an index from 0 to ${String(chain.devices.length)}.`,
         );
       }
+      if (INSTRUMENT_DEVICE_NAMES.has(deviceName) && chain.devices.some(isInstrumentModel)) {
+        // Proven in Live 12.4.25b2 (2026-11-27): a rack chain holds one instrument, as a MIDI
+        // track does; an Operator after or before a pad's Simpler got this message. Live also
+        // refuses an audio effect before the instrument; the fake does not model that order.
+        throw sdkRejected('Failed to insert device');
+      }
       const makeParams = KNOWN_BUILTIN_DEVICES.get(deviceName);
       if (makeParams === undefined) {
         throw sdkRejected(

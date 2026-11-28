@@ -1,17 +1,29 @@
 /** Song structure in the fake: scenes and clip slots in step, duplicates, cue points, devices. */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { type BridgeError, sdkRejected } from '../errors.js';
 import { FakeLiveBridge } from '../fake-live-bridge.js';
 import {
   assertValidSceneIndex,
+  INSERT_REFUSAL_HINT,
   runCreateScene,
   runCreateTrack,
   runDuplicateScene,
   runDuplicateTrack,
   runInsertChainDevice,
+  runInsertDevice,
 } from '../handlers/structure.js';
 import type { ChainId, ClipId, TrackId } from '../ids.js';
+
+async function errorOf(promise: Promise<unknown>): Promise<BridgeError> {
+  try {
+    await promise;
+  } catch (error) {
+    return error as BridgeError;
+  }
+  throw new Error('expected a rejection');
+}
 
 function code(fn: () => unknown): unknown {
   try {
@@ -371,6 +383,41 @@ describe('devices: insert into a rack chain', () => {
     expect(await codeAsync(runInsertChainDevice(bridge, kick.id, 'Not A Device', 0))).toBe(
       'SDK_REJECTED',
     );
+  });
+
+  it('passes on Live refusing a second instrument in a chain, with the known reasons', async () => {
+    // Proven in Live 12.4.25b2: an Operator next to a pad's Simpler is refused.
+    const bridge = FakeLiveBridge.seeded();
+    const drums = trackByName(bridge, 'Drums');
+    const kick = chainsOf(bridge, drums)[0]!;
+    const error = await errorOf(runInsertChainDevice(bridge, kick.id, 'Operator', 1));
+    expect(error.code).toBe('SDK_REJECTED');
+    expect(error.message).toContain('Failed to insert device');
+    expect(error.hint).toBe(INSERT_REFUSAL_HINT);
+    expect(chainsOf(bridge, drums)[0]!.devices).toEqual(kick.devices);
+  });
+
+  it('explains a refused audio effect in front of the instrument, in a chain and on a track', async () => {
+    // The fake does not model device order; Live's refusal is stubbed.
+    const bridge = FakeLiveBridge.seeded();
+    const drums = trackByName(bridge, 'Drums');
+    const kick = chainsOf(bridge, drums)[0]!;
+    const refusal = () => Promise.reject(sdkRejected('Failed to insert device'));
+    vi.spyOn(bridge, 'insertChainDevice').mockImplementation(refusal);
+    vi.spyOn(bridge, 'insertDevice').mockImplementation(refusal);
+    const inChain = await errorOf(runInsertChainDevice(bridge, kick.id, 'Reverb', 0));
+    expect(inChain.hint).toContain('audio effect placed before the instrument');
+    const onTrack = await errorOf(runInsertDevice(bridge, drums, 'Reverb', 0));
+    expect(onTrack.hint).toBe(INSERT_REFUSAL_HINT);
+  });
+
+  it('keeps the hint of any other refusal, such as an unknown device name', async () => {
+    const bridge = FakeLiveBridge.seeded();
+    const kick = chainsOf(bridge, trackByName(bridge, 'Drums'))[0]!;
+    const error = await errorOf(runInsertChainDevice(bridge, kick.id, 'Not A Device', 0));
+    expect(error.code).toBe('SDK_REJECTED');
+    expect(error.hint).not.toBe(INSERT_REFUSAL_HINT);
+    expect(error.hint).toContain('built-in Live device name');
   });
 
   it('reports a chain reference that does not resolve', async () => {

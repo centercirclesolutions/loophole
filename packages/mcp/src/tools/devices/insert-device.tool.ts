@@ -48,11 +48,14 @@ export const insertDeviceTool = defineTool({
     'Insert a built-in Live device (e.g. Reverb, EQ Eight) at an index in a device chain. Name exactly one ' +
     'target: trackId puts it on a track; chainId puts it inside a rack chain, such as one Drum Rack pad or a ' +
     'chain of an Instrument or Audio Effect Rack (chain ids come from live_list_devices with includeChains). ' +
-    'One undo step on a track; into a chain it is expected to be one too (not verified). A MIDI track holds one instrument: inserting a built-in instrument (Simpler, Operator, Drum ' +
-    'Rack, Instrument Rack and so on) on a track that already has one is refused up front, naming the existing ' +
-    'instrument. An instrument goes into a chain only when its rack sits on a regular MIDI track, and an index ' +
-    'past the end of the chain is refused; whether Live accepts a second instrument in one chain is not verified. ' +
-    'Whether a plug-in is an instrument is not known to the SDK, so Live may still refuse (SDK_REJECTED). ' +
+    'One undo step (measured for a chain insert). A MIDI track holds one instrument: inserting a built-in ' +
+    'instrument (Simpler, Operator, Drum Rack, Instrument Rack and so on) on a track that already has one is ' +
+    'refused up front, naming the existing instrument. A rack chain also holds one instrument, and an instrument ' +
+    'goes into a chain only when its rack sits on a regular MIDI track. Live keeps the instrument before the ' +
+    'audio effects: an audio effect placed in front of the instrument is refused, on a track and in a chain, so ' +
+    'put it after (live_list_devices shows the order). An index past the end of the chain is refused up front. ' +
+    "Live's own refusals come back as SDK_REJECTED with these reasons in the hint. Whether a plug-in is an " +
+    'instrument is not known to the SDK, so Live may refuse one too. ' +
     'Built-in devices only; third-party / VST is not supported and an unknown name is rejected. Returns the new ' +
     'device reference and its parameter references, ready for live_set_param.',
   inputSchema,

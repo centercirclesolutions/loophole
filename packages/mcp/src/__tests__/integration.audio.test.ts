@@ -229,16 +229,33 @@ describe('live_load_sample', () => {
 
   it('inserts a Simpler in a chain at the index and loads it, two undo steps', async () => {
     const live = FakeLiveBridge.seeded();
+    // A rack chain holds one instrument (proven in Live 12.4.25b2): use a new, empty pad.
+    const track = live.listTracks().find((entry) => entry.name === 'Drums')!;
+    const rack = live.listDevices(track.id, { includeChains: true })[0]!;
+    const empty = await live.insertChain(rack.id, rack.chains!.length);
     conn = await connect(live);
-    const { chain } = pad(live);
+    const steps = live.transactionCount;
     const res = await callTool(conn.client, 'live_load_sample', {
-      chainId: chain.id,
+      chainId: empty.id,
       index: 0,
       filePath: WAV,
       importIntoProject: false,
     });
     expect(res.structuredContent).toMatchObject({ inserted: true, samplePath: WAV });
-    expect(live.transactionCount).toBe(2);
+    expect(live.transactionCount).toBe(steps + 2);
+  });
+
+  it('a second Simpler in a pad that has one comes back refused, with the reasons', async () => {
+    const live = FakeLiveBridge.seeded();
+    conn = await connect(live);
+    const { chain } = pad(live);
+    const res = await callTool(conn.client, 'live_load_sample', {
+      chainId: chain.id,
+      index: 1,
+      filePath: WAV,
+      importIntoProject: false,
+    });
+    expect(resultCode(res)).toBe('SDK_REJECTED');
   });
 
   it('a bad path changes nothing', async () => {
