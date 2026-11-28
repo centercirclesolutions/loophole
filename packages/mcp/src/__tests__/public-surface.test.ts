@@ -34,4 +34,22 @@ describe('public package surface (index.ts)', () => {
       await server.close();
     }
   });
+
+  it('reports the version it is given as serverInfo.version, and the package VERSION otherwise', async () => {
+    for (const [options, expected] of [
+      [{ version: '9.8.7' }, '9.8.7'],
+      [undefined, VERSION],
+    ] as const) {
+      const server = buildServer(FakeLiveBridge.seeded(), options);
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: 'surface-test', version: '0.0.0' });
+      await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+      try {
+        expect(client.getServerVersion()?.version).toBe(expected);
+      } finally {
+        await client.close();
+        await server.close();
+      }
+    }
+  });
 });

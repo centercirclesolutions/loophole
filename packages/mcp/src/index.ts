@@ -17,6 +17,9 @@ export { VERSION } from './version.js';
 export type { LiveBridge } from './public-live-bridge.js';
 
 /** Build the registered MCP server from a structural, SDK-free bridge port. */
-export function buildServer(bridge: LiveBridge): McpServer {
-  return buildCoreServer(toCoreLiveBridge(bridge));
+export function buildServer(
+  bridge: LiveBridge,
+  options?: { readonly version?: string },
+): McpServer {
+  return buildCoreServer(toCoreLiveBridge(bridge), options);
 }

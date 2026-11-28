@@ -31,8 +31,13 @@ import { VERSION } from './version.js';
  * @returns an `McpServer` with every tool, the read-only resources, and the
  *          recipe prompts registered. Connect it to a transport to serve.
  */
-export function buildServer(bridge: LiveBridge): McpServer {
-  const server = new McpServer({ name: 'loophole-bridge', version: VERSION });
+export function buildServer(
+  bridge: LiveBridge,
+  options?: { readonly version?: string },
+): McpServer {
+  // `version` is what an MCP client reads as serverInfo.version. The extension passes the
+  // version from its manifest so the number Live shows and the number the bridge reports agree.
+  const server = new McpServer({ name: 'loophole-bridge', version: options?.version ?? VERSION });
 
   for (const tool of collectTools()) {
     registerTool(tool, server, bridge);

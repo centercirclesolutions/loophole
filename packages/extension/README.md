@@ -243,3 +243,13 @@ separate in [`E2E_CHECKLIST.md`](E2E_CHECKLIST.md).
 
 Built by [Ahmad-Othman](https://github.com/OthmanAdi) (CodingWithAdi). License:
 [MIT](../../LICENSE).
+
+## Version and how to bump it
+
+The version is set in one place, `manifest.json` (`"version"`). Use `0.<wave>.<build>`: wave 1 is
+0.1.x, wave 2 is 0.2.x, wave 3 is 0.3.x, and the last number counts builds inside a wave. `build.ts`
+copies it into the bundle, so Live shows it, the extension logs it at activation
+(`[loophole] Loophole 0.3.1 activating.` in `ExtensionHost.txt`), and the MCP `initialize` handshake
+reports it as `serverInfo.version`. The packaging script (`build-ablx.ps1`) reads it from the manifest
+and names the staged file `Loophole-<version>.ablx`. To release: change `manifest.json`, add an entry
+to the root `CHANGELOG.md`, commit, and run the script. `package.json` versions are not read by anything.

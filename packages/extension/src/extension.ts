@@ -61,6 +61,14 @@ import { register as registerSessionToSong } from './commands/session-to-song.co
 import { register as registerSetJanitor } from './commands/set-janitor.command.js';
 import { register as registerSendSelection } from './commands/send-selection.command.js';
 
+/**
+ * The extension version, injected at bundle time from `manifest.json` by `build.ts`
+ * (esbuild `define`), so the manifest is the one place the number is set. Absent in a
+ * plain `tsc` or test run, where it reads as `0.0.0`.
+ */
+declare const __LOOPHOLE_VERSION__: string | undefined;
+const EXTENSION_VERSION = typeof __LOOPHOLE_VERSION__ === 'string' ? __LOOPHOLE_VERSION__ : '0.0.0';
+
 /** The API version this extension pins everywhere (matches the adapter's `V`). */
 const API_VERSION = '1.0.0';
 
@@ -79,6 +87,7 @@ const HTTP_NOT_FOUND = 404;
  */
 export function activate(activation: ActivationContext): void {
   const context = initialize(activation, API_VERSION);
+  console.error(`[loophole] Loophole ${EXTENSION_VERSION} activating.`);
   const references = new ReferenceService(context);
   const bridge = new AbletonLiveBridge(context, references);
 
@@ -144,7 +153,7 @@ async function startBridgeServer(
       }
       // Omitting `sessionIdGenerator` disables session management (stateless); see the
       // exactOptionalPropertyTypes note on the Transport cast below.
-      const requestServer = buildServer(bridge);
+      const requestServer = buildServer(bridge, { version: EXTENSION_VERSION });
       const requestTransport = new StreamableHTTPServerTransport({});
       res.on('close', () => {
         void requestTransport.close();
