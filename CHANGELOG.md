@@ -15,6 +15,10 @@ builds inside a wave. The same number is the MCP `serverInfo.version` and the `.
 These entries were written afterwards from the commit history; builds before 0.3.1 were all
 labelled 0.1.0 in the manifest.
 
+### 0.3.2 (2026-11-27)
+
+- Docs: the core README said the Bridge has 43 tools; it has 52 since wave 3.
+
 ### 0.3.1 (2026-11-27)
 
 - Fix: `live_delete_clip` on a take lane clip reported success and left the clip (proven in Live
