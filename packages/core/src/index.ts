@@ -238,6 +238,7 @@ export {
   runDuplicateDevice,
   runDuplicateScene,
   runDuplicateTrack,
+  runInsertChainDevice,
   runInsertDevice,
 } from './handlers/structure.js';
 export type { Placed } from './handlers/structure.js';

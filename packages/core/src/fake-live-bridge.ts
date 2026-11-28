@@ -786,15 +786,20 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   /**
-   * A Set with one MIDI track whose device chain holds the rack described by `spec`, plus
-   * the track's reference, so a test can build a rack tree of any shape and depth.
+   * A Set whose first MIDI track (or first audio track, with `kind: 'audio'`) holds only the
+   * rack described by `spec`, plus the track's reference, so a test can build a rack tree of
+   * any shape and depth.
    */
-  static withRack(spec: FakeRackSpec): {
+  static withRack(
+    spec: FakeRackSpec,
+    options: { readonly kind?: 'midi' | 'audio' } = {},
+  ): {
     readonly bridge: FakeLiveBridge;
     readonly trackId: TrackId;
   } {
     const bridge = FakeLiveBridge.seeded();
-    const track = bridge.#song.tracks.find((candidate) => candidate.kind === 'midi')!;
+    const kind = options.kind ?? 'midi';
+    const track = bridge.#song.tracks.find((candidate) => candidate.kind === kind)!;
     track.devices = [deviceFromSpec(spec)];
     bridge.#hydrateIdentities();
     return { bridge, trackId: bridge.#referenceFor('track', track) };
@@ -2795,6 +2800,12 @@ export class FakeLiveBridge implements LiveBridge {
           `Device index ${String(index)} is past the end of the chain, which has ${String(chain.devices.length)} device(s).`,
           `Use an index from 0 to ${String(chain.devices.length)}.`,
         );
+      }
+      if (INSTRUMENT_DEVICE_NAMES.has(deviceName) && chain.devices.some(isInstrumentModel)) {
+        // Proven in Live 12.4.25b2 (2026-11-27): a rack chain holds one instrument, as a MIDI
+        // track does; an Operator after or before a pad's Simpler got this message. Live also
+        // refuses an audio effect before the instrument; the fake does not model that order.
+        throw sdkRejected('Failed to insert device');
       }
       const makeParams = KNOWN_BUILTIN_DEVICES.get(deviceName);
       if (makeParams === undefined) {

@@ -21,6 +21,21 @@ function firstPad(bridge: FakeLiveBridge): { chainId: ChainId; simplerId: Device
   return { chainId: chain.id, simplerId: chain.devices[0]!.id };
 }
 
+/**
+ * A new, empty pad on the seeded Drum Rack. A rack chain holds one instrument (proven in
+ * Live 12.4.25b2), so a Simpler is inserted into an empty pad, not next to the kick's.
+ */
+async function emptyPad(bridge: FakeLiveBridge): Promise<{ chainId: ChainId; index: number }> {
+  const rack = bridge.listDevices(drums(bridge), { includeChains: true })[0]!;
+  const index = rack.chains!.length;
+  const chain = await bridge.insertChain(rack.id, index);
+  return { chainId: chain.id, index };
+}
+
+function padDevices(bridge: FakeLiveBridge, index: number) {
+  return bridge.listDevices(drums(bridge), { includeChains: true })[0]!.chains![index]!.devices;
+}
+
 function code(error: unknown, expected: string): boolean {
   return isBridgeErrorOfCode(error, expected as never);
 }
@@ -122,11 +137,20 @@ describe('runLoadSample', () => {
 
   it('inserts a Simpler in a chain and loads into it', async () => {
     const bridge = FakeLiveBridge.seeded();
+    const { chainId, index } = await emptyPad(bridge);
+    const result = await runLoadSample(bridge, { filePath: WAV, chainId, index: 0 });
+    const devices = padDevices(bridge, index);
+    expect(devices).toHaveLength(1);
+    expect(devices[0]).toMatchObject({ id: result.device.id, samplePath: IMPORTED });
+  });
+
+  it('a second Simpler in a pad that has one is refused by Live, as proven', async () => {
+    const bridge = FakeLiveBridge.seeded();
     const { chainId } = firstPad(bridge);
-    const result = await runLoadSample(bridge, { filePath: WAV, chainId, index: 1 });
-    const chain = bridge.listDevices(drums(bridge), { includeChains: true })[0]!.chains![0]!;
-    expect(chain.devices).toHaveLength(2);
-    expect(chain.devices[1]).toMatchObject({ id: result.device.id, samplePath: IMPORTED });
+    await expect(runLoadSample(bridge, { filePath: WAV, chainId, index: 1 })).rejects.toSatisfy(
+      (e) => code(e, 'SDK_REJECTED'),
+    );
+    expect(padDevices(bridge, 0)).toHaveLength(1);
   });
 
   it('needs exactly one target and refuses index with deviceId', async () => {
@@ -169,15 +193,13 @@ describe('runLoadSample', () => {
 
   it('deletes the Simpler it inserted when the sample load fails, and says so', async () => {
     const bridge = FakeLiveBridge.seeded();
-    const { chainId } = firstPad(bridge);
+    const { chainId, index } = await emptyPad(bridge);
     bridge.markFileUnloadable(IMPORTED);
-    const before = bridge.listDevices(drums(bridge), { includeChains: true })[0]!.chains![0]!
-      .devices;
+    const before = padDevices(bridge, index);
     const error = await runLoadSample(bridge, { filePath: WAV, chainId }).catch((e: unknown) => e);
     expect(isBridgeErrorOfCode(error, 'SDK_REJECTED')).toBe(true);
     expect((error as { message: string }).message).toBe('Failed to insert device');
-    const after = bridge.listDevices(drums(bridge), { includeChains: true })[0]!.chains![0]!
-      .devices;
+    const after = padDevices(bridge, index);
     expect(after.map((d) => d.id)).toEqual(before.map((d) => d.id));
     const hint = (error as { hint: string }).hint;
     expect(hint).toContain('was deleted again');
@@ -202,14 +224,13 @@ describe('runLoadSample', () => {
 
   it('names the empty Simpler when the cleanup delete fails too', async () => {
     const bridge = FakeLiveBridge.seeded();
-    const { chainId } = firstPad(bridge);
+    const { chainId, index } = await emptyPad(bridge);
     vi.spyOn(bridge, 'loadSample').mockRejectedValueOnce(new Error('Live refused the sample.'));
     vi.spyOn(bridge, 'deleteDevice').mockRejectedValueOnce(new Error('Live refused the delete.'));
     const error = await runLoadSample(bridge, { filePath: WAV, chainId }).catch((e: unknown) => e);
     expect(isBridgeErrorOfCode(error, 'SDK_REJECTED')).toBe(true);
     expect((error as { message: string }).message).toBe('Live refused the sample.');
-    const left = bridge.listDevices(drums(bridge), { includeChains: true })[0]!.chains![0]!
-      .devices[0]!;
+    const left = padDevices(bridge, index)[0]!;
     expect(left).toMatchObject({ type: 'simpler', samplePath: null });
     const hint = (error as { hint: string }).hint;
     expect(hint).toContain('failed (Live refused the delete.)');
