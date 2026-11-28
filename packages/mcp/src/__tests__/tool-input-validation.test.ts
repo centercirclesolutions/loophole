@@ -97,6 +97,8 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
         args: { deviceId: TRACK_REFERENCE },
       },
       { label: 'an unknown key (strict)', args: { deviceId: DEVICE_REFERENCE, extra: true } },
+      { label: 'a negative offset', args: { deviceId: DEVICE_REFERENCE, offset: -1 } },
+      { label: 'a zero limit', args: { deviceId: DEVICE_REFERENCE, limit: 0 } },
     ],
   },
   live_batch: {
@@ -565,6 +567,11 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
         expectedPath: ['sends', 0, 'index'],
       },
       { label: 'an unknown key (strict)', args: { chainId: CHAIN_REFERENCE, volume: 1, gain: 1 } },
+      {
+        label: 'volume and volumeDb together',
+        args: { chainId: CHAIN_REFERENCE, volume: 0.5, volumeDb: -6 },
+      },
+      { label: 'a non-finite volumeDb', args: { chainId: CHAIN_REFERENCE, volumeDb: 'loud' } },
     ],
   },
   live_set_mixer: {

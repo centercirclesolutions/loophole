@@ -131,8 +131,10 @@ export function suggestTrimDb(rmsDb: number, targetDb: number): number {
  * 1.0. Fit: for v >= 0.4, `dB = 40 v - 34` (exact to 0.02 dB); for v < 0.4, the quadratic
  * below (max residual 0.005 dB); v = 0 is -Infinity. The 0.1 and 0.05 points read the meter
  * below its verified range (-50..-3 dBFS), so the curve under about -48 dB rests on the
- * meter's extrapolation. ONLY TRACK VOLUME WAS MEASURED: return, main, chain volume and
- * sends were not.
+ * meter's extrapolation. Rack chain volume follows the same curve: measured 2026-11-28 with
+ * the same sine through one Drum Rack pad, 7 points from 0.2 to 1.0, every one within
+ * 0.02 dB of this fit (below 0.2, about -34 dB, it is assumed). Return and main volume and
+ * sends were not measured.
  */
 export const FADER_KNEE_VALUE = 0.4;
 const LINEAR_SLOPE_DB = 40;

@@ -22,7 +22,7 @@ function param(info: DeviceParamInfo): Record<string, unknown> {
  * was measured on (null means -Infinity, i.e. value 0). Rounded to 0.01 dB. A parameter with
  * any other range gets no `volumeDb` key.
  */
-function volumeParam(info: DeviceParamInfo): Record<string, unknown> {
+export function volumeParam(info: DeviceParamInfo): Record<string, unknown> {
   const base = param(info);
   if (!isMeasuredVolumeRange(info)) return base;
   const db = paramValueToDb(info.value);
