@@ -21,7 +21,7 @@
     "package:live": "tsx build.ts --production && extensions-cli package"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "@othmanadi/ableton-mcp": "workspace:*",
     "@othmanadi/loophole-core": "workspace:*",
     "audio-decode": "^2.2.3"
