@@ -24,10 +24,13 @@ track gives `WRONG_TYPE`. A clip that would overlap a clip already on the same l
 before anything is written or copied, because what Live does with an overlap is not verified.
 
 A clip on a take lane has an ordinary clip reference, so `live_get_clip`, `live_get_notes`,
-`live_set_notes`, `live_set_clip_props` and `live_set_audio_warp` work on it. Two things are not
-verified in Live yet: whether a lane clip also appears in `live_list_clips` for its track (use
-`live_list_take_lanes` to see what is on a lane), and whether `live_delete_clip` removes a lane
-clip, which goes through the track's `deleteClip`.
+`live_set_notes`, `live_set_clip_props` and `live_set_audio_warp` work on it. Two limits were proven
+in Live 12.4.25. A lane clip is not in the Arrangement list of `live_list_clips`; that tool adds a
+`takeLanes` summary (lane, name, clip count) so a caller is not misled, and
+`live_list_take_lanes` lists the clips. And the SDK cannot delete a lane clip: `Track.deleteClip`
+reports success and leaves the clip, and `TakeLane` has no delete, so `live_delete_clip` refuses a
+lane clip with `UNSUPPORTED` and changes nothing. `live_delete_clip` now also checks after every
+delete that the clip is really gone and returns `SDK_REJECTED` if Live left it in place.
 
 <ToolCategory
   names={[

@@ -75,7 +75,7 @@ import type {
   TrackRole,
   WarpModeName,
 } from './dtos.js';
-import { badInput, sdkRejected, staleReference, wrongType } from './errors.js';
+import { badInput, sdkRejected, staleReference, unsupported, wrongType } from './errors.js';
 import { assertValidClipProps } from './handlers/clip-props.js';
 import { measureRenderedTrack, type DecodedAudio } from './handlers/track-loudness.js';
 import { ProgressRunner, type ProgressControl } from './progress.js';
@@ -1321,9 +1321,17 @@ export class FakeLiveBridge implements LiveBridge {
     | { readonly kind: 'arrangement'; readonly clips: ClipModel[]; readonly index: number } {
     const located = this.#resolveClipLocation(id);
     if (located.location === 'session') return { kind: 'session', slot: located.slot };
+    if (located.container !== undefined) {
+      // Live 12.4.25: Track.deleteClip leaves a take lane clip in place and the SDK has no
+      // other way to remove one, so the bridge refuses.
+      throw unsupported(
+        'A clip on a take lane cannot be deleted through the SDK: Track.deleteClip leaves it in place (proven in Live 12.4.25) and the SDK has no other way to remove a lane clip.',
+        'Delete the clip in Live, or leave it; live_list_take_lanes shows what is on the lane.',
+      );
+    }
     return {
       kind: 'arrangement',
-      clips: located.container ?? located.track.arrangementClips,
+      clips: located.track.arrangementClips,
       index: located.clipIndex,
     };
   }

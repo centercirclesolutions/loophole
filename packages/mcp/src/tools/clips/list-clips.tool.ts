@@ -56,7 +56,9 @@ export const listClipsTool = defineTool({
     'where to create a clip) and Arrangement clips, each with its opaque reference, name, and kind ' +
     '(midi / audio / empty). Arrangement entries also carry startBeat, endBeat, lengthBeats, muted and looping. ' +
     'Pass a clip reference (Session or Arrangement) to live_get_notes / live_set_notes / live_delete_clip, or a ' +
-    'slot reference to live_create_midi_clip.',
+    'slot reference to live_create_midi_clip. Clips on take lanes are NOT in the arrangement list (proven in ' +
+    'Live 12.4.25): takeLanes lists each lane with its takeLaneId, name and clipCount, and ' +
+    'live_list_take_lanes lists the clips on them.',
   inputSchema,
   annotations: {
     readOnlyHint: true,
@@ -68,10 +70,20 @@ export const listClipsTool = defineTool({
     const trackId = args.trackId;
     const clips = bridge.listClips(trackId);
     const { session, arrangement } = shapeClips(clips);
-    const data = { trackId, session, arrangement };
+    const takeLanes = bridge.listTakeLanes(trackId).map((lane) => ({
+      takeLaneId: lane.id,
+      index: lane.index,
+      name: lane.name,
+      clipCount: lane.clips.length,
+    }));
+    const data = { trackId, session, arrangement, takeLanes };
+    const laneClips = takeLanes.reduce((sum, lane) => sum + lane.clipCount, 0);
     const summary =
       `Track ${args.trackId}: ${String(session.length)} session slot(s), ` +
-      `${String(arrangement.length)} arrangement clip(s).`;
+      `${String(arrangement.length)} arrangement clip(s)` +
+      (takeLanes.length === 0
+        ? '.'
+        : `, and ${String(takeLanes.length)} take lane(s) holding ${String(laneClips)} clip(s) not listed here (use live_list_take_lanes).`);
     return Promise.resolve(ok(data, summary));
   },
 });

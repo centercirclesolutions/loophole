@@ -160,8 +160,8 @@ Use a disposable Set and save a separate copy before destructive cases.
   `live_rename_take_lane`, `live_create_take_lane_midi_clip` and
   `live_create_take_lane_audio_clip`. Record what Live names an unnamed lane, whether the Undo
   menu shows one entry for an unnamed lane and two for a named one, whether the clip appears on
-  the lane, and whether `live_list_clips` also lists it. Then fill the MIDI lane clip with
-  `live_set_notes`, delete a lane clip with `live_delete_clip` (not verified for lane clips), and
+  the lane, (proven: `live_list_clips` does not list it). Then fill the MIDI lane clip with
+  `live_set_notes`, confirm `live_delete_clip` on a lane clip returns UNSUPPORTED and the clip stays, and
   try a clip that overlaps another on the lane.
 - Clip read and environment: call `live_get_clip` on a warped audio clip and an unwarped one and
   record the `warpMarkers` (do `sampleTime` and `beatTime` arrive as numbers) and `startMarker`

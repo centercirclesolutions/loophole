@@ -20,7 +20,9 @@ export const deleteClipTool = defineTool({
   title: 'Delete clip',
   description:
     'Delete one clip by its reference (Session or Arrangement). One undo step (undo should bring it back in Live; not verified). After the call the ' +
-    'clip reference is stale. A deleted Session clip leaves its slot empty and the result names that slot ' +
+    'clip reference is stale. The call checks afterwards that the clip is really gone and returns SDK_REJECTED ' +
+    'if Live left it in place. A clip on a take lane cannot be deleted through the SDK (Track.deleteClip leaves ' +
+    'it in place, proven in Live 12.4.25): that gives UNSUPPORTED and changes nothing. A deleted Session clip leaves its slot empty and the result names that slot ' +
     '(slotId), which can take a new clip; an Arrangement clip has no slot. Returns { deletedClipId, slotId? }.',
   inputSchema,
   annotations: {

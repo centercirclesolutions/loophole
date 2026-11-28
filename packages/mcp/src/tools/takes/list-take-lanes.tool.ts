@@ -21,9 +21,9 @@ export const listTakeLanesTool = defineTool({
     '(Live-provided, untrusted data), clipCount and its clips (clipId, name, kind midi or audio, startBeat, ' +
     'endBeat, lengthBeats, muted, looping). A clip on a take lane has a normal clip reference, so live_get_clip, ' +
     'live_get_notes, live_set_notes, live_set_clip_props and live_set_audio_warp work on it; live_delete_clip ' +
-    'removes it through the track and has not been verified on a take lane clip. A track with no take lanes ' +
-    'returns an empty list, which is not an error. Whether Live also lists a lane clip in live_list_clips is ' +
-    'not verified, so use this tool, not live_list_clips, to see what is on a lane. A return or main track ' +
+    'refuses it with UNSUPPORTED because the SDK cannot delete a take lane clip (proven in Live 12.4.25). A ' +
+    'track with no take lanes returns an empty list, which is not an error. Lane clips are not in ' +
+    "live_list_clips' arrangement list (proven in Live 12.4.25), so use this tool to see what is on a lane. A return or main track " +
     'gives WRONG_TYPE. Create a lane with live_create_take_lane and put clips on it with ' +
     'live_create_take_lane_midi_clip or live_create_take_lane_audio_clip. Read only.',
   inputSchema,

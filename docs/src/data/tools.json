@@ -1027,7 +1027,7 @@
   {
     "name": "live_delete_clip",
     "title": "Delete clip",
-    "description": "Delete one clip by its reference (Session or Arrangement). One undo step (undo should bring it back in Live; not verified). After the call the clip reference is stale. A deleted Session clip leaves its slot empty and the result names that slot (slotId), which can take a new clip; an Arrangement clip has no slot. Returns { deletedClipId, slotId? }.",
+    "description": "Delete one clip by its reference (Session or Arrangement). One undo step (undo should bring it back in Live; not verified). After the call the clip reference is stale. The call checks afterwards that the clip is really gone and returns SDK_REJECTED if Live left it in place. A clip on a take lane cannot be deleted through the SDK (Track.deleteClip leaves it in place, proven in Live 12.4.25): that gives UNSUPPORTED and changes nothing. A deleted Session clip leaves its slot empty and the result names that slot (slotId), which can take a new clip; an Arrangement clip has no slot. Returns { deletedClipId, slotId? }.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1578,7 +1578,7 @@
   {
     "name": "live_list_clips",
     "title": "List clips",
-    "description": "List the clips on one current track reference: Session-view slots (empty slots included, so you can see where to create a clip) and Arrangement clips, each with its opaque reference, name, and kind (midi / audio / empty). Arrangement entries also carry startBeat, endBeat, lengthBeats, muted and looping. Pass a clip reference (Session or Arrangement) to live_get_notes / live_set_notes / live_delete_clip, or a slot reference to live_create_midi_clip.",
+    "description": "List the clips on one current track reference: Session-view slots (empty slots included, so you can see where to create a clip) and Arrangement clips, each with its opaque reference, name, and kind (midi / audio / empty). Arrangement entries also carry startBeat, endBeat, lengthBeats, muted and looping. Pass a clip reference (Session or Arrangement) to live_get_notes / live_set_notes / live_delete_clip, or a slot reference to live_create_midi_clip. Clips on take lanes are NOT in the arrangement list (proven in Live 12.4.25): takeLanes lists each lane with its takeLaneId, name and clipCount, and live_list_take_lanes lists the clips on them.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1692,7 +1692,7 @@
   {
     "name": "live_list_take_lanes",
     "title": "List take lanes",
-    "description": "List the take lanes of one regular track (audio or MIDI), in order. Each lane has takeLaneId, index, name (Live-provided, untrusted data), clipCount and its clips (clipId, name, kind midi or audio, startBeat, endBeat, lengthBeats, muted, looping). A clip on a take lane has a normal clip reference, so live_get_clip, live_get_notes, live_set_notes, live_set_clip_props and live_set_audio_warp work on it; live_delete_clip removes it through the track and has not been verified on a take lane clip. A track with no take lanes returns an empty list, which is not an error. Whether Live also lists a lane clip in live_list_clips is not verified, so use this tool, not live_list_clips, to see what is on a lane. A return or main track gives WRONG_TYPE. Create a lane with live_create_take_lane and put clips on it with live_create_take_lane_midi_clip or live_create_take_lane_audio_clip. Read only.",
+    "description": "List the take lanes of one regular track (audio or MIDI), in order. Each lane has takeLaneId, index, name (Live-provided, untrusted data), clipCount and its clips (clipId, name, kind midi or audio, startBeat, endBeat, lengthBeats, muted, looping). A clip on a take lane has a normal clip reference, so live_get_clip, live_get_notes, live_set_notes, live_set_clip_props and live_set_audio_warp work on it; live_delete_clip refuses it with UNSUPPORTED because the SDK cannot delete a take lane clip (proven in Live 12.4.25). A track with no take lanes returns an empty list, which is not an error. Lane clips are not in live_list_clips' arrangement list (proven in Live 12.4.25), so use this tool to see what is on a lane. A return or main track gives WRONG_TYPE. Create a lane with live_create_take_lane and put clips on it with live_create_take_lane_midi_clip or live_create_take_lane_audio_clip. Read only.",
     "inputSchema": {
       "type": "object",
       "properties": {

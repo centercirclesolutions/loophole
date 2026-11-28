@@ -264,17 +264,38 @@ describe('take lane tools over MCP', () => {
       expect(res.isError).toBe(true);
     });
 
-    it('a deleted lane clip reference is stale', async () => {
+    it('refuses to delete a lane clip with UNSUPPORTED and changes nothing', async () => {
       const made = await call('live_create_take_lane_midi_clip', {
         takeLaneId: lane.takeLaneId,
         startBeat: 0,
         lengthBeats: 4,
       });
       const clipId = (made.structuredContent as { clipId: string }).clipId;
+      const steps = live.transactionCount;
       const del = await call('live_delete_clip', { clipId });
-      expect(del.isError).not.toBe(true);
-      expect((await list('Bass'))[0]!.clipCount).toBe(0);
-      expect(resultCode(await call('live_get_clip', { clipId }))).toBe('STALE_REFERENCE');
+      expect(resultCode(del)).toBe('UNSUPPORTED');
+      expect(JSON.stringify(del.content)).toContain('take lane');
+      expect(live.transactionCount).toBe(steps);
+      expect((await list('Bass'))[0]!.clipCount).toBe(1);
+      expect((await call('live_get_clip', { clipId })).isError).not.toBe(true);
+    });
+
+    it('live_list_clips does not list lane clips but points at the lanes', async () => {
+      await call('live_create_take_lane_midi_clip', {
+        takeLaneId: lane.takeLaneId,
+        startBeat: 32,
+        lengthBeats: 4,
+      });
+      const res = await call('live_list_clips', { trackId: track('Bass') });
+      const data = res.structuredContent as unknown as {
+        arrangement: { startBeat: number }[];
+        takeLanes: { takeLaneId: string; name: string; clipCount: number }[];
+      };
+      expect(data.arrangement.map((c) => c.startBeat)).not.toContain(32);
+      expect(data.takeLanes).toEqual([
+        { takeLaneId: lane.takeLaneId, index: 0, name: 'Alt', clipCount: 1 },
+      ]);
+      expect(res.content[0]?.text).toContain('live_list_take_lanes');
     });
   });
 

@@ -5,7 +5,7 @@
  */
 
 import type { ArrangementClipInfo, ClipInfo } from '../dtos.js';
-import { badInput } from '../errors.js';
+import { badInput, isBridgeErrorOfCode, sdkRejected } from '../errors.js';
 import type { ClipId, ClipSlotId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 
@@ -89,7 +89,18 @@ export async function runClearArrangementRange(
 export async function runDeleteClip(bridge: LiveBridge, clipId: ClipId): Promise<DeleteClipResult> {
   const before = bridge.getClip(clipId);
   await bridge.deleteClip(clipId);
-  return before.location === 'session'
-    ? { deletedClipId: clipId, slotId: before.slotId }
-    : { deletedClipId: clipId };
+  // Live can report a delete as done and leave the clip in place (take lane clips did), so
+  // the reference is checked: a deleted clip must now be stale.
+  try {
+    bridge.getClip(clipId);
+  } catch (error) {
+    if (!isBridgeErrorOfCode(error, 'STALE_REFERENCE')) throw error;
+    return before.location === 'session'
+      ? { deletedClipId: clipId, slotId: before.slotId }
+      : { deletedClipId: clipId };
+  }
+  throw sdkRejected(
+    'Live reported the clip deleted, but it is still in the Set.',
+    'Nothing was removed. Delete the clip in Live, or check with live_list_clips and live_list_take_lanes.',
+  );
 }

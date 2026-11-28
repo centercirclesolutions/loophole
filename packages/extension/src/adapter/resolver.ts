@@ -20,6 +20,7 @@ import {
   type ClipSlotId,
   type DeviceId,
   staleReference,
+  unsupported,
   type ParamId,
   type TakeLaneId,
   type TrackId,
@@ -175,16 +176,16 @@ export class Resolver {
       if (slotId === undefined) throw staleReference(id);
       return { kind: 'session', slot: this.resolveSlot(slotId).slot };
     }
+    if (resolved.takeLane !== undefined) {
+      // Proven in Live 12.4.25: Track.deleteClip reports success and leaves a take lane clip
+      // in place, and no SDK member removes one (TakeLane has no delete). Refuse up front.
+      throw unsupported(
+        'A clip on a take lane cannot be deleted through the SDK: Track.deleteClip leaves it in place (proven in Live 12.4.25) and the SDK has no other way to remove a lane clip.',
+        'Delete the clip in Live, or leave it; live_list_take_lanes shows what is on the lane.',
+      );
+    }
     for (const track of this.song.tracks) {
       if (this.#indexOf(track.arrangementClips, resolved.clip) >= 0) {
-        return { kind: 'arrangement', track, clip: resolved.clip };
-      }
-      // A take lane clip is deleted through its track like an Arrangement clip. The SDK
-      // documents Track.deleteClip for Arrangement clips only; this is not verified in Live.
-      if (
-        resolved.takeLane !== undefined &&
-        this.#indexOf(track.takeLanes, resolved.takeLane) >= 0
-      ) {
         return { kind: 'arrangement', track, clip: resolved.clip };
       }
     }
