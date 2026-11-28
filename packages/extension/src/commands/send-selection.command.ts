@@ -30,6 +30,7 @@ import {
 import { ReferenceService } from '../adapter/reference-service.js';
 import type { V } from '../adapter/resolver.js';
 import {
+  describeContextArgument,
   SEND_SELECTION_LABEL,
   SEND_SELECTION_SCOPES,
   type SendSelectionScope,
@@ -122,8 +123,18 @@ function toRecord(
       return deviceId === null ? null : { kind: 'device', menuScope, deviceId };
     }
     case 'sample': {
-      const deviceId = simplerIdFromSampleHandle(api, references, arg as Handle);
-      return deviceId === null ? null : { kind: 'sample', menuScope, deviceId };
+      const found = simplerIdFromSampleHandle(api, references, arg as Handle);
+      if (found.resolveError !== null || found.deviceId === null) {
+        // Live 12.4.25b2 passed handles the SDK could not resolve for this scope; record
+        // what arrived and how (or whether) it was matched, for the E2E check and a report.
+        console.error(
+          `[loophole] Send to Loophole (Sample): argument ${describeContextArgument(arg)}; ` +
+            `SDK resolve: ${found.resolveError ?? 'ok'}; matched by: ${found.via ?? 'nothing'}.`,
+        );
+      }
+      return found.deviceId === null
+        ? null
+        : { kind: 'sample', menuScope, deviceId: found.deviceId };
     }
   }
 }

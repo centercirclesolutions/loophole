@@ -53,3 +53,33 @@ export const SEND_SELECTION_SCOPES: readonly SendSelectionScope[] = [
   { scope: 'Simpler', commandId: 'loophole.selection.send.device.simpler', shape: 'device' },
   { scope: 'Sample', commandId: 'loophole.selection.send.sample', shape: 'sample' },
 ];
+
+/**
+ * A short, log-safe description of a context-menu command's argument: what it is, its own
+ * keys and its `id` when it has one. A `bigint` id is written as text because
+ * `JSON.stringify` throws on `bigint`, and a string is described by length, never echoed.
+ * Used to record what Live passed when the SDK could not resolve a scope's argument.
+ */
+export function describeContextArgument(arg: unknown): string {
+  if (arg === null) return 'null';
+  if (arg === undefined) return 'undefined';
+  if (Array.isArray(arg)) return `array of ${String(arg.length)}`;
+  if (typeof arg === 'string') return `string of length ${String(arg.length)}`;
+  const scalar = describeScalar(arg);
+  if (scalar !== null) return scalar;
+  if (typeof arg !== 'object') return typeof arg;
+  const keys = Object.keys(arg);
+  const id = (arg as { id?: unknown }).id;
+  const idText = id === undefined ? 'no id' : `id ${describeScalar(id) ?? typeof id}`;
+  const kind = (arg as { constructor?: { name?: unknown } }).constructor?.name;
+  const name = typeof kind === 'string' && kind !== '' ? kind : 'object';
+  return `${name} with keys [${keys.join(', ')}], ${idText}`;
+}
+
+/** `"<type> <value>"` for a bigint, number or boolean, else `null`. */
+function describeScalar(value: unknown): string | null {
+  if (typeof value === 'bigint' || typeof value === 'number' || typeof value === 'boolean') {
+    return `${typeof value} ${value.toString()}`;
+  }
+  return null;
+}
