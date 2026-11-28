@@ -367,24 +367,12 @@ export function deviceIdFromHandle(
   return null;
 }
 
-/** How a right-clicked sample was matched to the Simpler that holds it. */
-export type SampleMatch = 'object' | 'sample-id' | 'simpler-id';
-
-/** The Simpler a right-clicked sample belongs to, and how it was found. */
+/** The Simpler a right-clicked sample belongs to, or why it could not be found. */
 export interface SampleResolution {
-  /** The Simpler's reference, or `null` when no Simpler matched. */
+  /** The Simpler's reference, or `null` when no Simpler holds the sample. */
   readonly deviceId: DeviceId | null;
-  /** How the Simpler was matched, or `null` when nothing matched. */
-  readonly via: SampleMatch | null;
   /** The SDK's message when it could not resolve the handle to a `Sample`, else `null`. */
   readonly resolveError: string | null;
-}
-
-/** True when two host ids are the same number, whether each arrives as `bigint` or `number`. */
-function sameHostId(a: unknown, b: unknown): boolean {
-  const isId = (value: unknown): value is bigint | number =>
-    typeof value === 'bigint' || typeof value === 'number';
-  return isId(a) && isId(b) && String(a) === String(b);
 }
 
 /**
@@ -393,63 +381,32 @@ function sameHostId(a: unknown, b: unknown): boolean {
  * whether `Sample.parent` is that Simpler is not relied on: every Simpler's `sample` is
  * compared to the right-clicked one by identity plus `handle.id`.
  *
- * In Live 12.4.25b2 with SDK 1.0.0-beta.1 the SDK refused every handle this scope passed
- * ("Invalid object reference"), while the `"Simpler"` scope on the same device worked.
- * So when the identity match is not possible, the raw handle id is compared with each
- * Simpler's sample handle id, then with each Simpler's own handle id, and the result says
- * which one matched and what the SDK reported.
+ * The `"Sample"` scope is not registered at the moment (see `SEND_SELECTION_SCOPES`):
+ * Live 12.4.25b2 passes a handle with id 0 for it, which the SDK refuses with "Invalid
+ * object reference" and which matches no object. A refused handle is reported in
+ * `resolveError` rather than thrown, so the command can log what arrived.
  *
- * @returns the Simpler's {@link DeviceId} and how it matched; `deviceId` is `null` when
- *   no Simpler holds the sample now.
+ * @returns the Simpler's {@link DeviceId}, or `null` with the SDK's message.
  */
 export function simplerIdFromSampleHandle(
   context: ExtensionContext<V>,
   references: ReferenceService,
   handle: Handle,
 ): SampleResolution {
-  let sample: Sample<V> | null = null;
-  let resolveError: string | null = null;
+  let sample: Sample<V>;
   try {
     sample = context.getObjectFromHandle(handle, Sample);
   } catch (error) {
-    resolveError = error instanceof Error ? error.message : String(error);
+    return { deviceId: null, resolveError: error instanceof Error ? error.message : String(error) };
   }
-
-  const simplers: { device: Simpler<V>; locator: readonly number[] }[] = [];
   for (const { device, locator } of allDevices(context)) {
-    if (device instanceof Simpler) simplers.push({ device, locator });
-  }
-
-  if (sample !== null) {
-    for (const { device, locator } of simplers) {
-      const held = device.sample;
-      if (held !== null && held === sample && held.handle.id === sample.handle.id) {
-        return { deviceId: references.issueDeviceAt(device, locator), via: 'object', resolveError };
-      }
-    }
-  }
-
-  const rawId = (handle as { id?: unknown } | null | undefined)?.id;
-  for (const { device, locator } of simplers) {
+    if (!(device instanceof Simpler)) continue;
     const held = device.sample;
-    if (held !== null && sameHostId(held.handle.id, rawId)) {
-      return {
-        deviceId: references.issueDeviceAt(device, locator),
-        via: 'sample-id',
-        resolveError,
-      };
+    if (held !== null && held === sample && held.handle.id === sample.handle.id) {
+      return { deviceId: references.issueDeviceAt(device, locator), resolveError: null };
     }
   }
-  for (const { device, locator } of simplers) {
-    if (sameHostId(device.handle.id, rawId)) {
-      return {
-        deviceId: references.issueDeviceAt(device, locator),
-        via: 'simpler-id',
-        resolveError,
-      };
-    }
-  }
-  return { deviceId: null, via: null, resolveError };
+  return { deviceId: null, resolveError: null };
 }
 
 /**

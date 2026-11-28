@@ -81,44 +81,8 @@ describe('simplerIdFromSampleHandle', () => {
     const { context, references } = setup([kick], () => kick.sample);
     expect(simplerIdFromSampleHandle(context, references, { id: 11n })).toEqual({
       deviceId: 'dev:kick@0.0',
-      via: 'object',
       resolveError: null,
     });
-  });
-
-  it('falls back to the sample handle id when the SDK refuses the handle', () => {
-    const loop = simpler(20n, 'loop', 21n);
-    const { context, references } = setup([loop], refuse);
-    expect(simplerIdFromSampleHandle(context, references, { id: 21n })).toEqual({
-      deviceId: 'dev:loop@0.0',
-      via: 'sample-id',
-      resolveError: INVALID,
-    });
-  });
-
-  it('falls back to the Simpler handle id when the click carries the device instead', () => {
-    const loop = simpler(20n, 'loop', 21n);
-    const { context, references } = setup([loop], refuse);
-    expect(simplerIdFromSampleHandle(context, references, { id: 20n })).toEqual({
-      deviceId: 'dev:loop@0.0',
-      via: 'simpler-id',
-      resolveError: INVALID,
-    });
-  });
-
-  it('prefers a sample id match over a Simpler id match', () => {
-    const first = simpler(30n, 'first', 31n);
-    const second = simpler(31n, 'second', 32n);
-    const { context, references } = setup([second, first], refuse);
-    expect(simplerIdFromSampleHandle(context, references, { id: 31n }).deviceId).toBe(
-      'dev:first@0.1',
-    );
-  });
-
-  it('matches a number id against bigint handles', () => {
-    const loop = simpler(40n, 'loop', 41n);
-    const { context, references } = setup([loop], refuse);
-    expect(simplerIdFromSampleHandle(context, references, { id: 41 }).via).toBe('sample-id');
   });
 
   it('finds a Simpler inside a rack chain', () => {
@@ -126,28 +90,31 @@ describe('simplerIdFromSampleHandle', () => {
     const rack = new sdk.RackDevice(52n);
     rack.name = 'Drum Rack';
     rack.chains = [{ devices: [kick] }];
-    const { context, references } = setup([rack], refuse);
-    expect(simplerIdFromSampleHandle(context, references, { id: 51n })).toEqual({
-      deviceId: 'dev:kick@0.0.0.0',
-      via: 'sample-id',
-      resolveError: INVALID,
-    });
+    const { context, references } = setup([rack], () => kick.sample);
+    expect(simplerIdFromSampleHandle(context, references, { id: 51n }).deviceId).toBe(
+      'dev:kick@0.0.0.0',
+    );
   });
 
-  it('skips empty Simplers and other devices, and reports when nothing matches', () => {
-    const empty = simpler(60n, 'empty', null);
-    const reverb = new sdk.Device(61n);
-    const { context, references } = setup([empty, reverb], refuse);
-    expect(simplerIdFromSampleHandle(context, references, { id: 61n })).toEqual({
-      deviceId: null,
-      via: null,
-      resolveError: INVALID,
-    });
-  });
-
-  it('copes with an argument that is not a handle at all', () => {
-    const loop = simpler(70n, 'loop', 71n);
+  it('reports the SDK message instead of throwing when the handle is refused', () => {
+    // What Live 12.4.25b2 does for the Sample scope: a handle with id 0 the SDK rejects.
+    const loop = simpler(20n, 'loop', 21n);
     const { context, references } = setup([loop], refuse);
-    expect(simplerIdFromSampleHandle(context, references, undefined).deviceId).toBeNull();
+    expect(simplerIdFromSampleHandle(context, references, { id: 0n })).toEqual({
+      deviceId: null,
+      resolveError: INVALID,
+    });
+  });
+
+  it('returns null when no Simpler holds the resolved sample', () => {
+    const empty = simpler(60n, 'empty', null);
+    const other = simpler(62n, 'other', 63n);
+    const reverb = new sdk.Device(61n);
+    const stray = new sdk.Sample(64n);
+    const { context, references } = setup([empty, reverb, other], () => stray);
+    expect(simplerIdFromSampleHandle(context, references, { id: 64n })).toEqual({
+      deviceId: null,
+      resolveError: null,
+    });
   });
 });

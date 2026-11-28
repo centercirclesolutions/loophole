@@ -18,12 +18,15 @@ describe('Send to Loophole scopes', () => {
     expect(scopes).toContain('ClipSlotSelection');
   });
 
-  it('covers the Drum Rack, Simpler and Sample scopes with the shapes the command expects', () => {
+  it('covers the Drum Rack and Simpler scopes with the shape the command expects', () => {
     const byScope = new Map(SEND_SELECTION_SCOPES.map((entry) => [entry.scope, entry]));
     expect(byScope.get('DrumRack')?.shape).toBe('device');
     expect(byScope.get('Simpler')?.shape).toBe('device');
-    expect(byScope.get('Sample')?.shape).toBe('sample');
-    expect(SEND_SELECTION_SCOPES).toHaveLength(12);
+    expect(SEND_SELECTION_SCOPES).toHaveLength(11);
+  });
+
+  it('does not register the Sample scope, because Live 12.4.25b2 passes an empty handle for it', () => {
+    expect(SEND_SELECTION_SCOPES.map((entry) => entry.scope)).not.toContain('Sample');
   });
 
   it('registers each scope once, with a unique loophole.* command id', () => {

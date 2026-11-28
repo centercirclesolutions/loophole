@@ -51,7 +51,11 @@ export const SEND_SELECTION_SCOPES: readonly SendSelectionScope[] = [
   { scope: 'Scene', commandId: 'loophole.selection.send.scene', shape: 'scene' },
   { scope: 'DrumRack', commandId: 'loophole.selection.send.device.drum-rack', shape: 'device' },
   { scope: 'Simpler', commandId: 'loophole.selection.send.device.simpler', shape: 'device' },
-  { scope: 'Sample', commandId: 'loophole.selection.send.sample', shape: 'sample' },
+  // Not registered: the "Sample" scope (a sample's waveform in Simpler). Live 12.4.25b2
+  // passes a handle with id 0 for it, so the click cannot say which sample it was. Proven
+  // 2026-11-27 on every variation tried; the Simpler scope on the same device works. To
+  // turn it back on once Live passes a real handle:
+  // { scope: 'Sample', commandId: 'loophole.selection.send.sample', shape: 'sample' },
 ];
 
 /**

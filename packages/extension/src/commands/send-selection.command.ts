@@ -124,12 +124,12 @@ function toRecord(
     }
     case 'sample': {
       const found = simplerIdFromSampleHandle(api, references, arg as Handle);
-      if (found.resolveError !== null || found.deviceId === null) {
-        // Live 12.4.25b2 passed handles the SDK could not resolve for this scope; record
-        // what arrived and how (or whether) it was matched, for the E2E check and a report.
+      if (found.resolveError !== null) {
+        // Live 12.4.25b2 passes a handle with id 0 for this scope, so the scope is not
+        // registered; if it is turned back on, this line shows what Live passes then.
         console.error(
           `[loophole] Send to Loophole (Sample): argument ${describeContextArgument(arg)}; ` +
-            `SDK resolve: ${found.resolveError ?? 'ok'}; matched by: ${found.via ?? 'nothing'}.`,
+            `SDK resolve: ${found.resolveError}.`,
         );
       }
       return found.deviceId === null
