@@ -15,6 +15,21 @@ builds inside a wave. The same number is the MCP `serverInfo.version` and the `.
 These entries were written afterwards from the commit history; builds before 0.3.1 were all
 labelled 0.1.0 in the manifest.
 
+### 0.3.5 (2026-11-27)
+
+- "Send to Loophole" no longer appears on a sample's waveform. 0.3.4's log line showed that Live
+  12.4.25b2 passes a handle with id 0 for that menu scope, so a click there cannot say which
+  sample it was. The id fallback from 0.3.4 is removed. Send the Simpler instead (its title bar);
+  `live_get_last_selection` and the extension README say so.
+
+### 0.3.4 (2026-11-27)
+
+- Fix attempt: "Send to Loophole" on a Simpler's sample waveform failed every time in Live
+  12.4.25b2, because the SDK refused the handle that scope passes ("Invalid object
+  reference"); the Simpler scope on the same device worked. Loophole now falls back to
+  matching the raw handle id with each Simpler's sample, then with each Simpler, and logs
+  what Live passed and how it was matched.
+
 ### 0.3.3 (2026-11-27)
 
 - Security: `@modelcontextprotocol/sdk` 1.30.0 to 1.32.2 and `zod` 4.5.4 to 4.6.7, which bring in

@@ -21,9 +21,9 @@ export const getLastSelectionTool = defineTool({
   description:
     'Read what the user last pointed at with "Send to Loophole". The user right-clicks in Live and ' +
     'chooses "Send to Loophole" on: an Arrangement time selection (audio or MIDI track), a selection of ' +
-    'Session clip slots, a single clip slot, a clip, a track, a scene, a Drum Rack, a Simpler or a sample. ' +
+    'Session clip slots, a single clip slot, a clip, a track, a scene, a Drum Rack or a Simpler. ' +
     'Use this to resolve "this region", "these clips", "this track" or "this Drum Rack". The result carries ' +
-    'kind (arrangement, clip-slots, track, clip, scene, device or sample), ' +
+    'kind (arrangement, clip-slots, track, clip, scene or device), ' +
     'menuScope, sequence (1 for the first send of this Live session, +1 per send), sentAt, ageSeconds, and ' +
     'the selection with references resolved to current names: for an Arrangement selection startBeat, ' +
     'endBeat and the selected tracks (trackId, name, kind; a take lane also carries takeLane as it was ' +
@@ -31,9 +31,9 @@ export const getLastSelectionTool = defineTool({
     'track, clip or scene its reference and name; for a Drum Rack or Simpler (kind device) deviceId, name, ' +
     'type (drum-rack or simpler), the track it sits on (trackId, track, trackRole) and chainId when it sits in ' +
     'a rack chain such as a Drum Rack pad (null on the track itself), so deviceId works with ' +
-    'live_get_device_params, live_load_sample and the other device tools; for a sample (kind sample) the ' +
-    'Simpler that holds it (deviceId, device) and its current samplePath, because the SDK gives a sample no ' +
-    'reference of its own (load a different one into that Simpler with live_load_sample). stale is true, with staleReasons, when any reference no ' +
+    'live_get_device_params, live_load_sample and the other device tools. A sample waveform has no entry, ' +
+    'because Live passes no usable reference for it: to point at a sample, send its Simpler and read ' +
+    'samplePath with live_list_devices. stale is true, with staleReasons, when any reference no ' +
     'longer resolves (the object was deleted after the send); that entry is marked stale and has no ' +
     'name. A selection is a snapshot from the click: the Set may have changed since, so check ageSeconds ' +
     'and sequence before acting on an old one. If nothing was sent this session the result is sent: false ' +

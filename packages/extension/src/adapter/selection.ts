@@ -367,28 +367,46 @@ export function deviceIdFromHandle(
   return null;
 }
 
+/** The Simpler a right-clicked sample belongs to, or why it could not be found. */
+export interface SampleResolution {
+  /** The Simpler's reference, or `null` when no Simpler holds the sample. */
+  readonly deviceId: DeviceId | null;
+  /** The SDK's message when it could not resolve the handle to a `Sample`, else `null`. */
+  readonly resolveError: string | null;
+}
+
 /**
  * Resolve a right-clicked {@link Sample} {@link Handle} (the `"Sample"` scope) to the
  * reference of the Simpler that holds it. The sample has no reference of its own, and
  * whether `Sample.parent` is that Simpler is not relied on: every Simpler's `sample` is
  * compared to the right-clicked one by identity plus `handle.id`.
  *
- * @returns the Simpler's {@link DeviceId}, or `null` if no Simpler holds the sample now.
+ * The `"Sample"` scope is not registered at the moment (see `SEND_SELECTION_SCOPES`):
+ * Live 12.4.25b2 passes a handle with id 0 for it, which the SDK refuses with "Invalid
+ * object reference" and which matches no object. A refused handle is reported in
+ * `resolveError` rather than thrown, so the command can log what arrived.
+ *
+ * @returns the Simpler's {@link DeviceId}, or `null` with the SDK's message.
  */
 export function simplerIdFromSampleHandle(
   context: ExtensionContext<V>,
   references: ReferenceService,
   handle: Handle,
-): DeviceId | null {
-  const sample = context.getObjectFromHandle(handle, Sample);
+): SampleResolution {
+  let sample: Sample<V>;
+  try {
+    sample = context.getObjectFromHandle(handle, Sample);
+  } catch (error) {
+    return { deviceId: null, resolveError: error instanceof Error ? error.message : String(error) };
+  }
   for (const { device, locator } of allDevices(context)) {
     if (!(device instanceof Simpler)) continue;
     const held = device.sample;
     if (held !== null && held === sample && held.handle.id === sample.handle.id) {
-      return references.issueDeviceAt(device, locator);
+      return { deviceId: references.issueDeviceAt(device, locator), resolveError: null };
     }
   }
-  return null;
+  return { deviceId: null, resolveError: null };
 }
 
 /**
