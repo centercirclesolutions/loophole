@@ -15,6 +15,19 @@ builds inside a wave. The same number is the MCP `serverInfo.version` and the `.
 These entries were written afterwards from the commit history; builds before 0.3.1 were all
 labelled 0.1.0 in the manifest.
 
+### 0.3.3 (2026-11-27)
+
+- Security: `@modelcontextprotocol/sdk` 1.30.0 to 1.32.2 and `zod` 4.5.4 to 4.6.7, which bring in
+  `express` 5.3.0, `body-parser` 2.4.0, `proxy-addr` 2.0.8 and `fast-uri` 3.1.9. `pnpm audit`
+  no longer reports high or critical findings. The docs site's packages are updated for the
+  same reason, including `sharp` 0.35.5.
+- CI: the packed artifact smoke test expected 12 tools; it now expects 52. The SDK import check
+  now allows `send-selection.command.ts`, which wave 3 added.
+
+### 0.3.2 (2026-11-27)
+
+- Docs: the core README said the Bridge has 43 tools; it has 52 since wave 3.
+
 ### 0.3.1 (2026-11-27)
 
 - Fix: `live_delete_clip` on a take lane clip reported success and left the clip (proven in Live
