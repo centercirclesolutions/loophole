@@ -15,6 +15,18 @@ builds inside a wave. The same number is the MCP `serverInfo.version` and the `.
 These entries were written afterwards from the commit history; builds before 0.3.1 were all
 labelled 0.1.0 in the manifest.
 
+### 0.3.8 (2026-11-28)
+
+- `live_get_chain_mixer` gives chain volume in dB (`volumeDb`), and `live_set_chain_mixer` takes
+  `volumeDb` instead of `volume`. Measured in Live 12.4.25b2 with a -6 dBFS 1 kHz sine through one
+  Drum Rack pad: chain volume follows the track fader curve at 7 points from internal 0.2 to 1.0,
+  every one within 0.02 dB. Below 0.2 (about -34 dB) the track curve is assumed.
+- `live_insert_device` returns each parameter's `value`, `min` and `max`, so a write can follow
+  the insert without another read.
+- `live_get_device_params` pages its parameters (`offset`, `limit`, `nextOffset`,
+  `parameterCount`). Before, Operator's 195 parameters were over the result size cap and the read
+  returned 163 of them, with nothing in the summary to say so (seen in Live 12.4.25b2).
+
 ### 0.3.7 (2026-11-27)
 
 - Measured with 0.3.6 in Live 12.4.25b2: a chain insert is one undo step; a rack chain holds one
