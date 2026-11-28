@@ -15,6 +15,14 @@ builds inside a wave. The same number is the MCP `serverInfo.version` and the `.
 These entries were written afterwards from the commit history; builds before 0.3.1 were all
 labelled 0.1.0 in the manifest.
 
+### 0.3.7 (2026-11-27)
+
+- Measured with 0.3.6 in Live 12.4.25b2: a chain insert is one undo step; a rack chain holds one
+  instrument (an Operator next to a pad's Simpler is refused); and Live refuses an audio effect
+  placed in front of the instrument, on a track and in a chain. Live only says "Failed to insert
+  device", so `live_insert_device` now adds these reasons as the hint, and its description states
+  them. The fake bridge refuses a second instrument in a chain the same way.
+
 ### 0.3.6 (2026-11-27)
 
 - `live_insert_device` takes a `chainId` as well as a `trackId`, so a built-in device can go
