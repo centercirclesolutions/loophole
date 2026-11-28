@@ -132,7 +132,9 @@ All five are **user-invoked only**: nothing runs unless you pick it from the men
 A sixth menu entry, **Send to Loophole**, is not a workflow. The SDK has no getter for what is
 selected in Live, but a context-menu command receives the selection it was invoked on. Right-click
 an Arrangement time selection (audio or MIDI track), a selection of Session clip slots, a single
-clip slot, a clip, a track, a scene, a Drum Rack, a Simpler or a sample, and choose **Send to Loophole**. The extension keeps that one
+clip slot, a clip, a track, a scene, a Drum Rack or a Simpler, and choose **Send to Loophole**. A
+sample's waveform has no entry: Live 12.4.25b2 passes no usable reference for it, so send the Simpler
+instead. The extension keeps that one
 selection in memory (it writes nothing to the Set, so it is not an undo step) and the MCP tool
 `live_get_last_selection` returns it with names resolved, so you can say "this region" to the model. The
 Bridge tools mounted by `activate()` carry their own beta limits (device insertion is

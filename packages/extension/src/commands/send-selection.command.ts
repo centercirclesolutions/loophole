@@ -30,6 +30,7 @@ import {
 import { ReferenceService } from '../adapter/reference-service.js';
 import type { V } from '../adapter/resolver.js';
 import {
+  describeContextArgument,
   SEND_SELECTION_LABEL,
   SEND_SELECTION_SCOPES,
   type SendSelectionScope,
@@ -122,8 +123,18 @@ function toRecord(
       return deviceId === null ? null : { kind: 'device', menuScope, deviceId };
     }
     case 'sample': {
-      const deviceId = simplerIdFromSampleHandle(api, references, arg as Handle);
-      return deviceId === null ? null : { kind: 'sample', menuScope, deviceId };
+      const found = simplerIdFromSampleHandle(api, references, arg as Handle);
+      if (found.resolveError !== null) {
+        // Live 12.4.25b2 passes a handle with id 0 for this scope, so the scope is not
+        // registered; if it is turned back on, this line shows what Live passes then.
+        console.error(
+          `[loophole] Send to Loophole (Sample): argument ${describeContextArgument(arg)}; ` +
+            `SDK resolve: ${found.resolveError}.`,
+        );
+      }
+      return found.deviceId === null
+        ? null
+        : { kind: 'sample', menuScope, deviceId: found.deviceId };
     }
   }
 }

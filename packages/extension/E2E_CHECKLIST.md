@@ -176,11 +176,12 @@ Use a disposable Set and save a separate copy before destructive cases.
   drum kit (the build is expected to stop between pads with `SDK_REJECTED` naming the rack), and
   whether the Undo menu has any extra entry.
 - Send to Loophole on devices: right-click a Drum Rack, a Simpler on a MIDI track, a Simpler
-  inside a Drum Rack pad, a Simpler on a return track, and the waveform of a loaded sample, and
-  confirm each shows the entry. `live_get_last_selection` should return `kind` `device` (with the
-  right `type`, track and, for a pad, `chainId`) or `sample` (with the Simpler's name and
-  `samplePath`). Record whether the entry also appears for a Simpler nested in an Instrument
-  Rack, and what a Sample right-click does inside a Drum Rack pad. Swap the sample with
+  inside a Drum Rack pad and a Simpler on a return track, and confirm each shows the entry.
+  `live_get_last_selection` should return `kind` `device` (with the right `type`, track and, for
+  a pad, `chainId`). A sample's waveform must not show the entry: the "Sample" scope is not
+  registered because Live 12.4.25b2 passes a handle with id 0 for it (proven 2026-11-27 with
+  0.3.4's log line). Record whether the entry also appears for a Simpler nested in an Instrument
+  Rack. Swap the sample with
   `live_load_sample` and confirm a second read reports the new path.
 - Scale Lock: confirm selected MIDI notes change as previewed, then record the actual undo entry.
 - Humanize: confirm timing, velocity, and probability stay within the shown limits, then record
