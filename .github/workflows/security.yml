@@ -64,6 +64,7 @@ jobs:
             'packages/extension/src/commands/gain-stage-doctor.command.ts',
             'packages/extension/src/commands/humanize.command.ts',
             'packages/extension/src/commands/scale-lock.command.ts',
+            'packages/extension/src/commands/send-selection.command.ts',
             'packages/extension/src/commands/session-to-song.command.ts',
             'packages/extension/src/commands/set-janitor.command.ts',
             'packages/extension/src/extension.ts',

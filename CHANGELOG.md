@@ -21,7 +21,8 @@ labelled 0.1.0 in the manifest.
   `express` 5.3.0, `body-parser` 2.4.0, `proxy-addr` 2.0.8 and `fast-uri` 3.1.9. `pnpm audit`
   no longer reports high or critical findings. The docs site's packages are updated for the
   same reason, including `sharp` 0.35.5.
-- CI: the packed artifact smoke test expected 12 tools; it now expects 52.
+- CI: the packed artifact smoke test expected 12 tools; it now expects 52. The SDK import check
+  now allows `send-selection.command.ts`, which wave 3 added.
 
 ### 0.3.2 (2026-11-27)
 
