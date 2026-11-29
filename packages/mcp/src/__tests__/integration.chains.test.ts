@@ -246,6 +246,51 @@ describe('chain mixer tools', () => {
     expect((read.structuredContent as { volume: { value: number } }).volume.value).toBe(0.85);
   });
 
+  it('live_get_chain_mixer gives the volume in dB on the measured fader curve', async () => {
+    const live = FakeLiveBridge.seeded();
+    conn = await connect(live);
+    const res = await callTool(conn.client, 'live_get_chain_mixer', {
+      chainId: await firstPad(live),
+    });
+    const volume = (res.structuredContent as { volume: { value: number; volumeDb: number } })
+      .volume;
+    expect(volume.value).toBe(0.85);
+    expect(volume.volumeDb).toBe(0);
+  });
+
+  it('live_set_chain_mixer writes volumeDb on the curve and reads it back', async () => {
+    const live = FakeLiveBridge.seeded();
+    conn = await connect(live);
+    const chainId = await firstPad(live);
+    // -6 dB is internal 0.7 on the linear part (measured on a chain in Live: -6.01 dB).
+    const res = await callTool(conn.client, 'live_set_chain_mixer', { chainId, volumeDb: -6 });
+    expect(res.isError).not.toBe(true);
+    const written = (res.structuredContent as { volume: { value: number; volumeDb: number } })
+      .volume;
+    expect(written.value).toBeCloseTo(0.7, 6);
+    expect(written.volumeDb).toBe(-6);
+    // -24.2 dB is below the knee, on the quadratic part (measured on a chain: 0.3 gave -24.22).
+    const low = await callTool(conn.client, 'live_set_chain_mixer', { chainId, volumeDb: -24.22 });
+    const lowVolume = (low.structuredContent as { volume: { value: number; volumeDb: number } })
+      .volume;
+    expect(lowVolume.value).toBeCloseTo(0.3, 3);
+    expect(lowVolume.volumeDb).toBeCloseTo(-24.22, 1);
+  });
+
+  it('live_set_chain_mixer refuses volume and volumeDb together and writes nothing', async () => {
+    const live = FakeLiveBridge.seeded();
+    conn = await connect(live);
+    const chainId = await firstPad(live);
+    const res = await callTool(conn.client, 'live_set_chain_mixer', {
+      chainId,
+      volume: 0.5,
+      volumeDb: -6,
+    });
+    expect(res.isError).toBe(true);
+    const read = await callTool(conn.client, 'live_get_chain_mixer', { chainId });
+    expect((read.structuredContent as { volume: { value: number } }).volume.value).toBe(0.85);
+  });
+
   it('a stale chain is STALE_REFERENCE over the wire', async () => {
     const live = FakeLiveBridge.seeded();
     conn = await connect(live);
