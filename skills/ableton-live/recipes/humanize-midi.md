@@ -4,6 +4,8 @@ Take a stiff, quantized MIDI clip and nudge it so it feels played: small shifts 
 
 This recipe calls bridge MCP tools only. It does not import bridge code or touch Live directly.
 
+For the built-in groove, one call is enough: `live_humanize` with `{ clipIds: [clipId] }` runs the Humanize extension's own transform on the bridge (timing and velocity scaled to the Set's grid, optional swing and length, a seed to repeat a result). Use the steps below when you want a nudge of a set number of beats or a transform of your own.
+
 ## Inputs
 
 - `clipId`, the opaque clip reference returned by the current `live_list_clips` response. Pass it through unchanged.

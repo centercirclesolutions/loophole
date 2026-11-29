@@ -2,7 +2,7 @@
  * Integration coverage for the tool catalogue over the MCP wire.
  *
  * A real `Client` lists the tools of a real `buildServer(FakeLiveBridge)` over an
- * in-memory transport, and we assert the published catalogue: exactly 52 tools,
+ * in-memory transport, and we assert the published catalogue: exactly 55 tools,
  * the right names, a valid JSON-Schema `inputSchema` per tool, and the annotation
  * hints (readOnly for the reads only; destructive only for the delete and clear tools;
  * always closed-world). This catches tool-registration regressions and
@@ -54,9 +54,9 @@ describe('listTools over MCP', () => {
     await conn.close();
   });
 
-  it('returns exactly 52 tools with the right names in a stable order', async () => {
+  it('returns exactly 55 tools with the right names in a stable order', async () => {
     const { tools } = await conn.client.listTools();
-    expect(tools).toHaveLength(52);
+    expect(tools).toHaveLength(55);
     expect(tools.map((t) => t.name)).toEqual([...EXPECTED_TOOL_NAMES]);
   });
 
@@ -128,6 +128,7 @@ describe('listTools over MCP', () => {
       'live_set_audio_warp',
       'live_rename_scene',
       'live_rename_cue_point',
+      'live_lock_to_scale',
     ]) {
       expect(byName.get(name)?.annotations?.idempotentHint, `${name} idempotent`).toBe(true);
     }
@@ -141,6 +142,9 @@ describe('listTools over MCP', () => {
       'live_import_audio',
       'live_load_sample',
       'live_build_drum_kit',
+      'live_build_drum_setup',
+      // Each call moves the notes again.
+      'live_humanize',
       'live_delete_clip',
       'live_insert_device',
       'live_duplicate_track',

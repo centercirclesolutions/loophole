@@ -47,6 +47,19 @@ and names the pad it stopped at, the chain and Simpler that pad had made, and th
 rack it left, which `live_delete_device` removes. It always creates a new rack and does
 not add pads to an existing one.
 
+`live_build_drum_setup` builds a whole setup from one description: a MIDI track (a new
+one, or an existing one with no instrument), the kit, built-in audio effects after each
+pad's Simpler and after the rack on the track, and then every parameter value and pad
+level in one batch. A pad level is `volumeDb` on the track fader curve, which rack chains
+follow (measured in Live 12.4.25), and a pan from -1 to 1. Parameter values are Live
+internal units as `live_get_device_params` reports them; Compressor Threshold, for one,
+is 0 to 1, not dB. Everything that needs no Live is checked first. Parameter names,
+labels and ranges can only be checked once the devices exist, so a value that does not
+match is listed in `notWritten` with the reason and the device's parameter names, and
+the rest are written. The SDK has no routing: "everything through a compressor except
+the hat" is a Compressor on each other pad, and a Compressor in `trackDevices` processes
+the whole kit. The build is many undo steps and runs inside one progress dialog.
+
 <ToolCategory
   names={[
     'live_import_audio',
@@ -55,5 +68,6 @@ not add pads to an existing one.
     'live_set_audio_warp',
     'live_load_sample',
     'live_build_drum_kit',
+    'live_build_drum_setup',
   ]}
 />
