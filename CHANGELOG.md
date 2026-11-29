@@ -15,6 +15,20 @@ builds inside a wave. The same number is the MCP `serverInfo.version` and the `.
 These entries were written afterwards from the commit history; builds before 0.3.1 were all
 labelled 0.1.0 in the manifest.
 
+### 0.3.9 (2026-11-29)
+
+- `live_humanize` and `live_lock_to_scale`: the Humanize and Lock to Scale clip commands as
+  tools, on one or more MIDI clips, through the same core handlers. Humanize is seeded and returns
+  the seed, so a result can be repeated. Lock to Scale has a `dryRun` count and writes nothing when
+  every note is already in the Set's scale. Both read every clip first, so a stale or audio clip
+  changes nothing.
+- `live_build_drum_setup`: a whole Drum Rack setup in one call. It makes the track (or uses an
+  empty MIDI track), builds the kit, inserts audio effects after each pad's Simpler and after the
+  rack, then writes every parameter value and pad level (`volumeDb`, pan) in one batch. A value
+  that does not match the device Live made is reported in `notWritten` with the reason, and the
+  rest are written. Backlog item 8.
+- The `humanize_clip` prompt and the humanize recipes point at `live_humanize` first. 55 tools.
+
 ### 0.3.8 (2026-11-28)
 
 - `live_get_chain_mixer` gives chain volume in dB (`volumeDb`), and `live_set_chain_mixer` takes
