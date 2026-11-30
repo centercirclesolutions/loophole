@@ -28,7 +28,7 @@ const inputSchema = z
       .min(1)
       .optional()
       .describe(
-        'For a quantized parameter: one of its valueItems labels (e.g. "Highpass"), matched ' +
+        'For a quantized parameter: one of its valueItems labels (e.g. "High-pass" on Auto Filter), matched ' +
           'case-insensitively. Read the labels with live_get_device_params.',
       ),
     reset: z

@@ -33,7 +33,7 @@ import { ReferenceService } from '../adapter/reference-service.js';
 import type { V } from '../adapter/resolver.js';
 import { TEMPLATES, dialogUrl } from '../webviews/index.js';
 import { dispatchValidatedModal, validateScaleLockModal } from './modal-validation.js';
-import { runCommand } from './support.js';
+import { logNoteRewrites, runCommand } from './support.js';
 
 /** The command id Live invokes; also the context-menu action's target. */
 const COMMAND_ID = 'loophole.scalelock.run';
@@ -107,7 +107,8 @@ async function handle(
     await api.ui.showModalDialog(url, DIALOG_WIDTH, DIALOG_HEIGHT),
     validateScaleLockModal,
     async (mode) => {
-      await runScaleLock(bridge, { clipIds, mode });
+      const result = await runScaleLock(bridge, { clipIds, mode });
+      logNoteRewrites('Lock to Scale', result);
     },
   );
 }

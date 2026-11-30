@@ -39,7 +39,7 @@ const ParamSpec = z
       .min(1)
       .optional()
       .describe(
-        'A label of a quantized parameter, for example "Highpass"; give value or label, not both',
+        'A label of a quantized parameter, for example "High-pass" (Auto Filter in Live 12.4.25); give value or label, not both',
       ),
   })
   .strict();

@@ -196,6 +196,11 @@ Use a disposable Set and save a separate copy before destructive cases.
   Simpler and after the rack, Live shows the pad at that dB, a misspelt parameter name comes
   back in `notWritten` with the rest written, and the progress dialog closes by itself. Record
   the undo steps for the whole build and for the values alone (one is expected for the values).
+- Dropped note writes: write random notes to one clip with `live_set_notes` many times (100 or
+  more), reading the clip with `live_get_notes` after each call. Every read must show the notes
+  just written. Count the calls whose result has `noteRewrites`, and for one of them confirm the
+  undo history holds one extra step. Check `ExtensionHost.txt` after a Humanize or Lock to Scale
+  from the clip menu for a "Live kept the old notes" line when a rewrite happened.
 - Gain Stage Doctor: use audio plus silent tracks. Confirm analysis is read-only, the review shows
   measurements and marks silence, cancel writes nothing, and explicit Apply skips silent rows.
   Submit a stale, out-of-range, or non-finite reviewed plan through a controlled harness and

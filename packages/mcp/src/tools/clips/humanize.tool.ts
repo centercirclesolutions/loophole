@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { type HumanizeOpts, runHumanize } from '@othmanadi/loophole-core';
 
 import { defineTool } from '../registry.js';
+import { noteRewriteFieldsOf, noteRewriteText } from '../../result/note-rewrites.js';
 import { ok } from '../../result/ok.js';
 import { ClipReference } from '../../schemas/primitives.js';
 
@@ -92,10 +93,12 @@ export const humanizeTool = defineTool({
     'lengths by up to 50%·s. Swing w delays every note on an odd grid cell by w/2 of a cell. living also ' +
     'writes a probability between 1 and 1 - 0.3·s and a velocity range up to 16·s. Running it again moves ' +
     'the notes again from where they are. Every clip reference is read first, so a stale or ' +
-    'non-MIDI clip changes nothing. All clips are then written in one transaction, which is expected to be ' +
-    'one undo step (not verified in Live). The draws are seeded: pass the returned seed again on the same ' +
-    'notes to get the same result, or a new one for another variation. Returns clipCount, noteCount and ' +
-    'the seed. Read the result with live_get_notes.',
+    'non-MIDI clip changes nothing. All clips are then written in one transaction, one undo step in Live ' +
+    '12.4.25. Each clip is read back afterwards: Live sometimes keeps the old notes without an error, and ' +
+    'such a clip is written again by itself (one more undo step each, reported as noteRewrites and ' +
+    'extraUndoSteps); if it still keeps them, the call fails. The draws are seeded: pass the returned seed ' +
+    'again on the same notes to get the same result, or a new one for another variation. Returns ' +
+    'clipCount, noteCount and the seed. Read the result with live_get_notes.',
   inputSchema,
   annotations: {
     readOnlyHint: false,
@@ -118,9 +121,11 @@ export const humanizeTool = defineTool({
     };
     // Strength 0 or no notes would change nothing; skip the write so no undo step is added.
     const written = opts.strength > 0 && noteCount > 0;
-    if (written) {
-      await runHumanize(bridge, { clipIds: args.clipIds, opts }, seededRandom(seed));
-    }
+    const rewrites = written
+      ? noteRewriteFieldsOf(
+          await runHumanize(bridge, { clipIds: args.clipIds, opts }, seededRandom(seed)),
+        )
+      : {};
     const clipCount = args.clipIds.length;
     const data = {
       clipCount,
@@ -133,11 +138,13 @@ export const humanizeTool = defineTool({
       velocity: opts.doVelocity,
       duration: opts.doDuration,
       living: opts.living ?? false,
+      ...rewrites,
     };
     return ok(
       data,
       written
-        ? `Humanized ${String(noteCount)} note(s) in ${String(clipCount)} clip(s) (seed ${String(seed)}).`
+        ? `Humanized ${String(noteCount)} note(s) in ${String(clipCount)} clip(s) (seed ${String(seed)}).` +
+            noteRewriteText(rewrites)
         : `Nothing to change (${opts.strength === 0 ? 'strength 0' : 'no notes'}); nothing was written.`,
     );
   },

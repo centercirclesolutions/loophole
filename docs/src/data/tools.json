@@ -49,7 +49,7 @@
   {
     "name": "live_batch",
     "title": "Apply several edits in one transaction",
-    "description": "Apply up to 64 edits in one transaction, in order. Each op is { op, ...the same fields as the single tool }: set_param (live_set_param: paramId plus one of value, label, reset), set_tempo (bpm), set_track_props (trackId, props), set_notes (clipId, notes), set_mixer (live_set_mixer: trackId plus volume, panning, sends), set_clip_props (clipId, props), rename_scene (sceneId, name), rename_cue_point (cuePointId, name) and delete_clip (clipId, destructive). Ops that create objects (tracks, clips, scenes, devices) are not allowed. Undo: two set_param edits in one batch were one undo step in Live; other op types are not verified, and Live records each track property written by set_track_props as its own undo step (proven for a single call), so a batch containing set_track_props can need several undos. Every op is validated before anything is written, so one bad op fails the whole batch with no change and the error names the op index (zero-based: the first op is index 0). A clip cannot be deleted twice in a batch, nor written to by another op of the same batch. If Live itself rejects a write after validation, the batch may be partly applied. Returns { applied, results } in op order.",
+    "description": "Apply up to 64 edits in one transaction, in order. Each op is { op, ...the same fields as the single tool }: set_param (live_set_param: paramId plus one of value, label, reset), set_tempo (bpm), set_track_props (trackId, props), set_notes (clipId, notes), set_mixer (live_set_mixer: trackId plus volume, panning, sends), set_clip_props (clipId, props), rename_scene (sceneId, name), rename_cue_point (cuePointId, name) and delete_clip (clipId, destructive). Ops that create objects (tracks, clips, scenes, devices) are not allowed. Undo: two set_param edits in one batch were one undo step in Live; other op types are not verified, and Live records each track property written by set_track_props as its own undo step (proven for a single call), so a batch containing set_track_props can need several undos. Every op is validated before anything is written, so one bad op fails the whole batch with no change and the error names the op index (zero-based: the first op is index 0). A clip cannot be deleted twice in a batch, nor written to by another op of the same batch. If Live itself rejects a write after validation, the batch may be partly applied. Each set_notes clip is read back after the batch: Live 12.4.25 sometimes keeps the old notes without an error, and such a clip is written again by itself (one more undo step each, reported as noteRewrites and extraUndoSteps); if it still keeps them, the call fails with the rest of the batch applied. Returns { applied, results } in op order.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -550,7 +550,7 @@
                             "type": "number"
                           },
                           "label": {
-                            "description": "A label of a quantized parameter, for example \"Highpass\"; give value or label, not both",
+                            "description": "A label of a quantized parameter, for example \"High-pass\" (Auto Filter in Live 12.4.25); give value or label, not both",
                             "type": "string",
                             "minLength": 1
                           }
@@ -614,7 +614,7 @@
                       "type": "number"
                     },
                     "label": {
-                      "description": "A label of a quantized parameter, for example \"Highpass\"; give value or label, not both",
+                      "description": "A label of a quantized parameter, for example \"High-pass\" (Auto Filter in Live 12.4.25); give value or label, not both",
                       "type": "string",
                       "minLength": 1
                     }
@@ -1687,7 +1687,7 @@
   {
     "name": "live_humanize",
     "title": "Humanize",
-    "description": "Humanize the notes of one or more MIDI clips, as the \"Humanize…\" clip menu command does. At strength s, start times move by up to s grid cells either way (the grid is the Set's grid setting; None counts as one beat; no note moves before 0), velocities by up to 64·s (kept within 1 to 127) and, with duration, lengths by up to 50%·s. Swing w delays every note on an odd grid cell by w/2 of a cell. living also writes a probability between 1 and 1 - 0.3·s and a velocity range up to 16·s. Running it again moves the notes again from where they are. Every clip reference is read first, so a stale or non-MIDI clip changes nothing. All clips are then written in one transaction, which is expected to be one undo step (not verified in Live). The draws are seeded: pass the returned seed again on the same notes to get the same result, or a new one for another variation. Returns clipCount, noteCount and the seed. Read the result with live_get_notes.",
+    "description": "Humanize the notes of one or more MIDI clips, as the \"Humanize…\" clip menu command does. At strength s, start times move by up to s grid cells either way (the grid is the Set's grid setting; None counts as one beat; no note moves before 0), velocities by up to 64·s (kept within 1 to 127) and, with duration, lengths by up to 50%·s. Swing w delays every note on an odd grid cell by w/2 of a cell. living also writes a probability between 1 and 1 - 0.3·s and a velocity range up to 16·s. Running it again moves the notes again from where they are. Every clip reference is read first, so a stale or non-MIDI clip changes nothing. All clips are then written in one transaction, one undo step in Live 12.4.25. Each clip is read back afterwards: Live sometimes keeps the old notes without an error, and such a clip is written again by itself (one more undo step each, reported as noteRewrites and extraUndoSteps); if it still keeps them, the call fails. The draws are seeded: pass the returned seed again on the same notes to get the same result, or a new one for another variation. Returns clipCount, noteCount and the seed. Read the result with live_get_notes.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2063,7 +2063,7 @@
   {
     "name": "live_lock_to_scale",
     "title": "Lock to scale",
-    "description": "Move every off-scale note of one or more MIDI clips onto the Set's scale, as the \"Lock to Scale…\" clip menu command does. The scale is the root and scale the Set already has (also when Scale Mode is off, reported as scaleMode); change it in Live first to lock to another key. Only pitches change. Every clip reference is read first, so a stale or non-MIDI clip changes nothing; when no note is off the scale, nothing is written. Otherwise all clips are written in one transaction, which is expected to be one undo step (not verified in Live). dryRun counts the notes that would move without writing. Returns movedCount, noteCount and the scale used.",
+    "description": "Move every off-scale note of one or more MIDI clips onto the Set's scale, as the \"Lock to Scale…\" clip menu command does. The scale is the root and scale the Set already has (also when Scale Mode is off, reported as scaleMode); change it in Live first to lock to another key. Only pitches change. Every clip reference is read first, so a stale or non-MIDI clip changes nothing; when no note is off the scale, nothing is written. Otherwise all clips are written in one transaction, one undo step in Live 12.4.25. Each clip is read back afterwards: Live sometimes keeps the old notes without an error, and such a clip is written again by itself (one more undo step each, reported as noteRewrites and extraUndoSteps); if it still keeps them, the call fails. dryRun counts the notes that would move without writing. Returns movedCount, noteCount and the scale used.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2489,7 +2489,7 @@
   {
     "name": "live_set_notes",
     "title": "Set notes",
-    "description": "Replace ALL MIDI notes in one clip reference with the given array (whole-array assign-back: read with live_get_notes, transform, write back). One undo step. Pitch and velocity are clamped to 0-127. The clip reference must be a MIDI clip, Session or Arrangement. Returns the clip reference, name, and resulting note count.",
+    "description": "Replace ALL MIDI notes in one clip reference with the given array (whole-array assign-back: read with live_get_notes, transform, write back). One undo step. Pitch and velocity are clamped to 0-127; Live refuses a velocity below 1. The clip reference must be a MIDI clip, Session or Arrangement. The clip is read back after the write: Live 12.4.25 sometimes keeps the old notes without an error, and then the notes are written again (up to 2 more times, one more undo step each, reported as noteRewrites and extraUndoSteps). If they still do not land, the call fails. Returns the clip reference, name, and resulting note count.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2592,7 +2592,7 @@
           "type": "number"
         },
         "label": {
-          "description": "For a quantized parameter: one of its valueItems labels (e.g. \"Highpass\"), matched case-insensitively. Read the labels with live_get_device_params.",
+          "description": "For a quantized parameter: one of its valueItems labels (e.g. \"High-pass\" on Auto Filter), matched case-insensitively. Read the labels with live_get_device_params.",
           "type": "string",
           "minLength": 1
         },

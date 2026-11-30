@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { type Scale, runScaleLock, snapToScale } from '@othmanadi/loophole-core';
 
 import { defineTool } from '../registry.js';
+import { noteRewriteFieldsOf, noteRewriteText } from '../../result/note-rewrites.js';
 import { ok } from '../../result/ok.js';
 import { ClipList } from './humanize.tool.js';
 
@@ -40,9 +41,11 @@ export const lockToScaleTool = defineTool({
     'menu command does. The scale is the root and scale the Set already has (also when Scale Mode is off, ' +
     'reported as scaleMode); change it in Live first to lock to another key. Only pitches change. Every clip ' +
     'reference is read first, so a stale or non-MIDI clip changes nothing; when no note is off the scale, ' +
-    'nothing is written. Otherwise all clips are written in one transaction, which is expected to be one ' +
-    'undo step (not verified in Live). dryRun counts the notes that would move without writing. Returns ' +
-    'movedCount, noteCount and the scale used.',
+    'nothing is written. Otherwise all clips are written in one transaction, one undo step in Live 12.4.25. ' +
+    'Each clip is read back afterwards: Live sometimes keeps the old notes without an error, and such a ' +
+    'clip is written again by itself (one more undo step each, reported as noteRewrites and ' +
+    'extraUndoSteps); if it still keeps them, the call fails. dryRun counts the notes that would move ' +
+    'without writing. Returns movedCount, noteCount and the scale used.',
   inputSchema,
   annotations: {
     readOnlyHint: false,
@@ -84,10 +87,12 @@ export const lockToScaleTool = defineTool({
         `Every note is already in ${scaleInfo.label}; nothing was written.`,
       );
     }
-    const { movedCount } = await runScaleLock(bridge, { clipIds: args.clipIds, mode });
+    const result = await runScaleLock(bridge, { clipIds: args.clipIds, mode });
+    const rewrites = noteRewriteFieldsOf(result);
     return ok(
-      { ...base, dryRun: false, movedCount, written: true },
-      `Moved ${String(movedCount)} of ${String(noteCount)} note(s) onto ${scaleInfo.label}.`,
+      { ...base, dryRun: false, movedCount: result.movedCount, written: true, ...rewrites },
+      `Moved ${String(result.movedCount)} of ${String(noteCount)} note(s) onto ${scaleInfo.label}.` +
+        noteRewriteText(rewrites),
     );
   },
 });

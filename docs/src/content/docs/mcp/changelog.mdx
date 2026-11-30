@@ -20,7 +20,7 @@ Do not infer a package, CLI, `.ablx`, deployment, or release from this source pa
 
 - The Loophole Bridge MCP server: 55 tools over tracks, clips, notes, devices,
   the mixer (return and main tracks included), scenes, cue points, the Arrangement,
-  the song, take lanes, a pre-FX render, the extension's environment, and the user's last "Send to Loophole" selection (including a Drum Rack or a Simpler), plus read-only resources and recipe prompts. Humanize and Lock to Scale are tools as well as clip commands, and a whole drum setup (kit, effects, values, pad levels) is one call. Slow tools run inside Live's progress dialog.
+  the song, take lanes, a pre-FX render, the extension's environment, and the user's last "Send to Loophole" selection (including a Drum Rack or a Simpler), plus read-only resources and recipe prompts. Humanize and Lock to Scale are tools as well as clip commands, and a whole drum setup (kit, effects, values, pad levels) is one call. Slow tools run inside Live's progress dialog. Every note write is read back, and a clip Live left with its old notes is written again.
 - The `LiveBridge` port and its in-memory `FakeLiveBridge`, so the same server
   code runs in CI and in Live.
 - Five extensions in the Loophole Kit: Scale Lock, Humanize, Gain Stage Doctor,

@@ -51,3 +51,19 @@ export async function runCommand(label: string, body: () => Promise<void>): Prom
     console.error(`[loophole] ${label} failed:`, error);
   }
 }
+
+/**
+ * Log, to `ExtensionHost.txt`, that a command had to write clips again because Live
+ * kept their old notes (core's `confirmNoteWrites`). Silent when every write landed.
+ */
+export function logNoteRewrites(
+  label: string,
+  result: { readonly noteRewrites?: readonly unknown[]; readonly extraUndoSteps?: number },
+): void {
+  const clips = result.noteRewrites?.length ?? 0;
+  if (clips === 0) return;
+  console.error(
+    `[loophole] ${label}: Live kept the old notes in ${String(clips)} clip(s); they were ` +
+      `written again (${String(result.extraUndoSteps ?? 0)} extra undo step(s)).`,
+  );
+}

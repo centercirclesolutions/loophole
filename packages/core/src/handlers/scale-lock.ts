@@ -26,6 +26,12 @@ import type { NoteDTO, Scale, SnapMode } from '../dtos.js';
 import type { ClipId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { snapToScale } from '../transforms/scale.js';
+import {
+  type NoteRewrite,
+  type NoteWrite,
+  confirmNoteWrites,
+  noteRewriteFields,
+} from './note-writes.js';
 
 /** Arguments for {@link runScaleLock}: the clips to snap and the snap direction. */
 export interface ScaleLockArgs {
@@ -39,6 +45,10 @@ export interface ScaleLockArgs {
 export interface ScaleLockResult {
   /** Total notes that changed pitch, summed over every clip. */
   readonly movedCount: number;
+  /** The clips Live left with their old notes, which were written again. Absent when none. */
+  readonly noteRewrites?: readonly NoteRewrite[];
+  /** The undo steps those rewrites added. Absent when none. */
+  readonly extraUndoSteps?: number;
 }
 
 /**
@@ -49,9 +59,13 @@ export interface ScaleLockResult {
  * it snaps to whatever scale the Set already has). Wraps all clip writes in a single
  * {@link LiveBridge.transaction} so one run is one undo across every clip.
  *
+ * After the transaction every clip is read back through {@link confirmNoteWrites}, and a
+ * clip Live left with its old notes is written again by itself (one more undo step each).
+ *
  * @throws BridgeError `STALE_REFERENCE` if a clip id is unknown/deleted, `WRONG_TYPE`
  *   if a clip id is not a MIDI clip (both surfaced by {@link LiveBridge.getNotes} /
- *   {@link LiveBridge.setNotes} from inside the transaction, which then rolls back).
+ *   {@link LiveBridge.setNotes} from inside the transaction, which then rolls back), or
+ *   `SDK_REJECTED` if a clip still kept its old notes after the rewrites.
  */
 export async function runScaleLock(
   bridge: LiveBridge,
@@ -66,6 +80,7 @@ export async function runScaleLock(
   const scale: Scale = { root: overview.rootNote, intervals: overview.scaleIntervals };
 
   let movedCount = 0;
+  const writes: NoteWrite[] = [];
   await bridge.transaction(() =>
     Promise.all(
       args.clipIds.map((id) => {
@@ -74,10 +89,14 @@ export async function runScaleLock(
         const current: readonly NoteDTO[] = bridge.getNotes(id);
         const result = snapToScale(current, scale, args.mode);
         movedCount += result.movedCount;
+        writes.push({ clipId: id, notes: result.notes });
         return bridge.setNotes(id, result.notes);
       }),
     ),
   );
+  // Live sometimes drops a notes write without an error: read each clip back and write
+  // again any clip that kept its old notes (each rewrite is one more undo step).
+  const check = await confirmNoteWrites(bridge, writes);
 
-  return { movedCount };
+  return { movedCount, ...noteRewriteFields(check) };
 }

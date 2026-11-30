@@ -306,7 +306,17 @@ export type { ScaleLockArgs, ScaleLockResult } from './handlers/scale-lock.js';
 
 // Humanize / Groove Sculptor. `runHumanize` threads an INJECTED rng through.
 export { runHumanize } from './handlers/humanize.js';
-export type { HumanizeArgs } from './handlers/humanize.js';
+export type { HumanizeArgs, HumanizeResult } from './handlers/humanize.js';
+
+// Read-back check for note writes (Live sometimes drops one without an error).
+export {
+  MAX_NOTE_REWRITES,
+  NO_NOTE_REWRITES,
+  confirmNoteWrites,
+  noteRewriteFields,
+  sameNotes,
+} from './handlers/note-writes.js';
+export type { NoteRewrite, NoteWrite, NoteWriteCheck } from './handlers/note-writes.js';
 
 // Gain Stage Doctor. Analysis is read-only; applying a reviewed plan is explicit.
 export { analyzeGainStageDoctor, applyGainStageDoctor } from './handlers/gain-stage-doctor.js';

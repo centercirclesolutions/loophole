@@ -19,6 +19,7 @@ import type {
 } from '../dtos.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { cropMidiNotesForPlacement, planArrangement } from '../transforms/arrangement.js';
+import { type NoteRewrite, confirmNoteWrites, noteRewriteFields } from './note-writes.js';
 
 export interface SessionToSongResult {
   readonly placementCount: number;
@@ -29,6 +30,10 @@ export interface SessionToSongResult {
    * point name) may each be their own step in Live, which is unverified.
    */
   readonly undoStepCount: 0 | 2 | 3;
+  /** New MIDI clips Live left without their notes, which were written again. Absent when none. */
+  readonly noteRewrites?: readonly NoteRewrite[];
+  /** The undo steps those rewrites added, on top of `undoStepCount`. Absent when none. */
+  readonly extraUndoSteps?: number;
 }
 
 export interface SessionToSongArgs {
@@ -404,9 +409,21 @@ export async function runSessionToSong(
       error,
     );
   }
+  // Live sometimes drops a notes write without an error: read each new MIDI clip back and
+  // write again any clip that did not take its notes (one more undo step each).
+  const check = await confirmNoteWrites(
+    bridge,
+    prepared.flatMap((placement, index) => {
+      const created = phaseOne.placements[index];
+      return placement.notes === undefined || created === undefined
+        ? []
+        : [{ clipId: created.id, notes: placement.notes }];
+    }),
+  );
   return {
     placementCount: plan.placements.length,
     cuePointCount: plan.cuePoints.length,
     undoStepCount: didClear ? 3 : 2,
+    ...noteRewriteFields(check),
   };
 }

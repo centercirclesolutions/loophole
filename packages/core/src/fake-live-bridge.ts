@@ -753,6 +753,10 @@ export class FakeLiveBridge implements LiveBridge {
   #openProgressDialogs = 0;
   #mostOpenProgressDialogs = 0;
   #cancelAfterUpdates: number | null = null;
+  /** Note writes still to drop, and the clips they apply to (null: any clip). */
+  #noteWritesToDrop = 0;
+  #dropNotesOn: ReadonlySet<ClipId> | null = null;
+  #droppedNoteWrites = 0;
   readonly #progress = new ProgressRunner((title, options, callback) =>
     this.#showProgressDialog(title, options, callback),
   );
@@ -1679,6 +1683,21 @@ export class FakeLiveBridge implements LiveBridge {
     this.#progressMode = mode;
   }
 
+  /**
+   * Test hook: the next `count` note writes (to one of `clipIds`, or to any clip) resolve
+   * as if they landed but leave the clip's notes as they were, the way Live 12.4.25b2
+   * sometimes does. Each still costs its undo step and reports the clip's old count.
+   */
+  dropNoteWrites(count: number, clipIds?: readonly ClipId[]): void {
+    this.#noteWritesToDrop = count;
+    this.#dropNotesOn = clipIds === undefined ? null : new Set(clipIds);
+  }
+
+  /** How many note writes {@link FakeLiveBridge.dropNoteWrites} has dropped so far. */
+  get droppedNoteWrites(): number {
+    return this.#droppedNoteWrites;
+  }
+
   /** Test hook: the user cancels the dialog once it has received this many updates. */
   cancelProgressAfterUpdates(count: number | null): void {
     this.#cancelAfterUpdates = count;
@@ -2113,8 +2132,15 @@ export class FakeLiveBridge implements LiveBridge {
       if (!clip.isMidi) {
         throw wrongType(id, 'MIDI clip');
       }
+      const replacement = notes.map(noteFromDTO);
+      if (this.#noteWritesToDrop > 0 && (this.#dropNotesOn?.has(id) ?? true)) {
+        // Live accepted the write and kept the old notes (see dropNoteWrites).
+        this.#noteWritesToDrop -= 1;
+        this.#droppedNoteWrites += 1;
+        return { id, name: clip.name, count: clip.notes.length };
+      }
       // Replace wholesale (assign-back), clamping pitch/velocity like Live does.
-      clip.notes = notes.map(noteFromDTO);
+      clip.notes = replacement;
       return { id, name: clip.name, count: clip.notes.length };
     });
   }

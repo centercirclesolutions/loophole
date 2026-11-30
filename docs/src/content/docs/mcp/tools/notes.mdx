@@ -19,6 +19,13 @@ draws are seeded and the seed is returned, so the same seed on the same notes re
 result. `live_lock_to_scale` moves every off-scale note onto the scale the Set already
 has (nearest, up or down; a tie goes up), or counts them with `dryRun`. Both read every
 clip reference first, so a stale or audio clip changes nothing, and both write all clips
-in one transaction. That is expected to be one undo step in Live; it is not verified yet.
+in one transaction, which was one undo step in Live 12.4.25.
+
+Every tool that writes notes reads the clip back afterwards. Live 12.4.25 sometimes keeps
+a clip's old notes without an error; when that happens, the clip is written again by itself,
+up to twice, and the result lists it in `noteRewrites` with the extra undo steps in
+`extraUndoSteps`. A clip that still keeps its old notes makes the call fail and names the
+clip. This covers `live_set_notes`, `set_notes` in `live_batch`, both tools above and the
+Kit's clip commands.
 
 <ToolCategory names={['live_get_notes', 'live_set_notes', 'live_humanize', 'live_lock_to_scale']} />
