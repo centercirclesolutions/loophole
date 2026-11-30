@@ -15,6 +15,20 @@ builds inside a wave. The same number is the MCP `serverInfo.version` and the `.
 These entries were written afterwards from the commit history; builds before 0.3.1 were all
 labelled 0.1.0 in the manifest.
 
+### 0.3.10 (2026-11-29)
+
+- Note writes are read back. Live 12.4.25b2 sometimes keeps a clip's old notes when they are
+  replaced, with no error and nothing in the log (seen at rates from about 1 write in 6 to none
+  in 90, cause unknown; writing the same notes again landed every time). `live_set_notes`,
+  `set_notes` in `live_batch`, `live_humanize`, `live_lock_to_scale` and the Humanize, Lock to
+  Scale and Session to Song commands now read every written clip back and write a clip that kept
+  its old notes again, by itself, up to twice. Each rewrite is one more undo step; the result
+  lists the clips in `noteRewrites` with `extraUndoSteps`, and the clip commands log a line to
+  `ExtensionHost.txt`. A clip that still keeps its old notes fails the call with `SDK_REJECTED`
+  and names the clip.
+- The label example in `live_set_param` and `live_build_drum_setup` is "High-pass", Live 12.4.25's
+  Auto Filter label.
+
 ### 0.3.9 (2026-11-29)
 
 - `live_humanize` and `live_lock_to_scale`: the Humanize and Lock to Scale clip commands as
