@@ -107,8 +107,8 @@ const client = new Client({ name: 'loophole-packed-artifact-smoke', version: '0.
 try {
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
   const result = await client.listTools();
-  if (result.tools.length !== 52) {
-    throw new Error(\`Expected 52 tools, received \${String(result.tools.length)}.\`);
+  if (result.tools.length !== 55) {
+    throw new Error(\`Expected 55 tools, received \${String(result.tools.length)}.\`);
   }
 } finally {
   await client.close();

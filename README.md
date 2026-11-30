@@ -46,7 +46,7 @@ A map of the repo, so a stranger finds anything in one hop. Each piece links to 
 | Piece               | Package / path                                                               | One-line purpose                                                                                                                                          | README                                                       |
 | ------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | **Core**            | [`packages/core`](packages/core) · `@othmanadi/loophole-core`                | The SDK-free heart: the `LiveBridge` port, DTOs, `FakeLiveBridge`, and pure transforms exercised without Live.                                            | [packages/core/README.md](packages/core/README.md)           |
-| **Bridge**          | [`packages/mcp`](packages/mcp) · `@othmanadi/ableton-mcp`                    | The SDK-free MCP library: `buildServer`, 52 deterministic tools, read-only resources, and queued mutations. It is not published and has no supported CLI. | [packages/mcp/README.md](packages/mcp/README.md)             |
+| **Bridge**          | [`packages/mcp`](packages/mcp) · `@othmanadi/ableton-mcp`                    | The SDK-free MCP library: `buildServer`, 55 deterministic tools, read-only resources, and queued mutations. It is not published and has no supported CLI. | [packages/mcp/README.md](packages/mcp/README.md)             |
 | **Kit (extension)** | [`packages/extension`](packages/extension) · `@othmanadi/loophole-extension` | The `.ablx` shell: the SDK adapter, `activate()`, five context-menu commands, and webviews. The only package that touches the SDK; private, never on npm. | [packages/extension/README.md](packages/extension/README.md) |
 | **Docs**            | [`docs/`](docs)                                                              | Standalone Astro Starlight site: install guides, the auto-generated tool reference, recipes, and a build-your-own track.                                  | [docs/README.md](docs/README.md)                             |
 | **Skill**           | [`skills/ableton-live`](skills/ableton-live)                                 | A thin developer-experience layer: `/doctor` checks, `/setup` merge-safe config output, and reusable Live-editing recipes.                                | [skills/ableton-live/SKILL.md](skills/ableton-live/SKILL.md) |
@@ -129,7 +129,7 @@ There is no published npm package or released `.ablx`, so install is from source
    pnpm -r test
    ```
 
-2. **Read the package READMEs** in the [map](#where-everything-lives) for the piece you care about: the [Bridge](packages/mcp/README.md) (the MCP server and its 52 tools), the [Kit](packages/extension/README.md) (the five extensions), or the [core](packages/core/README.md) (the SDK-free heart).
+2. **Read the package READMEs** in the [map](#where-everything-lives) for the piece you care about: the [Bridge](packages/mcp/README.md) (the MCP server and its 55 tools), the [Kit](packages/extension/README.md) (the five extensions), or the [core](packages/core/README.md) (the SDK-free heart).
 3. **Build the `.ablx` locally** if you have the SDK from Ableton's Beta Program: the local build and package steps are in the [Kit README](packages/extension/README.md). The SDK is a local-only prerequisite and never enters the tree.
 
 Source users with access to Ableton's beta SDK can package one `.ablx` locally, install it in Live's Settings, then merge the client block emitted by [`/setup`](skills/ableton-live/setup.md). The `.ablx` and Live-runtime checks are not verified by this repository's SDK-free CI. Follow every gate in the [E2E checklist](packages/extension/E2E_CHECKLIST.md).
@@ -150,7 +150,7 @@ npx skills add OthmanAdi/loophole --skill ableton-live
 loophole/
 ├─ packages/
 │  ├─ core/         @othmanadi/loophole-core        SDK-free heart: the LiveBridge port, DTOs, FakeLiveBridge, transforms
-│  ├─ mcp/          @othmanadi/ableton-mcp          the Loophole Bridge: MCP server, 52 tools, resources (public)
+│  ├─ mcp/          @othmanadi/ableton-mcp          the Loophole Bridge: MCP server, 55 tools, resources (public)
 │  └─ extension/    @othmanadi/loophole-extension   the Loophole Kit .ablx shell: SDK adapter + activate() + 5 commands (private)
 ├─ docs/            standalone Astro Starlight site: guides + auto-generated tool reference
 ├─ skills/

@@ -456,6 +456,97 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
       { label: 'a missing track', args: { pads: [{ note: 36, filePath: 'C:\\a.wav' }] } },
     ],
   },
+  live_build_drum_setup: {
+    valid: {
+      trackName: 'Drums',
+      pads: [
+        {
+          note: 36,
+          filePath: 'C:\\Kit\\kick.wav',
+          devices: [{ name: 'Compressor', params: [{ name: 'Threshold', value: 0.5 }] }],
+          volumeDb: -3,
+          panning: 0.1,
+        },
+      ],
+      trackDevices: [{ name: 'Reverb' }],
+    },
+    invalid: [
+      { label: 'no pads', args: { pads: [] } },
+      {
+        label: 'more than 8 devices on a pad',
+        args: {
+          pads: [
+            {
+              note: 36,
+              filePath: 'C:\\a.wav',
+              devices: Array.from({ length: 9 }, () => ({ name: 'Reverb' })),
+            },
+          ],
+        },
+        expectedPath: ['pads', 0, 'devices'],
+      },
+      {
+        label: 'a device with an empty name',
+        args: { pads: [{ note: 36, filePath: 'C:\\a.wav', devices: [{ name: '' }] }] },
+        expectedPath: ['pads', 0, 'devices', 0, 'name'],
+      },
+      {
+        label: 'a non-finite volumeDb',
+        args: { pads: [{ note: 36, filePath: 'C:\\a.wav', volumeDb: 'loud' }] },
+        expectedPath: ['pads', 0, 'volumeDb'],
+      },
+      {
+        label: 'an unknown key on a parameter',
+        args: {
+          pads: [
+            {
+              note: 36,
+              filePath: 'C:\\a.wav',
+              devices: [{ name: 'Compressor', params: [{ name: 'Threshold', db: -20 }] }],
+            },
+          ],
+        },
+      },
+      {
+        label: 'an empty track name',
+        args: { trackName: '', pads: [{ note: 36, filePath: 'C:\\a.wav' }] },
+      },
+    ],
+  },
+  live_humanize: {
+    valid: { clipIds: [CLIP_REFERENCE], strength: 0.5, swing: 0.2, seed: 42 },
+    invalid: [
+      { label: 'no clips', args: { clipIds: [] } },
+      {
+        label: 'a strength above 1',
+        args: { clipIds: [CLIP_REFERENCE], strength: 1.5 },
+        expectedPath: ['strength'],
+      },
+      {
+        label: 'a negative swing',
+        args: { clipIds: [CLIP_REFERENCE], swing: -0.1 },
+        expectedPath: ['swing'],
+      },
+      {
+        label: 'a fractional seed',
+        args: { clipIds: [CLIP_REFERENCE], seed: 1.5 },
+        expectedPath: ['seed'],
+      },
+      { label: 'the same clip twice', args: { clipIds: [CLIP_REFERENCE, CLIP_REFERENCE] } },
+    ],
+  },
+  live_lock_to_scale: {
+    valid: { clipIds: [CLIP_REFERENCE], mode: 'up', dryRun: true },
+    invalid: [
+      { label: 'no clips', args: { clipIds: [] } },
+      {
+        label: 'an unknown mode',
+        args: { clipIds: [CLIP_REFERENCE], mode: 'sideways' },
+        expectedPath: ['mode'],
+      },
+      { label: 'an unknown key (strict)', args: { clipIds: [CLIP_REFERENCE], key: 'F minor' } },
+    ],
+  },
   live_set_audio_warp: {
     valid: { clipId: CLIP_REFERENCE, warpMode: 'complex-pro' },
     invalid: [

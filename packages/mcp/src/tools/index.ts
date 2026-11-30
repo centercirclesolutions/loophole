@@ -18,6 +18,8 @@ import { createTrackTool } from './song/create-track.tool.js';
 import { listClipsTool } from './clips/list-clips.tool.js';
 import { getNotesTool } from './clips/get-notes.tool.js';
 import { setNotesTool } from './clips/set-notes.tool.js';
+import { humanizeTool } from './clips/humanize.tool.js';
+import { lockToScaleTool } from './clips/lock-to-scale.tool.js';
 import { createMidiClipTool } from './clips/create-midi-clip.tool.js';
 import { deleteClipTool } from './clips/delete-clip.tool.js';
 import { getClipTool } from './clips/get-clip.tool.js';
@@ -26,6 +28,7 @@ import { createArrangementAudioClipTool } from './audio/create-arrangement-audio
 import { createSessionAudioClipTool } from './audio/create-session-audio-clip.tool.js';
 import { loadSampleTool } from './audio/load-sample.tool.js';
 import { buildDrumKitTool } from './audio/build-drum-kit.tool.js';
+import { buildDrumSetupTool } from './audio/build-drum-setup.tool.js';
 import { importAudioTool } from './audio/import-audio.tool.js';
 import { setAudioWarpTool } from './audio/set-audio-warp.tool.js';
 import { createArrangementMidiClipTool } from './arrangement/create-arrangement-midi-clip.tool.js';
@@ -95,6 +98,8 @@ export function collectTools(): readonly ToolModule[] {
     setMixerTool,
     setChainMixerTool,
     setNotesTool,
+    humanizeTool,
+    lockToScaleTool,
     createTrackTool,
     duplicateTrackTool,
     deleteTrackTool,
@@ -117,6 +122,7 @@ export function collectTools(): readonly ToolModule[] {
     setAudioWarpTool,
     loadSampleTool,
     buildDrumKitTool,
+    buildDrumSetupTool,
     clearArrangementRangeTool,
     deleteClipTool,
     setClipPropsTool,

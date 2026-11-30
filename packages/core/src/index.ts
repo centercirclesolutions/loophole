@@ -262,6 +262,20 @@ export type { ClearRangeResult, DeleteClipResult } from './handlers/arrangement.
 export { runCreateArrangementAudioClip, runCreateSessionAudioClip } from './handlers/audio.js';
 export type { AudioClipCreation } from './handlers/audio.js';
 
+// Drum setup: a kit with devices, parameter values and pad levels in one call.
+export { MAX_SETUP_DEVICES, MAX_SETUP_PARAMS, runBuildDrumSetup } from './handlers/drum-setup.js';
+export type {
+  BuildDrumSetupArgs,
+  DrumSetupResult,
+  SetupDeviceResult,
+  SetupDeviceSpec,
+  SetupNotWritten,
+  SetupPadResult,
+  SetupPadSpec,
+  SetupParamSpec,
+  SetupValueResult,
+} from './handlers/drum-setup.js';
+
 // Drum kit building.
 export { assertValidDrumPads, MAX_DRUM_PADS, runBuildDrumKit } from './handlers/drum-kit.js';
 export type {
@@ -292,7 +306,17 @@ export type { ScaleLockArgs, ScaleLockResult } from './handlers/scale-lock.js';
 
 // Humanize / Groove Sculptor. `runHumanize` threads an INJECTED rng through.
 export { runHumanize } from './handlers/humanize.js';
-export type { HumanizeArgs } from './handlers/humanize.js';
+export type { HumanizeArgs, HumanizeResult } from './handlers/humanize.js';
+
+// Read-back check for note writes (Live sometimes drops one without an error).
+export {
+  MAX_NOTE_REWRITES,
+  NO_NOTE_REWRITES,
+  confirmNoteWrites,
+  noteRewriteFields,
+  sameNotes,
+} from './handlers/note-writes.js';
+export type { NoteRewrite, NoteWrite, NoteWriteCheck } from './handlers/note-writes.js';
 
 // Gain Stage Doctor. Analysis is read-only; applying a reviewed plan is explicit.
 export { analyzeGainStageDoctor, applyGainStageDoctor } from './handlers/gain-stage-doctor.js';

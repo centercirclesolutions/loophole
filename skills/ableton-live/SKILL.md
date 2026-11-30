@@ -47,6 +47,7 @@ The recipes reference only these registered MCP tools. No recipe invents a tool.
 | `live_set_tempo`         | write         | set the Set tempo in BPM                                              |
 | `live_set_track_props`   | write         | set a track's name, mute, solo, or arm in one serialized mutation     |
 | `live_set_notes`         | write         | replace all MIDI notes in one clip in one serialized mutation         |
+| `live_humanize`          | write         | run the Humanize transform on one or more MIDI clips, seeded          |
 | `live_create_track`      | write         | create one empty MIDI or audio track                                  |
 | `live_create_midi_clip`  | write         | create an empty MIDI clip in a session clip slot                      |
 | `live_set_param`         | write         | set one device parameter using its returned opaque session reference  |

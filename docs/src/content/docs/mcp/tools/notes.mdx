@@ -1,14 +1,31 @@
 ---
 title: Note tools
-description: Read all MIDI notes from a clip and replace them in one bounded mutation.
+description: Read and replace MIDI notes, and run Humanize and Lock to Scale on clips.
 ---
 
 import ToolCategory from '../../../../components/ToolCategory.astro';
 
 The MIDI workhorses. `live_get_notes` reads a clip's notes as plain note
 objects; `live_set_notes` replaces the whole note array in one mutation. The
-read-then-transform-then-write pattern is how humanize, quantize, and write-a-melody
-all work. A huge clip returns a summary plus the first notes rather than a silent
-partial dump.
+read-then-transform-then-write pattern is how quantize and write-a-melody work, and
+how any transform of your own works. A huge clip returns a summary plus the first
+notes rather than a silent partial dump.
 
-<ToolCategory names={['live_get_notes', 'live_set_notes']} />
+Two of the Kit's clip commands are tools as well, so the notes never pass through the
+conversation. `live_humanize` runs the Humanize transform on one or more clips: start
+times move by up to `strength` grid cells (the Set's grid setting), velocities by up to
+64 times `strength`, and optionally lengths, swing and a "living" probability. The random
+draws are seeded and the seed is returned, so the same seed on the same notes repeats a
+result. `live_lock_to_scale` moves every off-scale note onto the scale the Set already
+has (nearest, up or down; a tie goes up), or counts them with `dryRun`. Both read every
+clip reference first, so a stale or audio clip changes nothing, and both write all clips
+in one transaction, which was one undo step in Live 12.4.25.
+
+Every tool that writes notes reads the clip back afterwards. Live 12.4.25 sometimes keeps
+a clip's old notes without an error; when that happens, the clip is written again by itself,
+up to twice, and the result lists it in `noteRewrites` with the extra undo steps in
+`extraUndoSteps`. A clip that still keeps its old notes makes the call fail and names the
+clip. This covers `live_set_notes`, `set_notes` in `live_batch`, both tools above and the
+Kit's clip commands.
+
+<ToolCategory names={['live_get_notes', 'live_set_notes', 'live_humanize', 'live_lock_to_scale']} />
