@@ -15,6 +15,12 @@ builds inside a wave. The same number is the MCP `serverInfo.version` and the `.
 These entries were written afterwards from the commit history; builds before 0.3.1 were all
 labelled 0.1.0 in the manifest.
 
+### 0.3.11 (2026-12-18)
+
+- Built with Extensions SDK 1.0.0-beta.2 instead of beta.1. No Loophole behaviour changes. With
+  beta.2, scene time signatures come through as numbers where beta.1 gave BigInt; the scene
+  converter already accepted both, and the code comments now say which SDK did what.
+
 ### 0.3.10 (2026-11-29)
 
 - Note writes are read back. Live 12.4.25b2 sometimes keeps a clip's old notes when they are

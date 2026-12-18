@@ -398,9 +398,10 @@ export async function mixerInfo(mixer: TrackMixer<V>): Promise<MixerInfo> {
 
 /**
  * Map a live {@link Scene} to a {@link SceneInfo}. All getters are sync. Proven in Live
- * 12.4.25: `tempo` is -1 for a scene without a tempo of its own, and the signature members
- * arrive as BigInt (-1n when unset) although the typings say `number`. The conversion lives
- * in core ({@link sceneInfoFromSdk}) so the fake exercises the same code.
+ * 12.4.25: `tempo` is -1 for a scene without a tempo of its own, and with SDK 1.0.0-beta.1 the
+ * signature members arrived as BigInt (-1n when unset) although the typings say `number`
+ * (SDK 1.0.0-beta.2 returns numbers). The conversion lives in core ({@link sceneInfoFromSdk})
+ * so the fake exercises the same code.
  */
 export function sceneInfo(scene: Scene<V>, id: SceneId): SceneInfo {
   return sceneInfoFromSdk(

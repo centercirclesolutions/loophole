@@ -3183,9 +3183,10 @@ export class FakeLiveBridge implements LiveBridge {
   }
 
   #sceneInfo(scene: SceneModel): SceneInfo {
-    // Shaped like the SDK getters in Live 12.4.25: tempo is -1 for a scene with no tempo of
-    // its own, and the signature members are BigInt (-1n when unset). The core converter is
-    // the same one the real adapter uses.
+    // Shaped like the SDK 1.0.0-beta.1 getters in Live 12.4.25: tempo is -1 for a scene with
+    // no tempo of its own, and the signature members are BigInt (-1n when unset). SDK beta.2
+    // returns numbers there; BigInt stays here so the converter keeps a test. The core
+    // converter is the same one the real adapter uses.
     return sceneInfoFromSdk(
       this.#referenceFor('scene', scene),
       scene.name,
