@@ -13,4 +13,9 @@ runs: its temp directory (a sanctioned scratch folder for a file you generate be
 its storage directory, and Live's UI language. Each is `null` when Live reports none. It never
 reports the host's user id.
 
-<ToolCategory names={['live_get_song_overview', 'live_get_environment', 'live_set_tempo']} />
+`live_get_set_report` reads the whole Set at once: every track with its group, fader, clip counts and
+devices, plus things worth a look, such as a plug-in that shows almost no parameters until you use its
+Configure button, a MIDI clip without notes, or an empty track. It writes nothing. Levels are fader
+settings, not measured loudness.
+
+<ToolCategory names={['live_get_song_overview', 'live_get_set_report', 'live_get_environment', 'live_set_tempo']} />

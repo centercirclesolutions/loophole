@@ -374,3 +374,12 @@ export type {
 // Set Janitor.
 export { readSetForJanitor, runSetJanitor } from './handlers/set-janitor.js';
 export type { SetJanitorArgs, SetJanitorResult } from './handlers/set-janitor.js';
+
+// Set report.
+export { readSetReport } from './handlers/set-report.js';
+export type {
+  SetReport,
+  SetReportClip,
+  SetReportDevice,
+  SetReportTrack,
+} from './handlers/set-report.js';

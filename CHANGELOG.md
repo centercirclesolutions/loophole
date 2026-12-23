@@ -15,6 +15,14 @@ builds inside a wave. The same number is the MCP `serverInfo.version` and the `.
 These entries were written afterwards from the commit history; builds before 0.3.1 were all
 labelled 0.1.0 in the manifest.
 
+### 0.3.14 (2026-12-23)
+
+- `live_get_set_report`: the whole Set in one read. Song facts, every track with its group, fader,
+  clip counts and devices, and findings: devices showing almost no parameters (usually a plug-in that
+  needs Configure), Simplers without a sample, MIDI clips without notes, and what
+  `live_clean_up_set` would list. It reads only. Levels are fader settings, and the SDK gives no CPU
+  load. 59 tools.
+
 ### 0.3.13 (2026-12-23)
 
 - Session to Song, as a tool and as the menu command, failed on every clip without a name, which is
