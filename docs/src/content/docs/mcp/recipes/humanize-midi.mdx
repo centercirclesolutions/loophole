@@ -16,6 +16,11 @@ two feels. It edits MIDI notes only.
 
 ## The tool calls
 
+The quickest path is `live_humanize`: it runs the Humanize extension's own
+transform on the bridge, on one or more clips at once, with a seed that repeats a
+result. Find the clip with `live_find_track` and `live_list_clips`, then call
+`live_humanize` with its reference. For a transform of your own:
+
 1. `live_find_track` to resolve the track by name, then `live_list_clips` to get
    the current opaque clip reference.
 2. `live_get_notes` to read the clip's notes.

@@ -25,6 +25,12 @@ import {
   gridInfoFrom,
   humanize,
 } from '../transforms/groove.js';
+import {
+  type NoteRewrite,
+  type NoteWrite,
+  confirmNoteWrites,
+  noteRewriteFields,
+} from './note-writes.js';
 
 /** Arguments for {@link runHumanize}: the clips to humanise and the modal options. */
 export interface HumanizeArgs {
@@ -32,6 +38,13 @@ export interface HumanizeArgs {
   readonly clipIds: readonly ClipId[];
   /** The per-axis gates and amounts from the Humanize modal. */
   readonly opts: HumanizeOpts;
+}
+
+/** Result of {@link runHumanize}. The rewrite fields appear only when a rewrite happened. */
+export interface HumanizeResult {
+  readonly clipCount: number;
+  readonly noteRewrites?: readonly NoteRewrite[];
+  readonly extraUndoSteps?: number;
 }
 
 /**
@@ -49,16 +62,21 @@ export interface HumanizeArgs {
  * {@link humanize}, so the per-clip note order and the documented per-note draw order
  * make a seeded run exactly reproducible.
  *
- * @returns the number of clips humanised (`clipCount`), so the UI can report "N clips".
+ * After the transaction every clip is read back through {@link confirmNoteWrites}, and a
+ * clip Live left with its old notes is written again by itself (one more undo step each).
+ *
+ * @returns the number of clips humanised (`clipCount`), so the UI can report "N clips",
+ *   plus `noteRewrites` and `extraUndoSteps` when a clip had to be written again.
  * @throws BridgeError `STALE_REFERENCE` / `WRONG_TYPE` if a clip id is gone or is not a
  *   MIDI clip (propagated from {@link LiveBridge.getNotes} / {@link LiveBridge.setNotes};
- *   any rejection rolls the whole transaction back so it stays one undo).
+ *   any rejection rolls the whole transaction back so it stays one undo), or
+ *   `SDK_REJECTED` if a clip still kept its old notes after the rewrites.
  */
 export async function runHumanize(
   bridge: LiveBridge,
   args: HumanizeArgs,
   rng: () => number,
-): Promise<{ clipCount: number }> {
+): Promise<HumanizeResult> {
   const { clipIds, opts } = args;
   // Validate before the empty-selection early return and, importantly, before a
   // transaction opens. Direct callers are not limited to the modal's slider bounds.
@@ -93,6 +111,7 @@ export async function runHumanize(
   // One transaction = one undo. The callback is SYNCHRONOUS: it reads each clip's notes
   // (sync getter), maps them through the pure transform (sync), and returns a
   // Promise.all of the async setNotes writes. Never `await` inside the callback.
+  const writes: NoteWrite[] = [];
   await bridge.transaction(() =>
     Promise.all(
       clipIds.map((id) => {
@@ -102,10 +121,14 @@ export async function runHumanize(
           grid,
           replayingRng,
         );
+        writes.push({ clipId: id, notes: humanized });
         return bridge.setNotes(id, humanized);
       }),
     ),
   );
+  // Live sometimes drops a notes write without an error: read each clip back and write
+  // again any clip that kept its old notes (each rewrite is one more undo step).
+  const check = await confirmNoteWrites(bridge, writes);
 
-  return { clipCount: clipIds.length };
+  return { clipCount: clipIds.length, ...noteRewriteFields(check) };
 }

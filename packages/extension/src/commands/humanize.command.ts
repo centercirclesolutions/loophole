@@ -26,7 +26,7 @@ import { ReferenceService } from '../adapter/reference-service.js';
 import type { V } from '../adapter/resolver.js';
 import { TEMPLATES, dialogUrl } from '../webviews/index.js';
 import { dispatchValidatedModal, validateHumanizeModal } from './modal-validation.js';
-import { runCommand } from './support.js';
+import { logNoteRewrites, runCommand } from './support.js';
 
 const COMMAND_ID = 'loophole.humanize.run';
 const LABEL = 'Humanize…';
@@ -72,7 +72,8 @@ async function handle(
     await api.ui.showModalDialog(url, DIALOG_WIDTH, DIALOG_HEIGHT),
     validateHumanizeModal,
     async (opts) => {
-      await runHumanize(bridge, { clipIds, opts }, rng);
+      const result = await runHumanize(bridge, { clipIds, opts }, rng);
+      logNoteRewrites('Humanize', result);
     },
   );
 }

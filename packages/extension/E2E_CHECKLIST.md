@@ -186,6 +186,25 @@ Use a disposable Set and save a separate copy before destructive cases.
 - Scale Lock: confirm selected MIDI notes change as previewed, then record the actual undo entry.
 - Humanize: confirm timing, velocity, and probability stay within the shown limits, then record
   the actual undo entry.
+- Humanize and Lock to Scale as tools: call `live_humanize` and `live_lock_to_scale` on two MIDI
+  clips at once and record how many undo steps one call takes (one is expected: every clip is
+  written in one transaction). Run `live_humanize` twice from the same notes with the returned
+  seed and confirm both results are equal. Call `live_lock_to_scale` with `dryRun` and confirm
+  nothing changes, then with Scale Mode off and record which scale it used.
+- Session to Song, Clean Up Set and Gain Stage as tools: run each with `dryRun` (Clean Up Set
+  without `fixes`) and confirm the undo history does not change. Build two sections and compare
+  clip starts, notes and cue points; repeat and confirm it is refused without `replaceExisting`.
+  Confirm a group track is not listed as empty. Record the undo steps of each write.
+- Drum setup: call `live_build_drum_setup` with three pads, two effects on one pad, a value given
+  by label, a pad `volumeDb` and an effect in `trackDevices`. Confirm the devices sit after each
+  Simpler and after the rack, Live shows the pad at that dB, a misspelt parameter name comes
+  back in `notWritten` with the rest written, and the progress dialog closes by itself. Record
+  the undo steps for the whole build and for the values alone (one is expected for the values).
+- Dropped note writes: write random notes to one clip with `live_set_notes` many times (100 or
+  more), reading the clip with `live_get_notes` after each call. Every read must show the notes
+  just written. Count the calls whose result has `noteRewrites`, and for one of them confirm the
+  undo history holds one extra step. Check `ExtensionHost.txt` after a Humanize or Lock to Scale
+  from the clip menu for a "Live kept the old notes" line when a rewrite happened.
 - Gain Stage Doctor: use audio plus silent tracks. Confirm analysis is read-only, the review shows
   measurements and marks silence, cancel writes nothing, and explicit Apply skips silent rows.
   Submit a stale, out-of-range, or non-finite reviewed plan through a controlled harness and

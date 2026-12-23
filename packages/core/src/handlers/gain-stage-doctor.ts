@@ -7,7 +7,7 @@
  */
 
 import { badInput, staleReference } from '../errors.js';
-import type { DeviceParamInfo } from '../dtos.js';
+import type { DeviceParamInfo, LoudnessResult } from '../dtos.js';
 import type { LiveBridge } from '../live-bridge.js';
 import type { ParamId, TrackId } from '../ids.js';
 import { analyzeLoudness, dbToParamValue, suggestTrimDb } from '../transforms/loudness.js';
@@ -63,11 +63,14 @@ const DEFAULT_RENDER_BEATS = 4;
  * Render, decode and measure selected tracks without mutating the Set. The returned
  * plan is not a capability to bypass review: apply re-resolves every proposed target
  * before it opens its sole transaction.
+ *
+ * Without `decode` each track is measured by {@link LiveBridge.analyzeTrackLoudness}, which
+ * also deletes the rendered temp file. With it, the caller owns the rendered files.
  */
 export async function analyzeGainStageDoctor(
   bridge: LiveBridge,
   args: GainStageDoctorArgs,
-  decode: DecodeWav,
+  decode?: DecodeWav,
 ): Promise<GainStageAnalysis> {
   if (!Number.isFinite(args.targetDb)) {
     throw badInput('Gain Stage targetDb must be finite.');
@@ -76,15 +79,20 @@ export async function analyzeGainStageDoctor(
   const proposals: GainStageProposal[] = [];
   for (const trackId of args.trackIds) {
     const { startBeat, endBeat } = deriveRenderRange(bridge, trackId);
-    const render = await bridge.renderTrack(trackId, startBeat, endBeat);
-    const { peakDb, rmsDb, crest, isSilent } = analyzeLoudness(await decode(render.path));
+    const { track, peakDb, rmsDb, crest, isSilent } = await measure(
+      bridge,
+      trackId,
+      startBeat,
+      endBeat,
+      decode,
+    );
 
     // A silent render must be visible in review, but never interpreted as a request to
     // boost a fader to its upper rail.
     if (isSilent) {
       proposals.push({
         trackId,
-        track: render.track,
+        track,
         peakDb,
         rmsDb,
         crest,
@@ -102,7 +110,7 @@ export async function analyzeGainStageDoctor(
     }
     proposals.push({
       trackId,
-      track: render.track,
+      track,
       peakDb,
       rmsDb,
       crest,
@@ -169,6 +177,22 @@ function validateReviewedPlan(analysis: GainStageAnalysis): void {
       throw badInput('Gain Stage plan contains a non-finite mixer value.');
     }
   }
+}
+
+async function measure(
+  bridge: LiveBridge,
+  trackId: TrackId,
+  startBeat: number,
+  endBeat: number,
+  decode: DecodeWav | undefined,
+): Promise<LoudnessResult & { readonly track: string }> {
+  if (decode === undefined) {
+    const loudness = await bridge.analyzeTrackLoudness(trackId, startBeat, endBeat);
+    const { track, peakDb, rmsDb, crestDb, silent } = loudness;
+    return { track, peakDb, rmsDb, crest: crestDb, isSilent: silent };
+  }
+  const render = await bridge.renderTrack(trackId, startBeat, endBeat);
+  return { track: render.track, ...analyzeLoudness(await decode(render.path)) };
 }
 
 /** Derive a non-empty Arrangement render window from arrangement clip extents. */

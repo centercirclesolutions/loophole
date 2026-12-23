@@ -18,7 +18,12 @@ import type {
   TimeSig,
 } from '../dtos.js';
 import type { LiveBridge } from '../live-bridge.js';
-import { cropMidiNotesForPlacement, planArrangement } from '../transforms/arrangement.js';
+import {
+  beatsPerBar,
+  cropMidiNotesForPlacement,
+  planArrangement,
+} from '../transforms/arrangement.js';
+import { type NoteRewrite, confirmNoteWrites, noteRewriteFields } from './note-writes.js';
 
 export interface SessionToSongResult {
   readonly placementCount: number;
@@ -29,6 +34,10 @@ export interface SessionToSongResult {
    * point name) may each be their own step in Live, which is unverified.
    */
   readonly undoStepCount: 0 | 2 | 3;
+  /** New MIDI clips Live left without their notes, which were written again. Absent when none. */
+  readonly noteRewrites?: readonly NoteRewrite[];
+  /** The undo steps those rewrites added, on top of `undoStepCount`. Absent when none. */
+  readonly extraUndoSteps?: number;
 }
 
 export interface SessionToSongArgs {
@@ -280,10 +289,17 @@ async function createPlacement(
   return requirePlayableClip(created);
 }
 
-function clipProps(placement: Placement): { name: string; color?: number } {
-  return placement.color === undefined
-    ? { name: placement.name }
-    : { name: placement.name, color: placement.color };
+/** An unnamed source clip has name '' in Live. A clip name cannot be set to '', so leave it out. */
+function clipProps(placement: Placement): { name?: string; color?: number } {
+  return {
+    ...(placement.name === '' ? {} : { name: placement.name }),
+    ...(placement.color === undefined ? {} : { color: placement.color }),
+  };
+}
+
+/** The cue point already at a beat. Live refuses to create a second one there. */
+function cuePointAt(cuePoints: readonly CuePointInfo[], beat: number): CuePointInfo | undefined {
+  return cuePoints.find((cue) => Math.abs(cue.time - beat) < 1e-6);
 }
 
 function clearRangeEnd(plan: PlanResult): number {
@@ -308,7 +324,10 @@ async function writeClearPhase(
   return true;
 }
 
-/** Create phase: all creators start synchronously, but no dependent mutation runs here. */
+/**
+ * Create phase: all creators start synchronously, but no dependent mutation runs here.
+ * A cue point already at a section start is used again and gets the section's name later.
+ */
 async function writeCreatePhase(
   bridge: LiveBridge,
   plan: PlanResult,
@@ -316,10 +335,14 @@ async function writeCreatePhase(
 ): Promise<{ placements: readonly PopulatedClipInfo[]; cuePoints: readonly CuePointInfo[] }> {
   let placementPromises: readonly Promise<PopulatedClipInfo>[] = [];
   let cuePointPromises: readonly Promise<CuePointInfo>[] = [];
+  const existing = bridge.listCuePoints();
 
   await bridge.transaction(() => {
     placementPromises = prepared.map((placement) => createPlacement(bridge, placement));
-    cuePointPromises = plan.cuePoints.map((cuePoint) => bridge.createCuePoint(cuePoint.beat));
+    cuePointPromises = plan.cuePoints.map((cuePoint) => {
+      const reused = cuePointAt(existing, cuePoint.beat);
+      return reused === undefined ? bridge.createCuePoint(cuePoint.beat) : Promise.resolve(reused);
+    });
     return Promise.all([...placementPromises, ...cuePointPromises]);
   });
 
@@ -346,7 +369,8 @@ function writePhaseTwo(
         if (preparedPlacement.notes !== undefined) {
           writes.push(bridge.setNotes(created.id, preparedPlacement.notes));
         }
-        writes.push(bridge.setClipProps(created.id, clipProps(preparedPlacement.placement)));
+        const props = clipProps(preparedPlacement.placement);
+        if (Object.keys(props).length > 0) writes.push(bridge.setClipProps(created.id, props));
         return writes;
       }),
       ...cuePoints.map((cuePoint, index) => {
@@ -358,25 +382,104 @@ function writePhaseTwo(
   );
 }
 
-export async function runSessionToSong(
+/** One section of a planned build, on the Arrangement timeline. */
+export interface SessionToSongSection {
+  readonly name: string;
+  readonly startBeat: number;
+  readonly lengthBeats: number;
+  /** The scene's own time signature, or the fallback when it has none. */
+  readonly timeSig: TimeSig;
+}
+
+/** What a build would do. Reads only. */
+export interface SessionToSongPreview {
+  readonly sections: readonly SessionToSongSection[];
+  readonly placementCount: number;
+  readonly cuePointCount: number;
+  /** End of the range cleared on every written track, in beats from 0. */
+  readonly clearedToBeat: number;
+  /** Tracks that already have Arrangement clips in that range, which a build removes or cuts. */
+  readonly overwrites: readonly {
+    readonly trackId: TrackId;
+    readonly name: string;
+    readonly clipCount: number;
+  }[];
+  /** Cue points the Set already has where a section starts. A build renames them. */
+  readonly cuePointsInTheWay: readonly { readonly beat: number; readonly name: string }[];
+}
+
+/** Run every check of {@link runSessionToSong} and report the plan, without writing. */
+export function previewSessionToSong(
   bridge: LiveBridge,
   args: SessionToSongArgs,
-): Promise<SessionToSongResult> {
+): SessionToSongPreview {
+  const { session, resolvedSections, plan, prepared } = prepareBuild(bridge, args);
+  const clearedToBeat = clearRangeEnd(plan);
+  const touched = [...new Set(prepared.map((placement) => placement.trackId))];
+  const cuePoints = bridge.listCuePoints();
+  return {
+    sections: resolvedSections.map((section, index) => {
+      const timeSig = session.scenes[section.sceneIndex]?.timeSig ?? args.timeSig;
+      return {
+        name: section.name,
+        startBeat: plan.cuePoints[index]!.beat,
+        lengthBeats: section.bars * beatsPerBar(timeSig),
+        timeSig,
+      };
+    }),
+    placementCount: plan.placements.length,
+    cuePointCount: plan.cuePoints.length,
+    clearedToBeat,
+    overwrites: touched.flatMap((trackId) => {
+      const clipCount = bridge
+        .listClips(trackId)
+        .filter(
+          (clip) =>
+            isPlayableClip(clip) &&
+            clip.location === 'arrangement' &&
+            clip.startTime < clearedToBeat,
+        ).length;
+      const name = session.tracks.find((track) => track.id === trackId)?.name ?? trackId;
+      return clipCount === 0 ? [] : [{ trackId, name, clipCount }];
+    }),
+    cuePointsInTheWay: plan.cuePoints.flatMap((cuePoint) => {
+      const cue = cuePointAt(cuePoints, cuePoint.beat);
+      return cue === undefined ? [] : [{ beat: cue.time, name: cue.name }];
+    }),
+  };
+}
+
+/** Read, check and plan a build. No write transaction may open before this returns. */
+function prepareBuild(
+  bridge: LiveBridge,
+  args: SessionToSongArgs,
+): {
+  readonly session: SessionDTO;
+  readonly resolvedSections: readonly ResolvedSection[];
+  readonly plan: PlanResult;
+  readonly prepared: readonly PreparedPlacement[];
+} {
   // This stale-reference check is before all source reads and all writes.
   const resolvedSections = resolveSections(bridge, args.sectionMap);
   const session = readSession(bridge);
   validatePlanningGeometry(session, resolvedSections, args.timeSig);
   const plan = planArrangement(session, resolvedSections, args.timeSig);
-  if (plan.placements.length === 0 && plan.cuePoints.length === 0) {
-    return { placementCount: 0, cuePointCount: 0, undoStepCount: 0 };
-  }
-
   const sourceByRef = new Map<string, SessionClipDTO>(
     session.clips.map((clip) => [clip.clipRef, clip]),
   );
   // No write transaction opens until all sources, geometry, types, and audio limits
   // have been checked and MIDI note crops computed.
-  const prepared = preflight(session, plan, sourceByRef);
+  return { session, resolvedSections, plan, prepared: preflight(session, plan, sourceByRef) };
+}
+
+export async function runSessionToSong(
+  bridge: LiveBridge,
+  args: SessionToSongArgs,
+): Promise<SessionToSongResult> {
+  const { plan, prepared } = prepareBuild(bridge, args);
+  if (plan.placements.length === 0 && plan.cuePoints.length === 0) {
+    return { placementCount: 0, cuePointCount: 0, undoStepCount: 0 };
+  }
   const didClear = await writeClearPhase(bridge, plan, prepared);
   let phaseOne: { placements: readonly PopulatedClipInfo[]; cuePoints: readonly CuePointInfo[] };
   try {
@@ -404,9 +507,21 @@ export async function runSessionToSong(
       error,
     );
   }
+  // Live sometimes drops a notes write without an error: read each new MIDI clip back and
+  // write again any clip that did not take its notes (one more undo step each).
+  const check = await confirmNoteWrites(
+    bridge,
+    prepared.flatMap((placement, index) => {
+      const created = phaseOne.placements[index];
+      return placement.notes === undefined || created === undefined
+        ? []
+        : [{ clipId: created.id, notes: placement.notes }];
+    }),
+  );
   return {
     placementCount: plan.placements.length,
     cuePointCount: plan.cuePoints.length,
     undoStepCount: didClear ? 3 : 2,
+    ...noteRewriteFields(check),
   };
 }

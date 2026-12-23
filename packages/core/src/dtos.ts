@@ -1009,6 +1009,10 @@ export interface SetTrackDTO {
   readonly name: string;
   /** Number of devices in the track's chain (0 with no clips = empty track). */
   readonly deviceCount: number;
+  /** True when other tracks sit inside this one. Deleting a group deletes them too. */
+  readonly isGroup?: boolean;
+  /** True when a take lane of this track holds a clip. */
+  readonly hasTakeLaneClips?: boolean;
   readonly clips: readonly SetClipDTO[];
 }
 

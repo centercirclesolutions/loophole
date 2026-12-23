@@ -17,6 +17,10 @@ accept them.
 
 `live_get_chain_mixer` and `live_set_chain_mixer` do the same for one rack chain, addressed by the `chainId` that `live_list_devices` returns with `includeChains`. Chain volume follows the track fader curve, so it also has `volumeDb`: measured in Live 12.4.25 at 7 points from internal 0.2 to 1.0, every one within 0.02 dB, and assumed below 0.2 (about -34 dB). A chain send names no return track, because the SDK does not expose a rack's return chains. How many undo steps a chain mixer call takes in Live is not verified.
 
+`live_gain_stage` is the Kit's Gain Stage command as a tool. It measures each audio track before
+its devices and fader, then sets the faders so every track lands on the same RMS level. Use
+`dryRun` to see the levels first.
+
 <ToolCategory
-  names={['live_get_mixer', 'live_set_mixer', 'live_get_chain_mixer', 'live_set_chain_mixer']}
+  names={['live_get_mixer', 'live_set_mixer', 'live_gain_stage', 'live_get_chain_mixer', 'live_set_chain_mixer']}
 />

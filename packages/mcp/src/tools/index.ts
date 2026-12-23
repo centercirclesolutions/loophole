@@ -18,6 +18,8 @@ import { createTrackTool } from './song/create-track.tool.js';
 import { listClipsTool } from './clips/list-clips.tool.js';
 import { getNotesTool } from './clips/get-notes.tool.js';
 import { setNotesTool } from './clips/set-notes.tool.js';
+import { humanizeTool } from './clips/humanize.tool.js';
+import { lockToScaleTool } from './clips/lock-to-scale.tool.js';
 import { createMidiClipTool } from './clips/create-midi-clip.tool.js';
 import { deleteClipTool } from './clips/delete-clip.tool.js';
 import { getClipTool } from './clips/get-clip.tool.js';
@@ -26,10 +28,12 @@ import { createArrangementAudioClipTool } from './audio/create-arrangement-audio
 import { createSessionAudioClipTool } from './audio/create-session-audio-clip.tool.js';
 import { loadSampleTool } from './audio/load-sample.tool.js';
 import { buildDrumKitTool } from './audio/build-drum-kit.tool.js';
+import { buildDrumSetupTool } from './audio/build-drum-setup.tool.js';
 import { importAudioTool } from './audio/import-audio.tool.js';
 import { setAudioWarpTool } from './audio/set-audio-warp.tool.js';
 import { createArrangementMidiClipTool } from './arrangement/create-arrangement-midi-clip.tool.js';
 import { clearArrangementRangeTool } from './arrangement/clear-arrangement-range.tool.js';
+import { sessionToSongTool } from './arrangement/session-to-song.tool.js';
 import { setTrackPropsTool } from './tracks/set-track-props.tool.js';
 import { setParamTool } from './devices/set-param.tool.js';
 import { listDevicesTool } from './devices/list-devices.tool.js';
@@ -39,8 +43,10 @@ import { getChainMixerTool } from './chains/get-chain-mixer.tool.js';
 import { setChainMixerTool } from './chains/set-chain-mixer.tool.js';
 import { getMixerTool } from './mixer/get-mixer.tool.js';
 import { setMixerTool } from './mixer/set-mixer.tool.js';
+import { gainStageTool } from './mixer/gain-stage.tool.js';
 import { duplicateTrackTool } from './structure/duplicate-track.tool.js';
 import { deleteTrackTool } from './structure/delete-track.tool.js';
+import { cleanUpSetTool } from './structure/clean-up-set.tool.js';
 import { listScenesTool } from './structure/list-scenes.tool.js';
 import { createSceneTool } from './structure/create-scene.tool.js';
 import { duplicateSceneTool } from './structure/duplicate-scene.tool.js';
@@ -94,7 +100,10 @@ export function collectTools(): readonly ToolModule[] {
     setTrackPropsTool,
     setMixerTool,
     setChainMixerTool,
+    gainStageTool,
     setNotesTool,
+    humanizeTool,
+    lockToScaleTool,
     createTrackTool,
     duplicateTrackTool,
     deleteTrackTool,
@@ -117,7 +126,10 @@ export function collectTools(): readonly ToolModule[] {
     setAudioWarpTool,
     loadSampleTool,
     buildDrumKitTool,
+    buildDrumSetupTool,
     clearArrangementRangeTool,
+    sessionToSongTool,
+    cleanUpSetTool,
     deleteClipTool,
     setClipPropsTool,
     setParamTool,

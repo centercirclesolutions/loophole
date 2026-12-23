@@ -13,7 +13,6 @@ import {
   audioTrackSelectionToTargets,
   trackIdFromHandle,
 } from '../adapter/selection.js';
-import { decodeWav } from '../adapter/audio-file.js';
 import { ReferenceService } from '../adapter/reference-service.js';
 import type { V } from '../adapter/resolver.js';
 import { TEMPLATES, dialogUrl } from '../webviews/index.js';
@@ -77,11 +76,10 @@ async function handle(
     async (update, signal): Promise<GainStageAnalysis | null> => {
       await update('Rendering and measuring…', 20);
       if (signal.aborted) return null;
-      const plan = await analyzeGainStageDoctor(
-        bridge,
-        { trackIds: selected, targetDb: start.targetDb },
-        decodeWav,
-      );
+      const plan = await analyzeGainStageDoctor(bridge, {
+        trackIds: selected,
+        targetDb: start.targetDb,
+      });
       await update('Preparing review…', 90);
       return plan;
     },

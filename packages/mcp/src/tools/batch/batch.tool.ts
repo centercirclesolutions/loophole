@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { runBatch, type BatchOp } from '@othmanadi/loophole-core';
 
 import { defineTool } from '../registry.js';
+import { noteRewriteText } from '../../result/note-rewrites.js';
 import { ok } from '../../result/ok.js';
 import {
   ClipReference,
@@ -130,7 +131,10 @@ export const batchTool = defineTool({
     'before anything is written, so one bad op fails the whole batch with no change and the error names the ' +
     'op index (zero-based: the first op is index 0). A clip cannot be deleted twice in a batch, nor written to ' +
     'by another op of the same batch. If Live itself rejects a write after validation, the batch may be ' +
-    'partly applied. Returns { applied, results } in op order.',
+    'partly applied. Each set_notes clip is read back after the batch: Live 12.4.25 sometimes keeps the old ' +
+    'notes without an error, and such a clip is written again by itself (one more undo step each, reported ' +
+    'as noteRewrites and extraUndoSteps); if it still keeps them, the call fails with the rest of the batch ' +
+    'applied. Returns { applied, results } in op order.',
   inputSchema,
   annotations: {
     readOnlyHint: false,
@@ -143,6 +147,9 @@ export const batchTool = defineTool({
   handle: async (args, bridge) => {
     // Zod infers optional keys as `T | undefined`; the core BatchOp accepts that.
     const result = await runBatch(bridge, args.ops as readonly BatchOp[]);
-    return ok(result, `Applied ${String(result.applied)} edit(s) in one transaction.`);
+    return ok(
+      result,
+      `Applied ${String(result.applied)} edit(s) in one transaction.${noteRewriteText(result)}`,
+    );
   },
 });

@@ -15,6 +15,64 @@ builds inside a wave. The same number is the MCP `serverInfo.version` and the `.
 These entries were written afterwards from the commit history; builds before 0.3.1 were all
 labelled 0.1.0 in the manifest.
 
+### 0.3.13 (2026-12-23)
+
+- Session to Song, as a tool and as the menu command, failed on every clip without a name, which is
+  what a new clip in Live has. It now leaves the new clip unnamed too.
+- Session to Song failed when a cue point was already at a section start, after it had cleared the
+  Arrangement range. Live allows one cue point per position, so it now renames that one. The tool
+  asks for `replaceExisting` before it renames a cue point.
+
+### 0.3.12 (2026-12-22)
+
+- Note writes no longer get lost when one clip is written twice in quick succession. Live 13.0b32
+  drops the second write when it comes within about 25 ms of the first, and a read straight after
+  it still shows the new notes, so the 0.3.10 read-back missed it. Loophole now waits 60 ms after
+  every notes write before the next write and before the read-back.
+- `live_session_to_song`, `live_clean_up_set` and `live_gain_stage`: the last three menu commands
+  as tools. The first and third take `dryRun`; the second only lists issues until it is told which
+  to fix. `live_session_to_song` refuses to replace existing Arrangement clips unless
+  `replaceExisting` is true. 58 tools.
+- Clean Up Set no longer calls a group track, or a track whose only clips are on take lanes, empty.
+  Choosing that fix would have deleted the group with the tracks in it.
+- Gain Stage deletes the temp files it renders.
+- `live_list_scenes` says that a scene whose tempo or time signature was switched off still shows
+  its last values. The SDK gives no way to tell.
+
+### 0.3.11 (2026-12-18)
+
+- Built with Extensions SDK 1.0.0-beta.2 instead of beta.1. No Loophole behaviour changes. With
+  beta.2, scene time signatures come through as numbers where beta.1 gave BigInt; the scene
+  converter already accepted both, and the code comments now say which SDK did what.
+
+### 0.3.10 (2026-11-29)
+
+- Note writes are read back. Live 12.4.25b2 sometimes keeps a clip's old notes when they are
+  replaced, with no error and nothing in the log (seen at rates from about 1 write in 6 to none
+  in 90, cause unknown; writing the same notes again landed every time). `live_set_notes`,
+  `set_notes` in `live_batch`, `live_humanize`, `live_lock_to_scale` and the Humanize, Lock to
+  Scale and Session to Song commands now read every written clip back and write a clip that kept
+  its old notes again, by itself, up to twice. Each rewrite is one more undo step; the result
+  lists the clips in `noteRewrites` with `extraUndoSteps`, and the clip commands log a line to
+  `ExtensionHost.txt`. A clip that still keeps its old notes fails the call with `SDK_REJECTED`
+  and names the clip.
+- The label example in `live_set_param` and `live_build_drum_setup` is "High-pass", Live 12.4.25's
+  Auto Filter label.
+
+### 0.3.9 (2026-11-29)
+
+- `live_humanize` and `live_lock_to_scale`: the Humanize and Lock to Scale clip commands as
+  tools, on one or more MIDI clips, through the same core handlers. Humanize is seeded and returns
+  the seed, so a result can be repeated. Lock to Scale has a `dryRun` count and writes nothing when
+  every note is already in the Set's scale. Both read every clip first, so a stale or audio clip
+  changes nothing.
+- `live_build_drum_setup`: a whole Drum Rack setup in one call. It makes the track (or uses an
+  empty MIDI track), builds the kit, inserts audio effects after each pad's Simpler and after the
+  rack, then writes every parameter value and pad level (`volumeDb`, pan) in one batch. A value
+  that does not match the device Live made is reported in `notWritten` with the reason, and the
+  rest are written. Backlog item 8.
+- The `humanize_clip` prompt and the humanize recipes point at `live_humanize` first. 55 tools.
+
 ### 0.3.8 (2026-11-28)
 
 - `live_get_chain_mixer` gives chain volume in dB (`volumeDb`), and `live_set_chain_mixer` takes

@@ -20,7 +20,7 @@ describe('Set Janitor command contract', () => {
   });
 
   it('does not inject the incomplete reference palette into ordinary detection', () => {
-    expect(command).toContain('detectIssues(readSet(bridge))');
+    expect(command).toContain('detectIssues(readSetForJanitor(bridge))');
     expect(command).not.toContain('DEFAULT_CLIP_PALETTE');
   });
 });

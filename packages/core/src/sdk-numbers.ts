@@ -1,7 +1,8 @@
 /**
- * Conversion of numeric values read from the Ableton SDK. The typings say `number`, but
- * Live 12.4.25 returns BigInt for some members (Scene.signatureNumerator and
- * signatureDenominator arrive as -1n when unset), and BigInt is not JSON.
+ * Conversion of numeric values read from the Ableton SDK. The typings say `number`, but with
+ * SDK 1.0.0-beta.1 Live 12.4.25 returned BigInt for some members (Scene.signatureNumerator and
+ * signatureDenominator arrived as -1n when unset), and BigInt is not JSON. SDK 1.0.0-beta.2
+ * converts those two to numbers itself; this keeps accepting either.
  */
 
 import type { SceneId } from './ids.js';

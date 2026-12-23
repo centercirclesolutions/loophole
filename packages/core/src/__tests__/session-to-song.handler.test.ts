@@ -118,6 +118,32 @@ describe('runSessionToSong: recreates the Session as an Arrangement', () => {
     expect(bridge.getSongOverview().cuePointCount).toBe(3);
   });
 
+  it('builds from unnamed clips, whose name in Live is empty', async () => {
+    const bridge = FakeLiveBridge.seededSession();
+    const listClips = bridge.listClips.bind(bridge);
+    bridge.listClips = (id) =>
+      listClips(id).map((clip) =>
+        isPlayableClip(clip) && clip.location === 'session' ? { ...clip, name: '' } : clip,
+      );
+    await runSessionToSong(bridge, { sectionMap: sectionMap(bridge), timeSig: FOUR_FOUR });
+    expect(arrangementClips(bridge, 0).length).toBeGreaterThan(0);
+    expect(bridge.listCuePoints().map((cue) => cue.name)).toEqual(['Intro', 'Verse', 'Chorus']);
+  });
+
+  it('uses a cue point that is already at a section start again, with the section name', async () => {
+    const bridge = FakeLiveBridge.seededSession();
+    const old = await bridge.createCuePoint(32, 'Old');
+    await bridge.createCuePoint(5, 'Mine');
+    await runSessionToSong(bridge, { sectionMap: sectionMap(bridge), timeSig: FOUR_FOUR });
+    expect(bridge.listCuePoints().map((cue) => [cue.time, cue.name])).toEqual([
+      [0, 'Intro'],
+      [5, 'Mine'],
+      [32, 'Verse'],
+      [64, 'Chorus'],
+    ]);
+    expect(bridge.listCuePoints()[2]!.id).toBe(old.id);
+  });
+
   it('records clear, creation, and dependent population as three phases plus one step per clip property call and per cue point name', async () => {
     const bridge = FakeLiveBridge.seededSession();
     expect(bridge.transactionCount).toBe(0);

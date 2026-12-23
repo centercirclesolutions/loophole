@@ -22,6 +22,7 @@ import type { LiveBridge } from '../live-bridge.js';
 import { assertValidNote } from '../transforms/notes.js';
 import { assertValidClipProps } from './clip-props.js';
 import { mixerRangesOf, validateMixerPatch } from './mixer.js';
+import { type NoteRewrite, confirmNoteWrites, noteRewriteFields } from './note-writes.js';
 import { valueForTarget } from './set-param.js';
 
 /** The ops a batch can contain. Each mirrors the single tool of the same name. */
@@ -52,6 +53,13 @@ export interface BatchOpResult {
 export interface BatchResult {
   readonly applied: number;
   readonly results: readonly BatchOpResult[];
+  /**
+   * The set_notes clips Live left with their old notes, which were written again after
+   * the batch, each as its own undo step. Absent when every notes write landed.
+   */
+  readonly noteRewrites?: readonly NoteRewrite[];
+  /** The undo steps those rewrites added on top of the batch's one. Absent when none. */
+  readonly extraUndoSteps?: number;
 }
 
 /** An op that passed validation and is ready to be dispatched inside the transaction. */
@@ -210,7 +218,10 @@ function labelError(error: unknown, index: number, op: BatchOp['op']): unknown {
  * Validate every op, then apply them all in one transaction (one undo step).
  * Rejects with the first validation error, naming the zero-based op index, before any
  * write. An error raised while dispatching (Live refused a write) names the index too,
- * and the batch may then be partly applied.
+ * and the batch may then be partly applied. After the transaction every set_notes clip
+ * is read back through {@link confirmNoteWrites}; a clip that kept its old notes is
+ * written again (one more undo step each), and one that still did not take them makes
+ * the batch reject with `SDK_REJECTED`, the rest of the batch in place.
  */
 export async function runBatch(bridge: LiveBridge, ops: readonly BatchOp[]): Promise<BatchResult> {
   if (ops.length === 0) throw badInput('A batch needs at least one op.');
@@ -248,5 +259,22 @@ export async function runBatch(bridge: LiveBridge, ops: readonly BatchOp[]): Pro
       ),
     ),
   );
-  return { applied: results.length, results };
+  // Live sometimes drops a notes write without an error. Read every set_notes clip back
+  // and write again, by itself, any clip that kept its old notes (one undo step each).
+  const noteWrites = ops.flatMap((op) =>
+    op.op === 'set_notes' ? [{ clipId: op.clipId, notes: op.notes }] : [],
+  );
+  if (noteWrites.length === 0) return { applied: results.length, results };
+  const check = await confirmNoteWrites(bridge, noteWrites);
+  // Each set_notes result counted the clip before the check; every checked clip now
+  // holds the notes of the last set_notes op that wrote to it.
+  const finalCount = new Map(noteWrites.map((write) => [write.clipId, write.notes.length]));
+  return {
+    applied: results.length,
+    results: results.map((result, index) => {
+      const op = ops[index]!;
+      return op.op === 'set_notes' ? { ...result, count: finalCount.get(op.clipId) } : result;
+    }),
+    ...noteRewriteFields(check),
+  };
 }

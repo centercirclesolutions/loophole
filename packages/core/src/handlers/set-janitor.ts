@@ -11,6 +11,7 @@
 
 import { isPlayableClip } from '../dtos.js';
 import type { ClipInfo, Fix, SetClipDTO, SetDTO, SetTrackDTO, TrackInfo } from '../dtos.js';
+import { badInput } from '../errors.js';
 import type { ClipId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { detectIssues, planFixes } from '../transforms/janitor.js';
@@ -24,6 +25,8 @@ export interface SetJanitorArgs {
    * and recoloring; the core does not assume its small reference list is complete.
    */
   readonly allowedClipColors?: ReadonlySet<number>;
+  /** New names by issue id, for placeholder-name issues. Others get the suggested name. */
+  readonly names?: ReadonlyMap<string, string>;
 }
 
 /** Result of {@link runSetJanitor}: how many fixes were applied in the sweep. */
@@ -65,24 +68,43 @@ function toSetClip(clip: ClipInfo): SetClipDTO {
  * `kind: 'empty'`, are dropped so the empty-track rule sees a clip-free track as
  * empty).
  */
-function toSetTrack(track: TrackInfo, clips: readonly ClipInfo[]): SetTrackDTO {
+function toSetTrack(
+  bridge: LiveBridge,
+  track: TrackInfo,
+  clips: readonly ClipInfo[],
+  isGroup: boolean,
+): SetTrackDTO {
+  const playable = clips.filter(isPlayableClip);
   return {
+    isGroup,
+    // Only read where it decides whether the track is empty.
+    hasTakeLaneClips:
+      !isGroup &&
+      playable.length === 0 &&
+      track.deviceCount === 0 &&
+      bridge.listTakeLanes(track.id).some((lane) => lane.clips.length > 0),
     id: track.id,
     kind: track.kind,
     name: track.name,
     deviceCount: track.deviceCount,
-    clips: clips.filter(isPlayableClip).map(toSetClip),
+    clips: playable.map(toSetClip),
   };
 }
 
 /**
  * Read the whole Set as a plain {@link SetDTO} through the port: one `listTracks`
- * plus one `listClips` per track. SDK-free; every value is a serializable DTO.
+ * plus one `listClips` per track. SDK-free; every value is a serializable DTO. The menu
+ * command and the tool list issues from this same read, so what they show is what
+ * {@link runSetJanitor} detects.
  */
-function readSet(bridge: LiveBridge): SetDTO {
-  const tracks = bridge.listTracks();
+export function readSetForJanitor(bridge: LiveBridge): SetDTO {
+  const groups = new Set(
+    bridge.listTrackDetails().flatMap((track) => (track.isGroup ? [track.id] : [])),
+  );
   return {
-    tracks: tracks.map((track) => toSetTrack(track, bridge.listClips(track.id))),
+    tracks: bridge
+      .listTracks()
+      .map((track) => toSetTrack(bridge, track, bridge.listClips(track.id), groups.has(track.id))),
   };
 }
 
@@ -183,10 +205,14 @@ export async function runSetJanitor(
   bridge: LiveBridge,
   args: SetJanitorArgs,
 ): Promise<SetJanitorResult> {
-  const set = readSet(bridge);
+  const set = readSetForJanitor(bridge);
   const ordinals = snapshotOrdinals(set);
   const issues = detectIssues(set, args.allowedClipColors);
-  const fixes = planFixes(issues, args.chosenIssueIds, args.allowedClipColors);
+  const fixes = planFixes(issues, args.chosenIssueIds, args.allowedClipColors).map((fix) => {
+    const name =
+      fix.kind === 'rename' ? args.names?.get(`placeholderName:${fix.target}`) : undefined;
+    return name === undefined ? fix : { ...fix, name };
+  });
 
   if (fixes.length === 0) {
     // No chosen fix: do not open an (empty) transaction / undo step.
@@ -202,6 +228,13 @@ export async function runSetJanitor(
     fixes.filter((fix) => fix.kind === 'deleteTrack'),
     ordinals.tracks,
   );
+
+  if (trackDeletes.length > 0 && trackDeletes.length >= set.tracks.length) {
+    throw badInput(
+      'These fixes would delete every track, and a Live Set needs at least one.',
+      'Leave out one emptyTrack issue.',
+    );
+  }
 
   if (valueFixes.length > 0) {
     await bridge.transaction(() => Promise.all(valueFixes.map((fix) => applyFix(bridge, fix))));

@@ -65,6 +65,10 @@ export function registerPrompts(server: McpServer): void {
     ({ clipId, amount }): GetPromptResult =>
       userMessage(
         `Humanize the MIDI clip reference ${literal(clipId)} by about ${literal(amount)} beats.\n\n` +
+          `If the built-in Humanize is enough (timing and velocity scaled to the Set's grid, optional swing ` +
+          `and length, repeatable with a seed), call live_humanize with clipIds [${literal(clipId)}] instead ` +
+          `of the steps below; its strength is in grid cells, not beats. For a nudge of exactly this many ` +
+          `beats:\n\n` +
           `1. Call live_get_notes with exactly this clip reference: ${literal(clipId)}.\n` +
           `2. For each note, nudge startTime by a small random amount within +/- ${literal(amount)} ` +
           `beats (never below 0), and optionally vary velocity by a few units and probability ` +

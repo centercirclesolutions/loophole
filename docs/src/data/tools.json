@@ -49,7 +49,7 @@
   {
     "name": "live_batch",
     "title": "Apply several edits in one transaction",
-    "description": "Apply up to 64 edits in one transaction, in order. Each op is { op, ...the same fields as the single tool }: set_param (live_set_param: paramId plus one of value, label, reset), set_tempo (bpm), set_track_props (trackId, props), set_notes (clipId, notes), set_mixer (live_set_mixer: trackId plus volume, panning, sends), set_clip_props (clipId, props), rename_scene (sceneId, name), rename_cue_point (cuePointId, name) and delete_clip (clipId, destructive). Ops that create objects (tracks, clips, scenes, devices) are not allowed. Undo: two set_param edits in one batch were one undo step in Live; other op types are not verified, and Live records each track property written by set_track_props as its own undo step (proven for a single call), so a batch containing set_track_props can need several undos. Every op is validated before anything is written, so one bad op fails the whole batch with no change and the error names the op index (zero-based: the first op is index 0). A clip cannot be deleted twice in a batch, nor written to by another op of the same batch. If Live itself rejects a write after validation, the batch may be partly applied. Returns { applied, results } in op order.",
+    "description": "Apply up to 64 edits in one transaction, in order. Each op is { op, ...the same fields as the single tool }: set_param (live_set_param: paramId plus one of value, label, reset), set_tempo (bpm), set_track_props (trackId, props), set_notes (clipId, notes), set_mixer (live_set_mixer: trackId plus volume, panning, sends), set_clip_props (clipId, props), rename_scene (sceneId, name), rename_cue_point (cuePointId, name) and delete_clip (clipId, destructive). Ops that create objects (tracks, clips, scenes, devices) are not allowed. Undo: two set_param edits in one batch were one undo step in Live; other op types are not verified, and Live records each track property written by set_track_props as its own undo step (proven for a single call), so a batch containing set_track_props can need several undos. Every op is validated before anything is written, so one bad op fails the whole batch with no change and the error names the op index (zero-based: the first op is index 0). A clip cannot be deleted twice in a batch, nor written to by another op of the same batch. If Live itself rejects a write after validation, the batch may be partly applied. Each set_notes clip is read back after the batch: Live 12.4.25 sometimes keeps the old notes without an error, and such a clip is written again by itself (one more undo step each, reported as noteRewrites and extraUndoSteps); if it still keeps them, the call fails with the rest of the batch applied. Returns { applied, results } in op order.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -477,6 +477,222 @@
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_build_drum_setup",
+    "title": "Build drum setup",
+    "description": "Build a whole Drum Rack setup in one call: a MIDI track (a new one, named trackName, or trackId, an existing regular MIDI track with no instrument), a Drum Rack with one pad per sample (as live_build_drum_kit does), built-in audio effects after each pad's Simpler (devices) and after the rack on the track (trackDevices), then every parameter value and pad level written together in one transaction. Everything that needs no Live is checked first, and a bad request changes nothing: notes, paths, the track, device lists (an instrument is refused: each pad already has its Simpler), and that each value gives one of value or label. Parameter names, labels and ranges can only be checked once Live has made the devices: a value that does not match (no parameter of that name, a label it does not have, a number outside its range) is not written and is listed in notWritten with the reason and the device's parameter names, and the rest are written; set those afterwards with live_batch set_param. Values are Live internal units, as live_get_device_params reports them (Compressor Threshold is 0 to 1 in Live 12.4.25, not dB). volumeDb sets the pad volume on the track fader curve, which rack chains follow (measured); panning is -1 to 1. The SDK has no routing, so \"everything through a compressor except the hat\" is a Compressor on each other pad, and a Compressor in trackDevices processes the whole kit. The build is many undo steps (the track, the kit, one per device, one for all the values; the count is not verified in Live). If Live refuses a step part way (an unknown device name, an effect it will not take), the error says what was built and how to remove it. Live shows its progress dialog during the build, and cancelling it stops between steps. Returns the track, the rack, per pad the chain, Simpler, devices with the parameters set, pad volume and pan, then written and notWritten.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "description": "Build on this regular MIDI track, which must have no instrument. Omit to create a new MIDI track.",
+          "type": "string",
+          "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$"
+        },
+        "trackName": {
+          "description": "Name for the new track (only without trackId)",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "pads": {
+          "minItems": 1,
+          "maxItems": 128,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 127,
+                "description": "MIDI note that triggers the pad, 0 to 127 (36 is C1, the first standard pad)"
+              },
+              "filePath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
+              },
+              "devices": {
+                "description": "Audio effects after this pad's Simpler, in order",
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A built-in Live audio effect, for example \"EQ Eight\", \"Compressor\" or \"Saturator\""
+                    },
+                    "params": {
+                      "description": "Parameter values to set on this device once it exists",
+                      "maxItems": 64,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "Parameter name as live_get_device_params lists it (case ignored)"
+                          },
+                          "value": {
+                            "description": "A number in the parameter's own range, in Live internal units as live_get_device_params reports them (Compressor Threshold, for one, is 0 to 1 in Live 12.4.25, not dB)",
+                            "type": "number"
+                          },
+                          "label": {
+                            "description": "A label of a quantized parameter, for example \"High-pass\" (Auto Filter in Live 12.4.25); give value or label, not both",
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "volumeDb": {
+                "description": "Pad volume as a fader level in dB (0 is the default level, 0.85 internal)",
+                "type": "number"
+              },
+              "panning": {
+                "description": "Pad pan, -1 (left) to 1 (right)",
+                "type": "number"
+              }
+            },
+            "required": [
+              "note",
+              "filePath"
+            ],
+            "additionalProperties": false
+          },
+          "description": "One entry per pad; each note at most once"
+        },
+        "trackDevices": {
+          "description": "Audio effects after the Drum Rack on the track, in order: they process the whole kit",
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A built-in Live audio effect, for example \"EQ Eight\", \"Compressor\" or \"Saturator\""
+              },
+              "params": {
+                "description": "Parameter values to set on this device once it exists",
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Parameter name as live_get_device_params lists it (case ignored)"
+                    },
+                    "value": {
+                      "description": "A number in the parameter's own range, in Live internal units as live_get_device_params reports them (Compressor Threshold, for one, is 0 to 1 in Live 12.4.25, not dB)",
+                      "type": "number"
+                    },
+                    "label": {
+                      "description": "A label of a quantized parameter, for example \"High-pass\" (Auto Filter in Live 12.4.25); give value or label, not both",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "importIntoProject": {
+          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "pads"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_clean_up_set",
+    "title": "Clean up the Set",
+    "description": "Find untidy things in the Set and fix the ones you choose, as the \"Clean Up Set…\" scene menu command does. Call it without fixes first: it lists the issues and writes nothing. Kinds: emptyTrack (no clips, take lane clips or devices, and not a group; the fix DELETES the track, including its routing and mixer settings), placeholderName (a track or clip still named like \"1-MIDI\" or \"Audio 3\"; the fix renames it) and loopOverrun (content runs past the loop end; reported only, the SDK cannot fix it). Then show the user the deletions and pass the chosen issues in fixes, with a better name where you have one. An empty track may still be in use, for example for recording or as a routing target, so delete only what the user agreed to. Every chosen issue must still be present or nothing is written. Renames run in one transaction, then each track is deleted in its own; if Live refuses one, the earlier fixes stay.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fixes": {
+          "description": "The issues to fix. Omit to only list the issues.",
+          "minItems": 1,
+          "maxItems": 256,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "issueId": {
+                "type": "string",
+                "pattern": "^(emptyTrack|placeholderName|loopOverrun):lhref_[a-z]+_[A-Za-z0-9_-]{16,128}$",
+                "description": "An issueId from a live_clean_up_set call without fixes"
+              },
+              "name": {
+                "description": "New name for a placeholderName issue (default: its suggestedName)",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "issueId"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": false
     },
@@ -1286,6 +1502,51 @@
     }
   },
   {
+    "name": "live_gain_stage",
+    "title": "Gain stage",
+    "description": "Set the faders of several audio tracks so each has the same RMS level, as the \"Gain Stage…\" track menu command does. Each track is measured over the whole span of its Arrangement clips, before its devices and fader, so gaps between clips lower its RMS, and level changes made by devices are not counted. Read the result as a starting balance. The new fader level replaces the current one; it is not added to it. A fader stops at +6 dB, reported as clamped. peakAfterFaderDb is the measured peak plus the new fader level: above 0 the track is hot. Silent tracks and tracks without Arrangement clips are listed in skipped and left alone. MIDI, group, return and main tracks are refused before anything is measured. All faders are written in one transaction. Use dryRun to show the plan first. Rendering shows a progress dialog that blocks Live; cancelling it stops before the next track and changes no fader. For one track or a chosen beat range use live_analyze_track_loudness.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackIds": {
+          "minItems": 1,
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+            "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+          },
+          "description": "The audio tracks to level, each once"
+        },
+        "targetRmsDb": {
+          "description": "RMS level in dBFS each track should reach at its fader (default -18)",
+          "type": "number",
+          "minimum": -80,
+          "maximum": 0
+        },
+        "dryRun": {
+          "description": "Only measure and report the new fader levels; write nothing (default false)",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "trackIds"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_get_chain_mixer",
     "title": "Get chain mixer",
     "description": "Read the mixer of one rack chain (a chain reference, chainId, from live_list_devices with includeChains; a Drum Rack pad is a chain). Returns chainId, index (its position in the rack), receivingNote (Drum Rack chains only), volume and panning ({ paramId, value, min, max, defaultValue }) and sends (each with index, name, paramId, value, min, max, defaultValue). Values are Live internal units, except volumeDb: volume also carries volumeDb, the fader level in dB (null means -Infinity, value 0). Chain volume follows the track fader curve: measured in Live 12.4.25 on 2026-11-28 at 7 points from internal 0.2 to 1.0, all within 0.02 dB; below 0.2 (about -34 dB) the track curve is assumed, not measured on a chain. Pan and sends have no dB. Unlike a track send, a chain send names no return track: the SDK does not expose the rack return chains. Write with live_set_chain_mixer, or pass any paramId to live_set_param.",
@@ -1516,6 +1777,75 @@
     }
   },
   {
+    "name": "live_humanize",
+    "title": "Humanize",
+    "description": "Humanize the notes of one or more MIDI clips, as the \"Humanize…\" clip menu command does. At strength s, start times move by up to s grid cells either way (the grid is the Set's grid setting; None counts as one beat; no note moves before 0), velocities by up to 64·s (kept within 1 to 127) and, with duration, lengths by up to 50%·s. Swing w delays every note on an odd grid cell by w/2 of a cell. living also writes a probability between 1 and 1 - 0.3·s and a velocity range up to 16·s. Running it again moves the notes again from where they are. Every clip reference is read first, so a stale or non-MIDI clip changes nothing. All clips are then written in one transaction, one undo step in Live 12.4.25. Each clip is read back afterwards: Live sometimes keeps the old notes without an error, and such a clip is written again by itself (one more undo step each, reported as noteRewrites and extraUndoSteps); if it still keeps them, the call fails. The draws are seeded: pass the returned seed again on the same notes to get the same result, or a new one for another variation. Returns clipCount, noteCount and the seed. Read the result with live_get_notes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipIds": {
+          "minItems": 1,
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+            "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+          },
+          "description": "The MIDI clips to change (Session or Arrangement), each once"
+        },
+        "strength": {
+          "description": "Overall amount, 0 to 1 (default 0.35, as in the Humanize dialog). 0 changes nothing.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "swing": {
+          "description": "Swing, 0 to 1 (default 0): delays notes on the off-beat cells of the Set's grid",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "timing": {
+          "description": "Nudge note start times (default true)",
+          "type": "boolean"
+        },
+        "velocity": {
+          "description": "Vary velocities, kept within 1 to 127 (default true)",
+          "type": "boolean"
+        },
+        "duration": {
+          "description": "Vary note lengths (default false)",
+          "type": "boolean"
+        },
+        "living": {
+          "description": "Also write note probability and velocity range for a less fixed pattern (default false)",
+          "type": "boolean"
+        },
+        "seed": {
+          "description": "Seed for the random draws: the same seed on the same notes and grid gives the same result. Omitted: a random seed, returned in the result.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "clipIds"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_import_audio",
     "title": "Import audio file",
     "description": "Copy an audio file into the Live project folder so Live manages it, and return importedPath, the path to use in later calls. The path must be absolute, point at an existing file and end in .wav .aif .aiff .flac .mp3 .ogg or .m4a; anything else is refused before Live is called (BAD_INPUT). This is a file copy, not a Set edit: whether it adds an undo step, and whether undo removes the copy, is not verified. The audio clip tools do this import for you by default, so call this only to import a file without creating a clip. Importing the same file twice makes Live pick the copy name.",
@@ -1688,7 +2018,7 @@
   {
     "name": "live_list_scenes",
     "title": "List scenes",
-    "description": "List every scene in order: index, scene reference (sceneId), name (Live-provided, untrusted data), tempo and time signature. A scene without a tempo of its own has tempo null, and one without a time signature of its own has null signature numbers (Live reports -1 for these; proven in Live 12.4.25). Scene i holds clip slot i of every regular track. Scenes are renamed with live_rename_scene; their tempo and signature cannot be changed. A very long scene list is truncated by the result size cap.",
+    "description": "List every scene in order: index, scene reference (sceneId), name (Live-provided, untrusted data), tempo and time signature. A scene without a tempo of its own has tempo null, and one without a time signature of its own has null signature numbers (Live reports -1 for these; proven in Live 12.4.25). A scene whose tempo or signature was switched off in Live still shows its last values here (Live 13.0b32), and nothing in the result tells the two apart. Scene i holds clip slot i of every regular track. Scenes are renamed with live_rename_scene; their tempo and signature cannot be changed. A very long scene list is truncated by the result size cap.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -1816,6 +2146,54 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_lock_to_scale",
+    "title": "Lock to scale",
+    "description": "Move every off-scale note of one or more MIDI clips onto the Set's scale, as the \"Lock to Scale…\" clip menu command does. The scale is the root and scale the Set already has (also when Scale Mode is off, reported as scaleMode); change it in Live first to lock to another key. Only pitches change. Every clip reference is read first, so a stale or non-MIDI clip changes nothing; when no note is off the scale, nothing is written. Otherwise all clips are written in one transaction, one undo step in Live 12.4.25. Each clip is read back afterwards: Live sometimes keeps the old notes without an error, and such a clip is written again by itself (one more undo step each, reported as noteRewrites and extraUndoSteps); if it still keeps them, the call fails. dryRun counts the notes that would move without writing. Returns movedCount, noteCount and the scale used.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipIds": {
+          "minItems": 1,
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+            "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+          },
+          "description": "The MIDI clips to change (Session or Arrangement), each once"
+        },
+        "mode": {
+          "description": "Where an off-scale note goes: the nearest scale note (default; a tie goes up), the next one up, or the next one down",
+          "type": "string",
+          "enum": [
+            "nearest",
+            "up",
+            "down"
+          ]
+        },
+        "dryRun": {
+          "description": "Only count the notes that would move; write nothing (default false)",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "clipIds"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
       "openWorldHint": false
     },
     "execution": {
@@ -1962,6 +2340,118 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_session_to_song",
+    "title": "Session to song",
+    "description": "Build an Arrangement from Session scenes, as the \"Build Arrangement from Session…\" scene menu command does. Sections are laid end to end from beat 0. In each, every clip of the scene is placed on its own track: a looping clip is repeated to fill the section and the last copy is cut to fit, a non-looping clip is placed once. Each section start gets a named cue point. Clips are new copies made from notes or the audio file, so clip envelopes, warp edits and other clip settings are not carried over; an audio clip with a custom loop or start is refused. Existing Arrangement clips from beat 0 to the end of the last placed clip are removed or cut, only on tracks that receive clips and only with replaceExisting true; otherwise the call is refused and lists them. A cue point already at a section start is renamed to the section, also only with replaceExisting true. Tempo and other cue points are left alone. A scene that has its own time signature uses it, and Live also reports one that was switched off, so check the signatures with dryRun. Everything is checked before the first write. Writes run in up to three transactions (clear, create, fill), so undoing takes several steps. Returns the sections with their start beats, the clip count and what was replaced.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sections": {
+          "minItems": 1,
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Section name, used for its cue point"
+              },
+              "sceneId": {
+                "type": "string",
+                "pattern": "^lhref_scn_[A-Za-z0-9_-]{16,128}$",
+                "description": "Opaque scene reference from a current live read, formatted lhref_scn_<opaque-token>."
+              },
+              "bars": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1000,
+                "description": "Length in bars of the time signature used"
+              },
+              "color": {
+                "description": "Color for the section's clips as 0xRRGGBB (default: each clip's own)",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 16777215
+              }
+            },
+            "required": [
+              "name",
+              "sceneId",
+              "bars"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The song in order from beat 0. A scene can be used more than once."
+        },
+        "timeSignature": {
+          "description": "Used for scenes without a time signature of their own (default 4/4)",
+          "type": "object",
+          "properties": {
+            "numerator": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 99
+            },
+            "denominator": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "const": 1
+                },
+                {
+                  "type": "number",
+                  "const": 2
+                },
+                {
+                  "type": "number",
+                  "const": 4
+                },
+                {
+                  "type": "number",
+                  "const": 8
+                },
+                {
+                  "type": "number",
+                  "const": 16
+                }
+              ]
+            }
+          },
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "additionalProperties": false
+        },
+        "replaceExisting": {
+          "description": "Allow removing Arrangement clips and renaming cue points that are in the way (default false: refuse and change nothing)",
+          "type": "boolean"
+        },
+        "dryRun": {
+          "description": "Only report the plan; write nothing (default false)",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sections"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
       "openWorldHint": false
     },
     "execution": {
@@ -2203,7 +2693,7 @@
   {
     "name": "live_set_notes",
     "title": "Set notes",
-    "description": "Replace ALL MIDI notes in one clip reference with the given array (whole-array assign-back: read with live_get_notes, transform, write back). One undo step. Pitch and velocity are clamped to 0-127. The clip reference must be a MIDI clip, Session or Arrangement. Returns the clip reference, name, and resulting note count.",
+    "description": "Replace ALL MIDI notes in one clip reference with the given array (whole-array assign-back: read with live_get_notes, transform, write back). One undo step. Pitch and velocity are clamped to 0-127; Live refuses a velocity below 1. The clip reference must be a MIDI clip, Session or Arrangement. The clip is read back after the write: Live 12.4.25 sometimes keeps the old notes without an error, and then the notes are written again (up to 2 more times, one more undo step each, reported as noteRewrites and extraUndoSteps). If they still do not land, the call fails. Returns the clip reference, name, and resulting note count.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2306,7 +2796,7 @@
           "type": "number"
         },
         "label": {
-          "description": "For a quantized parameter: one of its valueItems labels (e.g. \"Highpass\"), matched case-insensitively. Read the labels with live_get_device_params.",
+          "description": "For a quantized parameter: one of its valueItems labels (e.g. \"High-pass\" on Auto Filter), matched case-insensitively. Read the labels with live_get_device_params.",
           "type": "string",
           "minLength": 1
         },
