@@ -289,10 +289,17 @@ async function createPlacement(
   return requirePlayableClip(created);
 }
 
-function clipProps(placement: Placement): { name: string; color?: number } {
-  return placement.color === undefined
-    ? { name: placement.name }
-    : { name: placement.name, color: placement.color };
+/** An unnamed source clip has name '' in Live. A clip name cannot be set to '', so leave it out. */
+function clipProps(placement: Placement): { name?: string; color?: number } {
+  return {
+    ...(placement.name === '' ? {} : { name: placement.name }),
+    ...(placement.color === undefined ? {} : { color: placement.color }),
+  };
+}
+
+/** The cue point already at a beat. Live refuses to create a second one there. */
+function cuePointAt(cuePoints: readonly CuePointInfo[], beat: number): CuePointInfo | undefined {
+  return cuePoints.find((cue) => Math.abs(cue.time - beat) < 1e-6);
 }
 
 function clearRangeEnd(plan: PlanResult): number {
@@ -317,7 +324,10 @@ async function writeClearPhase(
   return true;
 }
 
-/** Create phase: all creators start synchronously, but no dependent mutation runs here. */
+/**
+ * Create phase: all creators start synchronously, but no dependent mutation runs here.
+ * A cue point already at a section start is used again and gets the section's name later.
+ */
 async function writeCreatePhase(
   bridge: LiveBridge,
   plan: PlanResult,
@@ -325,10 +335,14 @@ async function writeCreatePhase(
 ): Promise<{ placements: readonly PopulatedClipInfo[]; cuePoints: readonly CuePointInfo[] }> {
   let placementPromises: readonly Promise<PopulatedClipInfo>[] = [];
   let cuePointPromises: readonly Promise<CuePointInfo>[] = [];
+  const existing = bridge.listCuePoints();
 
   await bridge.transaction(() => {
     placementPromises = prepared.map((placement) => createPlacement(bridge, placement));
-    cuePointPromises = plan.cuePoints.map((cuePoint) => bridge.createCuePoint(cuePoint.beat));
+    cuePointPromises = plan.cuePoints.map((cuePoint) => {
+      const reused = cuePointAt(existing, cuePoint.beat);
+      return reused === undefined ? bridge.createCuePoint(cuePoint.beat) : Promise.resolve(reused);
+    });
     return Promise.all([...placementPromises, ...cuePointPromises]);
   });
 
@@ -355,7 +369,8 @@ function writePhaseTwo(
         if (preparedPlacement.notes !== undefined) {
           writes.push(bridge.setNotes(created.id, preparedPlacement.notes));
         }
-        writes.push(bridge.setClipProps(created.id, clipProps(preparedPlacement.placement)));
+        const props = clipProps(preparedPlacement.placement);
+        if (Object.keys(props).length > 0) writes.push(bridge.setClipProps(created.id, props));
         return writes;
       }),
       ...cuePoints.map((cuePoint, index) => {
@@ -389,7 +404,7 @@ export interface SessionToSongPreview {
     readonly name: string;
     readonly clipCount: number;
   }[];
-  /** Cue points the Set already has where a section starts. */
+  /** Cue points the Set already has where a section starts. A build renames them. */
   readonly cuePointsInTheWay: readonly { readonly beat: number; readonly name: string }[];
 }
 
@@ -401,7 +416,7 @@ export function previewSessionToSong(
   const { session, resolvedSections, plan, prepared } = prepareBuild(bridge, args);
   const clearedToBeat = clearRangeEnd(plan);
   const touched = [...new Set(prepared.map((placement) => placement.trackId))];
-  const starts = new Set(plan.cuePoints.map((cuePoint) => cuePoint.beat));
+  const cuePoints = bridge.listCuePoints();
   return {
     sections: resolvedSections.map((section, index) => {
       const timeSig = session.scenes[section.sceneIndex]?.timeSig ?? args.timeSig;
@@ -427,9 +442,10 @@ export function previewSessionToSong(
       const name = session.tracks.find((track) => track.id === trackId)?.name ?? trackId;
       return clipCount === 0 ? [] : [{ trackId, name, clipCount }];
     }),
-    cuePointsInTheWay: bridge
-      .listCuePoints()
-      .flatMap((cue) => (starts.has(cue.time) ? [{ beat: cue.time, name: cue.name }] : [])),
+    cuePointsInTheWay: plan.cuePoints.flatMap((cuePoint) => {
+      const cue = cuePointAt(cuePoints, cuePoint.beat);
+      return cue === undefined ? [] : [{ beat: cue.time, name: cue.name }];
+    }),
   };
 }
 

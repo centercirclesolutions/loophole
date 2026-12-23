@@ -2695,6 +2695,10 @@ export class FakeLiveBridge implements LiveBridge {
         if (!Number.isFinite(beat) || beat < 0) {
           throw badInput(`Cue point beat ${String(beat)} must be a non-negative number.`);
         }
+        // Proven in Live 13.0b32: one cue point per position, a second one is refused.
+        if (this.#song.cuePoints.some((cue) => cue.time === beat)) {
+          throw sdkRejected('Live refused the change: Failed to create cue point');
+        }
         const created: CuePointModel = { time: beat, name: name ?? '' };
         this.#identity(created);
         // Kept in creation order on purpose: ordering by time is listCuePoints' job (the

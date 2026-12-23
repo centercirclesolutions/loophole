@@ -89,6 +89,27 @@ describe('live_session_to_song', () => {
     });
   });
 
+  it('rebuilds with replaceExisting, on the cue points that are already there', async () => {
+    const live = FakeLiveBridge.seededSession();
+    const call = await open(live);
+    const sections = sectionsOf(live);
+    await call('live_session_to_song', { sections });
+    const again = await call('live_session_to_song', { sections, replaceExisting: true });
+    expect(again.structuredContent).toMatchObject({ written: true, clipCount: 5 });
+    expect(live.listCuePoints()).toHaveLength(2);
+  });
+
+  it('refuses to rename a cue point without replaceExisting', async () => {
+    const live = FakeLiveBridge.seededSession();
+    await live.createCuePoint(4, 'Mine');
+    const call = await open(live);
+    const steps = live.transactionCount;
+    const refused = await call('live_session_to_song', { sections: sectionsOf(live) });
+    expect(resultCode(refused)).toBe('BAD_INPUT');
+    expect(resultText(refused)).toContain('"Mine" at beat 4');
+    expect(live.transactionCount).toBe(steps);
+  });
+
   it('uses the given time signature for scenes without one', async () => {
     const live = FakeLiveBridge.seededSession();
     const call = await open(live);

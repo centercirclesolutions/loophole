@@ -15,6 +15,14 @@ builds inside a wave. The same number is the MCP `serverInfo.version` and the `.
 These entries were written afterwards from the commit history; builds before 0.3.1 were all
 labelled 0.1.0 in the manifest.
 
+### 0.3.13 (2026-12-23)
+
+- Session to Song, as a tool and as the menu command, failed on every clip without a name, which is
+  what a new clip in Live has. It now leaves the new clip unnamed too.
+- Session to Song failed when a cue point was already at a section start, after it had cleared the
+  Arrangement range. Live allows one cue point per position, so it now renames that one. The tool
+  asks for `replaceExisting` before it renames a cue point.
+
 ### 0.3.12 (2026-12-22)
 
 - Note writes no longer get lost when one clip is written twice in quick succession. Live 13.0b32

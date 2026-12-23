@@ -64,7 +64,7 @@ const inputSchema = z
       .boolean()
       .optional()
       .describe(
-        'Allow removing Arrangement clips that are in the way (default false: refuse and change nothing)',
+        'Allow removing Arrangement clips and renaming cue points that are in the way (default false: refuse and change nothing)',
       ),
     dryRun: z.boolean().optional().describe('Only report the plan; write nothing (default false)'),
   })
@@ -81,8 +81,8 @@ export const sessionToSongTool = defineTool({
     'audio file, so clip envelopes, warp edits and other clip settings are not carried over; an audio clip ' +
     'with a custom loop or start is refused. Existing Arrangement clips from beat 0 to the end of the last ' +
     'placed clip are removed or cut, only on tracks that receive clips and only with replaceExisting true; ' +
-    'otherwise the call is refused and lists them. Tempo and existing cue points are left alone. A scene that ' +
-    'has its own time signature uses it, and Live also reports one that was switched off, so check the ' +
+    'otherwise the call is refused and lists them. A cue point already at a section start is renamed to the ' +
+    'section, also only with replaceExisting true. Tempo and other cue points are left alone. A scene that has its own time signature uses it, and Live also reports one that was switched off, so check the ' +
     'signatures with dryRun. Everything is checked before the first write. Writes run in up to three ' +
     'transactions (clear, create, fill), so undoing takes several steps. Returns the sections with their start ' +
     'beats, the clip count and what was replaced.',
@@ -142,6 +142,15 @@ export const sessionToSongTool = defineTool({
       throw badInput(
         `The Arrangement already has clips before beat ${String(plan.clearedToBeat)} on: ${where}. Nothing was changed.`,
         'Ask the user, then pass replaceExisting: true to replace them.',
+      );
+    }
+    const names = new Map(plan.sections.map(({ startBeat, name }) => [startBeat, name]));
+    const renamed = plan.cuePointsInTheWay.filter((cue) => names.get(cue.beat) !== cue.name);
+    if (renamed.length > 0 && args.replaceExisting !== true) {
+      const where = renamed.map((cue) => `"${cue.name}" at beat ${String(cue.beat)}`).join(', ');
+      throw badInput(
+        `The build would rename cue points already at section starts: ${where}. Nothing was changed.`,
+        'Ask the user, then pass replaceExisting: true to rename them.',
       );
     }
     const result = await bridge.withProgress('Building arrangement…', async (progress) => {

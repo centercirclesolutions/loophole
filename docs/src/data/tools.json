@@ -2349,7 +2349,7 @@
   {
     "name": "live_session_to_song",
     "title": "Session to song",
-    "description": "Build an Arrangement from Session scenes, as the \"Build Arrangement from Session…\" scene menu command does. Sections are laid end to end from beat 0. In each, every clip of the scene is placed on its own track: a looping clip is repeated to fill the section and the last copy is cut to fit, a non-looping clip is placed once. Each section start gets a named cue point. Clips are new copies made from notes or the audio file, so clip envelopes, warp edits and other clip settings are not carried over; an audio clip with a custom loop or start is refused. Existing Arrangement clips from beat 0 to the end of the last placed clip are removed or cut, only on tracks that receive clips and only with replaceExisting true; otherwise the call is refused and lists them. Tempo and existing cue points are left alone. A scene that has its own time signature uses it, and Live also reports one that was switched off, so check the signatures with dryRun. Everything is checked before the first write. Writes run in up to three transactions (clear, create, fill), so undoing takes several steps. Returns the sections with their start beats, the clip count and what was replaced.",
+    "description": "Build an Arrangement from Session scenes, as the \"Build Arrangement from Session…\" scene menu command does. Sections are laid end to end from beat 0. In each, every clip of the scene is placed on its own track: a looping clip is repeated to fill the section and the last copy is cut to fit, a non-looping clip is placed once. Each section start gets a named cue point. Clips are new copies made from notes or the audio file, so clip envelopes, warp edits and other clip settings are not carried over; an audio clip with a custom loop or start is refused. Existing Arrangement clips from beat 0 to the end of the last placed clip are removed or cut, only on tracks that receive clips and only with replaceExisting true; otherwise the call is refused and lists them. A cue point already at a section start is renamed to the section, also only with replaceExisting true. Tempo and other cue points are left alone. A scene that has its own time signature uses it, and Live also reports one that was switched off, so check the signatures with dryRun. Everything is checked before the first write. Writes run in up to three transactions (clear, create, fill), so undoing takes several steps. Returns the sections with their start beats, the clip count and what was replaced.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2434,7 +2434,7 @@
           "additionalProperties": false
         },
         "replaceExisting": {
-          "description": "Allow removing Arrangement clips that are in the way (default false: refuse and change nothing)",
+          "description": "Allow removing Arrangement clips and renaming cue points that are in the way (default false: refuse and change nothing)",
           "type": "boolean"
         },
         "dryRun": {
