@@ -2,7 +2,7 @@
  * Integration coverage for the tool catalogue over the MCP wire.
  *
  * A real `Client` lists the tools of a real `buildServer(FakeLiveBridge)` over an
- * in-memory transport, and we assert the published catalogue: exactly 55 tools,
+ * in-memory transport, and we assert the published catalogue: exactly 58 tools,
  * the right names, a valid JSON-Schema `inputSchema` per tool, and the annotation
  * hints (readOnly for the reads only; destructive only for the delete and clear tools;
  * always closed-world). This catches tool-registration regressions and
@@ -16,6 +16,8 @@ import { connect, EXPECTED_TOOL_NAMES, type Connected } from './harness.js';
 
 /** The tools that delete or clear something; every other tool must not be destructive. */
 const DESTRUCTIVE_TOOLS = new Set([
+  'live_session_to_song',
+  'live_clean_up_set',
   'live_clear_arrangement_range',
   'live_delete_clip',
   'live_delete_track',
@@ -54,9 +56,9 @@ describe('listTools over MCP', () => {
     await conn.close();
   });
 
-  it('returns exactly 55 tools with the right names in a stable order', async () => {
+  it('returns exactly 58 tools with the right names in a stable order', async () => {
     const { tools } = await conn.client.listTools();
-    expect(tools).toHaveLength(55);
+    expect(tools).toHaveLength(58);
     expect(tools.map((t) => t.name)).toEqual([...EXPECTED_TOOL_NAMES]);
   });
 
@@ -129,6 +131,7 @@ describe('listTools over MCP', () => {
       'live_rename_scene',
       'live_rename_cue_point',
       'live_lock_to_scale',
+      'live_gain_stage',
     ]) {
       expect(byName.get(name)?.annotations?.idempotentHint, `${name} idempotent`).toBe(true);
     }
@@ -143,6 +146,8 @@ describe('listTools over MCP', () => {
       'live_load_sample',
       'live_build_drum_kit',
       'live_build_drum_setup',
+      'live_session_to_song',
+      'live_clean_up_set',
       // Each call moves the notes again.
       'live_humanize',
       'live_delete_clip',

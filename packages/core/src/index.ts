@@ -363,9 +363,14 @@ export type {
 } from './handlers/last-selection.js';
 
 // Session-to-Song Builder.
-export { runSessionToSong } from './handlers/session-to-song.js';
-export type { SessionToSongArgs, SessionToSongResult } from './handlers/session-to-song.js';
+export { previewSessionToSong, runSessionToSong } from './handlers/session-to-song.js';
+export type {
+  SessionToSongArgs,
+  SessionToSongPreview,
+  SessionToSongResult,
+  SessionToSongSection,
+} from './handlers/session-to-song.js';
 
 // Set Janitor.
-export { runSetJanitor } from './handlers/set-janitor.js';
+export { readSetForJanitor, runSetJanitor } from './handlers/set-janitor.js';
 export type { SetJanitorArgs, SetJanitorResult } from './handlers/set-janitor.js';

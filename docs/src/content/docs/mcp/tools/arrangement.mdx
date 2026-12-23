@@ -11,10 +11,15 @@ second undo step. `live_clear_arrangement_range` and `live_delete_clip` are dest
 How Live treats a new clip that overlaps an existing one, and a clip that spans a whole
 cleared range, is not verified yet.
 
+`live_session_to_song` is the Kit's Build Arrangement from Session command as a tool. It lays
+scenes end to end from beat 0 as named sections, repeats looping clips to fill each one and adds
+a cue point per section. Existing clips in the way are replaced only with `replaceExisting`, and
+`dryRun` returns the plan without writing.
+
 <ToolCategory
   names={[
     'live_create_arrangement_midi_clip',
-    'live_clear_arrangement_range',
+    'live_clear_arrangement_range', 'live_session_to_song',
     'live_delete_clip',
   ]}
 />

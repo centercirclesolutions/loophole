@@ -54,9 +54,18 @@ function isPlaceholderName(name: string): boolean {
   return PLACEHOLDER_NAME.test(name.trim());
 }
 
-/** True when a track has neither clips nor devices (the empty-track rule). */
+/**
+ * True when a track has neither clips (take lanes included) nor devices and holds no other
+ * tracks (the empty-track rule). A group track has no clips of its own, so without the group
+ * check it would be offered for deletion together with everything inside it.
+ */
 function isEmptyTrack(track: SetTrackDTO): boolean {
-  return track.clips.length === 0 && track.deviceCount === 0;
+  return (
+    track.clips.length === 0 &&
+    track.deviceCount === 0 &&
+    track.isGroup !== true &&
+    track.hasTakeLaneClips !== true
+  );
 }
 
 /** True when a clip's content end marker overruns its loop end (the loop-overrun rule). */

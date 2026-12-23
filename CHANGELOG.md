@@ -15,6 +15,22 @@ builds inside a wave. The same number is the MCP `serverInfo.version` and the `.
 These entries were written afterwards from the commit history; builds before 0.3.1 were all
 labelled 0.1.0 in the manifest.
 
+### 0.3.12 (2026-12-22)
+
+- Note writes no longer get lost when one clip is written twice in quick succession. Live 13.0b32
+  drops the second write when it comes within about 25 ms of the first, and a read straight after
+  it still shows the new notes, so the 0.3.10 read-back missed it. Loophole now waits 60 ms after
+  every notes write before the next write and before the read-back.
+- `live_session_to_song`, `live_clean_up_set` and `live_gain_stage`: the last three menu commands
+  as tools. The first and third take `dryRun`; the second only lists issues until it is told which
+  to fix. `live_session_to_song` refuses to replace existing Arrangement clips unless
+  `replaceExisting` is true. 58 tools.
+- Clean Up Set no longer calls a group track, or a track whose only clips are on take lanes, empty.
+  Choosing that fix would have deleted the group with the tracks in it.
+- Gain Stage deletes the temp files it renders.
+- `live_list_scenes` says that a scene whose tempo or time signature was switched off still shows
+  its last values. The SDK gives no way to tell.
+
 ### 0.3.11 (2026-12-18)
 
 - Built with Extensions SDK 1.0.0-beta.2 instead of beta.1. No Loophole behaviour changes. With

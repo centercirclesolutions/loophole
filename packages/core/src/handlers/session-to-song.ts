@@ -18,7 +18,11 @@ import type {
   TimeSig,
 } from '../dtos.js';
 import type { LiveBridge } from '../live-bridge.js';
-import { cropMidiNotesForPlacement, planArrangement } from '../transforms/arrangement.js';
+import {
+  beatsPerBar,
+  cropMidiNotesForPlacement,
+  planArrangement,
+} from '../transforms/arrangement.js';
 import { type NoteRewrite, confirmNoteWrites, noteRewriteFields } from './note-writes.js';
 
 export interface SessionToSongResult {
@@ -363,25 +367,103 @@ function writePhaseTwo(
   );
 }
 
-export async function runSessionToSong(
+/** One section of a planned build, on the Arrangement timeline. */
+export interface SessionToSongSection {
+  readonly name: string;
+  readonly startBeat: number;
+  readonly lengthBeats: number;
+  /** The scene's own time signature, or the fallback when it has none. */
+  readonly timeSig: TimeSig;
+}
+
+/** What a build would do. Reads only. */
+export interface SessionToSongPreview {
+  readonly sections: readonly SessionToSongSection[];
+  readonly placementCount: number;
+  readonly cuePointCount: number;
+  /** End of the range cleared on every written track, in beats from 0. */
+  readonly clearedToBeat: number;
+  /** Tracks that already have Arrangement clips in that range, which a build removes or cuts. */
+  readonly overwrites: readonly {
+    readonly trackId: TrackId;
+    readonly name: string;
+    readonly clipCount: number;
+  }[];
+  /** Cue points the Set already has where a section starts. */
+  readonly cuePointsInTheWay: readonly { readonly beat: number; readonly name: string }[];
+}
+
+/** Run every check of {@link runSessionToSong} and report the plan, without writing. */
+export function previewSessionToSong(
   bridge: LiveBridge,
   args: SessionToSongArgs,
-): Promise<SessionToSongResult> {
+): SessionToSongPreview {
+  const { session, resolvedSections, plan, prepared } = prepareBuild(bridge, args);
+  const clearedToBeat = clearRangeEnd(plan);
+  const touched = [...new Set(prepared.map((placement) => placement.trackId))];
+  const starts = new Set(plan.cuePoints.map((cuePoint) => cuePoint.beat));
+  return {
+    sections: resolvedSections.map((section, index) => {
+      const timeSig = session.scenes[section.sceneIndex]?.timeSig ?? args.timeSig;
+      return {
+        name: section.name,
+        startBeat: plan.cuePoints[index]!.beat,
+        lengthBeats: section.bars * beatsPerBar(timeSig),
+        timeSig,
+      };
+    }),
+    placementCount: plan.placements.length,
+    cuePointCount: plan.cuePoints.length,
+    clearedToBeat,
+    overwrites: touched.flatMap((trackId) => {
+      const clipCount = bridge
+        .listClips(trackId)
+        .filter(
+          (clip) =>
+            isPlayableClip(clip) &&
+            clip.location === 'arrangement' &&
+            clip.startTime < clearedToBeat,
+        ).length;
+      const name = session.tracks.find((track) => track.id === trackId)?.name ?? trackId;
+      return clipCount === 0 ? [] : [{ trackId, name, clipCount }];
+    }),
+    cuePointsInTheWay: bridge
+      .listCuePoints()
+      .flatMap((cue) => (starts.has(cue.time) ? [{ beat: cue.time, name: cue.name }] : [])),
+  };
+}
+
+/** Read, check and plan a build. No write transaction may open before this returns. */
+function prepareBuild(
+  bridge: LiveBridge,
+  args: SessionToSongArgs,
+): {
+  readonly session: SessionDTO;
+  readonly resolvedSections: readonly ResolvedSection[];
+  readonly plan: PlanResult;
+  readonly prepared: readonly PreparedPlacement[];
+} {
   // This stale-reference check is before all source reads and all writes.
   const resolvedSections = resolveSections(bridge, args.sectionMap);
   const session = readSession(bridge);
   validatePlanningGeometry(session, resolvedSections, args.timeSig);
   const plan = planArrangement(session, resolvedSections, args.timeSig);
-  if (plan.placements.length === 0 && plan.cuePoints.length === 0) {
-    return { placementCount: 0, cuePointCount: 0, undoStepCount: 0 };
-  }
-
   const sourceByRef = new Map<string, SessionClipDTO>(
     session.clips.map((clip) => [clip.clipRef, clip]),
   );
   // No write transaction opens until all sources, geometry, types, and audio limits
   // have been checked and MIDI note crops computed.
-  const prepared = preflight(session, plan, sourceByRef);
+  return { session, resolvedSections, plan, prepared: preflight(session, plan, sourceByRef) };
+}
+
+export async function runSessionToSong(
+  bridge: LiveBridge,
+  args: SessionToSongArgs,
+): Promise<SessionToSongResult> {
+  const { plan, prepared } = prepareBuild(bridge, args);
+  if (plan.placements.length === 0 && plan.cuePoints.length === 0) {
+    return { placementCount: 0, cuePointCount: 0, undoStepCount: 0 };
+  }
   const didClear = await writeClearPhase(bridge, plan, prepared);
   let phaseOne: { placements: readonly PopulatedClipInfo[]; cuePoints: readonly CuePointInfo[] };
   try {

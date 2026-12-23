@@ -654,6 +654,53 @@
     }
   },
   {
+    "name": "live_clean_up_set",
+    "title": "Clean up the Set",
+    "description": "Find untidy things in the Set and fix the ones you choose, as the \"Clean Up Set…\" scene menu command does. Call it without fixes first: it lists the issues and writes nothing. Kinds: emptyTrack (no clips, take lane clips or devices, and not a group; the fix DELETES the track, including its routing and mixer settings), placeholderName (a track or clip still named like \"1-MIDI\" or \"Audio 3\"; the fix renames it) and loopOverrun (content runs past the loop end; reported only, the SDK cannot fix it). Then show the user the deletions and pass the chosen issues in fixes, with a better name where you have one. An empty track may still be in use, for example for recording or as a routing target, so delete only what the user agreed to. Every chosen issue must still be present or nothing is written. Renames run in one transaction, then each track is deleted in its own; if Live refuses one, the earlier fixes stay.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fixes": {
+          "description": "The issues to fix. Omit to only list the issues.",
+          "minItems": 1,
+          "maxItems": 256,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "issueId": {
+                "type": "string",
+                "pattern": "^(emptyTrack|placeholderName|loopOverrun):lhref_[a-z]+_[A-Za-z0-9_-]{16,128}$",
+                "description": "An issueId from a live_clean_up_set call without fixes"
+              },
+              "name": {
+                "description": "New name for a placeholderName issue (default: its suggestedName)",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "issueId"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_clear_arrangement_range",
     "title": "Clear Arrangement range",
     "description": "Delete the Arrangement clips of one track between startBeat and endBeat. Clips fully inside the range are removed; a clip crossing one edge is truncated to the part outside the range, and a clip spanning the whole range is split in two: the part before startBeat keeps its reference, the part after endBeat is a new clip with a new reference (proven in Live 12.4.25). Destructive: undo should bring the clips back in Live (not verified). Works on any regular track. Returns { trackId, startBeat, endBeat, remainingClips } where remainingClips counts the Arrangement clips left on the whole track.",
@@ -1455,6 +1502,51 @@
     }
   },
   {
+    "name": "live_gain_stage",
+    "title": "Gain stage",
+    "description": "Set the faders of several audio tracks so each has the same RMS level, as the \"Gain Stage…\" track menu command does. Each track is measured over the whole span of its Arrangement clips, before its devices and fader, so gaps between clips lower its RMS, and level changes made by devices are not counted. Read the result as a starting balance. The new fader level replaces the current one; it is not added to it. A fader stops at +6 dB, reported as clamped. peakAfterFaderDb is the measured peak plus the new fader level: above 0 the track is hot. Silent tracks and tracks without Arrangement clips are listed in skipped and left alone. MIDI, group, return and main tracks are refused before anything is measured. All faders are written in one transaction. Use dryRun to show the plan first. Rendering shows a progress dialog that blocks Live; cancelling it stops before the next track and changes no fader. For one track or a chosen beat range use live_analyze_track_loudness.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "trackIds": {
+          "minItems": 1,
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^lhref_trk_[A-Za-z0-9_-]{16,128}$",
+            "description": "Opaque track reference from a current live read, formatted lhref_trk_<opaque-token>."
+          },
+          "description": "The audio tracks to level, each once"
+        },
+        "targetRmsDb": {
+          "description": "RMS level in dBFS each track should reach at its fader (default -18)",
+          "type": "number",
+          "minimum": -80,
+          "maximum": 0
+        },
+        "dryRun": {
+          "description": "Only measure and report the new fader levels; write nothing (default false)",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "trackIds"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_get_chain_mixer",
     "title": "Get chain mixer",
     "description": "Read the mixer of one rack chain (a chain reference, chainId, from live_list_devices with includeChains; a Drum Rack pad is a chain). Returns chainId, index (its position in the rack), receivingNote (Drum Rack chains only), volume and panning ({ paramId, value, min, max, defaultValue }) and sends (each with index, name, paramId, value, min, max, defaultValue). Values are Live internal units, except volumeDb: volume also carries volumeDb, the fader level in dB (null means -Infinity, value 0). Chain volume follows the track fader curve: measured in Live 12.4.25 on 2026-11-28 at 7 points from internal 0.2 to 1.0, all within 0.02 dB; below 0.2 (about -34 dB) the track curve is assumed, not measured on a chain. Pan and sends have no dB. Unlike a track send, a chain send names no return track: the SDK does not expose the rack return chains. Write with live_set_chain_mixer, or pass any paramId to live_set_param.",
@@ -1926,7 +2018,7 @@
   {
     "name": "live_list_scenes",
     "title": "List scenes",
-    "description": "List every scene in order: index, scene reference (sceneId), name (Live-provided, untrusted data), tempo and time signature. A scene without a tempo of its own has tempo null, and one without a time signature of its own has null signature numbers (Live reports -1 for these; proven in Live 12.4.25). Scene i holds clip slot i of every regular track. Scenes are renamed with live_rename_scene; their tempo and signature cannot be changed. A very long scene list is truncated by the result size cap.",
+    "description": "List every scene in order: index, scene reference (sceneId), name (Live-provided, untrusted data), tempo and time signature. A scene without a tempo of its own has tempo null, and one without a time signature of its own has null signature numbers (Live reports -1 for these; proven in Live 12.4.25). A scene whose tempo or signature was switched off in Live still shows its last values here (Live 13.0b32), and nothing in the result tells the two apart. Scene i holds clip slot i of every regular track. Scenes are renamed with live_rename_scene; their tempo and signature cannot be changed. A very long scene list is truncated by the result size cap.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -2248,6 +2340,118 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_session_to_song",
+    "title": "Session to song",
+    "description": "Build an Arrangement from Session scenes, as the \"Build Arrangement from Session…\" scene menu command does. Sections are laid end to end from beat 0. In each, every clip of the scene is placed on its own track: a looping clip is repeated to fill the section and the last copy is cut to fit, a non-looping clip is placed once. Each section start gets a named cue point. Clips are new copies made from notes or the audio file, so clip envelopes, warp edits and other clip settings are not carried over; an audio clip with a custom loop or start is refused. Existing Arrangement clips from beat 0 to the end of the last placed clip are removed or cut, only on tracks that receive clips and only with replaceExisting true; otherwise the call is refused and lists them. Tempo and existing cue points are left alone. A scene that has its own time signature uses it, and Live also reports one that was switched off, so check the signatures with dryRun. Everything is checked before the first write. Writes run in up to three transactions (clear, create, fill), so undoing takes several steps. Returns the sections with their start beats, the clip count and what was replaced.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "sections": {
+          "minItems": 1,
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Section name, used for its cue point"
+              },
+              "sceneId": {
+                "type": "string",
+                "pattern": "^lhref_scn_[A-Za-z0-9_-]{16,128}$",
+                "description": "Opaque scene reference from a current live read, formatted lhref_scn_<opaque-token>."
+              },
+              "bars": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1000,
+                "description": "Length in bars of the time signature used"
+              },
+              "color": {
+                "description": "Color for the section's clips as 0xRRGGBB (default: each clip's own)",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 16777215
+              }
+            },
+            "required": [
+              "name",
+              "sceneId",
+              "bars"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The song in order from beat 0. A scene can be used more than once."
+        },
+        "timeSignature": {
+          "description": "Used for scenes without a time signature of their own (default 4/4)",
+          "type": "object",
+          "properties": {
+            "numerator": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 99
+            },
+            "denominator": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "const": 1
+                },
+                {
+                  "type": "number",
+                  "const": 2
+                },
+                {
+                  "type": "number",
+                  "const": 4
+                },
+                {
+                  "type": "number",
+                  "const": 8
+                },
+                {
+                  "type": "number",
+                  "const": 16
+                }
+              ]
+            }
+          },
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "additionalProperties": false
+        },
+        "replaceExisting": {
+          "description": "Allow removing Arrangement clips that are in the way (default false: refuse and change nothing)",
+          "type": "boolean"
+        },
+        "dryRun": {
+          "description": "Only report the plan; write nothing (default false)",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sections"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
       "openWorldHint": false
     },
     "execution": {

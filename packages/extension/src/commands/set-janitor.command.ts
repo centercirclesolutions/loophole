@@ -11,8 +11,8 @@
  * but {@link runSetJanitor} re-detects internally and applies by chosen issue id. The
  * id scheme is content-derived and deterministic (`"<kind>:<target>"`, see
  * `transforms/janitor.ts`), so the ids shown in the modal round-trip exactly to the
- * ids the handler regenerates on its own second read. This command therefore builds a
- * small {@link SetDTO} for the preview (the same read the handler does), shows the
+ * ids the handler regenerates on its own second read. This command therefore
+ * lists the issues from {@link readSetForJanitor} (the read the handler does), shows the
  * checklist, and forwards the chosen ids; it does not re-implement the fix logic.
  *
  * SDK-facing; CI-excluded; typechecked locally via `tsconfig.live.json`.
@@ -20,16 +20,11 @@
 
 import type { ExtensionContext } from '@ableton-extensions/sdk';
 import {
-  type ClipId,
-  type ClipInfo,
   detectIssues,
   type Issue,
   type LiveBridge,
+  readSetForJanitor,
   runSetJanitor,
-  type SetClipDTO,
-  type SetDTO,
-  type SetTrackDTO,
-  type TrackInfo,
 } from '@othmanadi/loophole-core';
 import type { V } from '../adapter/resolver.js';
 import { TEMPLATES, dialogUrl } from '../webviews/index.js';
@@ -68,7 +63,7 @@ export function register(api: ExtensionContext<V>, bridge: LiveBridge): void {
 async function handle(api: ExtensionContext<V>, bridge: LiveBridge): Promise<void> {
   // No complete verified Live palette is available here, so color diagnosis stays
   // disabled. Supplying the core's small reference list would create false positives.
-  const issues = detectIssues(readSet(bridge));
+  const issues = detectIssues(readSetForJanitor(bridge));
   const rows: IssueRow[] = issues.map(toIssueRow);
 
   const url = dialogUrl(TEMPLATES.setJanitor, { issues: rows });
@@ -84,44 +79,4 @@ async function handle(api: ExtensionContext<V>, bridge: LiveBridge): Promise<voi
 /** Project an {@link Issue} to the minimal row the modal needs. */
 function toIssueRow(issue: Issue): IssueRow {
   return { id: issue.id, kind: issue.kind, detail: issue.detail };
-}
-
-/**
- * Build the {@link SetDTO} the preview detection runs on, mirroring the handler's own
- * read (one `listTracks` + one `listClips` per track). Kept in sync with the handler's
- * `readSet` so the preview's issue ids match the handler's; the small duplication is
- * the accepted cost of previewing before the one-shot handler runs (the alternative,
- * exporting the handler's private read, widens the core surface for no gain).
- */
-function readSet(bridge: LiveBridge): SetDTO {
-  return {
-    tracks: bridge.listTracks().map((track) => toSetTrack(track, bridge.listClips(track.id))),
-  };
-}
-
-/** Build one {@link SetTrackDTO}, dropping empty Session slots (so empty = clip-free). */
-function toSetTrack(track: TrackInfo, clips: readonly ClipInfo[]): SetTrackDTO {
-  return {
-    id: track.id,
-    kind: track.kind,
-    name: track.name,
-    deviceCount: track.deviceCount,
-    clips: clips.filter((clip) => clip.kind !== 'empty').map(toSetClip),
-  };
-}
-
-/** Build one {@link SetClipDTO}, omitting `slotId` when absent. */
-function toSetClip(clip: ClipInfo): SetClipDTO {
-  const base = {
-    // Empty slot entries are filtered by the caller; the remaining API contract is a
-    // concrete clip reference. Keep the narrowing at this DTO boundary.
-    id: clip.id as ClipId,
-    name: clip.name,
-    color: clip.color,
-    looping: clip.looping,
-    loopStart: clip.loopStart,
-    loopEnd: clip.loopEnd,
-    endMarker: clip.endMarker,
-  };
-  return clip.slotId === undefined ? base : { ...base, slotId: clip.slotId };
 }

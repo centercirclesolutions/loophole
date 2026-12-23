@@ -191,6 +191,10 @@ Use a disposable Set and save a separate copy before destructive cases.
   written in one transaction). Run `live_humanize` twice from the same notes with the returned
   seed and confirm both results are equal. Call `live_lock_to_scale` with `dryRun` and confirm
   nothing changes, then with Scale Mode off and record which scale it used.
+- Session to Song, Clean Up Set and Gain Stage as tools: run each with `dryRun` (Clean Up Set
+  without `fixes`) and confirm the undo history does not change. Build two sections and compare
+  clip starts, notes and cue points; repeat and confirm it is refused without `replaceExisting`.
+  Confirm a group track is not listed as empty. Record the undo steps of each write.
 - Drum setup: call `live_build_drum_setup` with three pads, two effects on one pad, a value given
   by label, a pad `volumeDb` and an effect in `trackDevices`. Confirm the devices sit after each
   Simpler and after the rack, Live shows the pad at that dB, a misspelt parameter name comes

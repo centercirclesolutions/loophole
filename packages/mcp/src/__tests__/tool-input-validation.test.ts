@@ -547,6 +547,55 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
       { label: 'an unknown key (strict)', args: { clipIds: [CLIP_REFERENCE], key: 'F minor' } },
     ],
   },
+  live_session_to_song: {
+    valid: {
+      sections: [{ name: 'Verse', sceneId: SCENE_REFERENCE, bars: 8 }],
+      timeSignature: { numerator: 6, denominator: 8 },
+      dryRun: true,
+    },
+    invalid: [
+      { label: 'no sections', args: { sections: [] }, expectedPath: ['sections'] },
+      {
+        label: 'zero bars',
+        args: { sections: [{ name: 'Verse', sceneId: SCENE_REFERENCE, bars: 0 }] },
+      },
+      {
+        label: 'a blank section name',
+        args: { sections: [{ name: '  ', sceneId: SCENE_REFERENCE, bars: 8 }] },
+      },
+      {
+        label: 'a denominator that is no note value',
+        args: {
+          sections: [{ name: 'Verse', sceneId: SCENE_REFERENCE, bars: 8 }],
+          timeSignature: { numerator: 4, denominator: 3 },
+        },
+      },
+    ],
+  },
+  live_clean_up_set: {
+    valid: { fixes: [{ issueId: `emptyTrack:${TRACK_REFERENCE}` }] },
+    invalid: [
+      { label: 'an empty fix list', args: { fixes: [] }, expectedPath: ['fixes'] },
+      { label: 'a bare reference as the issue', args: { fixes: [{ issueId: TRACK_REFERENCE }] } },
+      {
+        label: 'the same issue twice',
+        args: {
+          fixes: [
+            { issueId: `emptyTrack:${TRACK_REFERENCE}` },
+            { issueId: `emptyTrack:${TRACK_REFERENCE}` },
+          ],
+        },
+      },
+    ],
+  },
+  live_gain_stage: {
+    valid: { trackIds: [TRACK_REFERENCE], targetRmsDb: -20, dryRun: true },
+    invalid: [
+      { label: 'no tracks', args: { trackIds: [] }, expectedPath: ['trackIds'] },
+      { label: 'the same track twice', args: { trackIds: [TRACK_REFERENCE, TRACK_REFERENCE] } },
+      { label: 'a target above 0', args: { trackIds: [TRACK_REFERENCE], targetRmsDb: 3 } },
+    ],
+  },
   live_set_audio_warp: {
     valid: { clipId: CLIP_REFERENCE, warpMode: 'complex-pro' },
     invalid: [
