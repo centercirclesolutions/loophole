@@ -222,6 +222,17 @@ function isAsyncFunction(fn: () => unknown): boolean {
   return fn.constructor.name === 'AsyncFunction';
 }
 
+/**
+ * How long the write queue holds its slot after a notes write, in milliseconds.
+ *
+ * PROVEN in Live 13.0b32 (2026-12-22): a second `MidiClip.notes` assignment to one clip
+ * is lost when it follows the first within about 25 ms (60 of 60 immediately after, 0 of
+ * 120 at 30 and 45 ms). A read right after the lost write still shows the new notes, so
+ * the read-back check cannot see the loss either. Holding the slot puts the next write,
+ * the read-back and any rewrite past that window. 60 is about twice the measured limit.
+ */
+export const NOTE_SETTLE_MS = 60;
+
 export class AbletonLiveBridge implements LiveBridge {
   readonly #context: ExtensionContext<V>;
   readonly #references: ReferenceService;
@@ -240,8 +251,17 @@ export class AbletonLiveBridge implements LiveBridge {
    * and run their structural op inline so the outer `withinTransaction` batches it.
    */
   #txDepth = 0;
+  readonly #noteSettleMs: number;
+  /** Whether the queued task that is running has assigned a clip's notes. */
+  #notesAssigned = false;
 
-  constructor(context: ExtensionContext<V>, references: ReferenceService, maxPending?: number) {
+  constructor(
+    context: ExtensionContext<V>,
+    references: ReferenceService,
+    maxPending?: number,
+    noteSettleMs: number = NOTE_SETTLE_MS,
+  ) {
+    this.#noteSettleMs = noteSettleMs;
     this.#context = context;
     this.#references = references;
     this.#resolver = new Resolver(context, references);
@@ -294,7 +314,25 @@ export class AbletonLiveBridge implements LiveBridge {
     if (this.#txDepth > 0) {
       return body();
     }
-    return this.#queue.run(() => this.#context.withinTransaction(body));
+    return this.#enqueue(body);
+  }
+
+  /**
+   * Queue one host transaction. When it assigned a clip's notes, the slot is held for
+   * {@link NOTE_SETTLE_MS} after it settles, whether it succeeded or not. The wait is
+   * outside the host transaction.
+   */
+  #enqueue<T>(body: () => Promise<T>): Promise<T> {
+    return this.#queue.run(async () => {
+      this.#notesAssigned = false;
+      try {
+        return await this.#context.withinTransaction(body);
+      } finally {
+        if (this.#notesAssigned) {
+          await new Promise<void>((resolve) => setTimeout(resolve, this.#noteSettleMs));
+        }
+      }
+    });
   }
 
   // --- reads (synchronous; resolve a fresh object, shape it, bypass the queue) ---
@@ -827,6 +865,7 @@ export class AbletonLiveBridge implements LiveBridge {
       const resolved = this.#resolver.resolveClip(id);
       const midi = this.#resolver.asMidiClip(id, resolved.clip);
       // notes is a SYNC setter (whole-array assign-back). Assign, do not await.
+      this.#notesAssigned = true;
       midi.notes = descriptions;
       return Promise.resolve();
     });
@@ -1562,9 +1601,7 @@ export class AbletonLiveBridge implements LiveBridge {
     // records a single undo step for the whole batch. Each mutation's structural op is
     // INITIATED synchronously during fn()'s synchronous run (an async method runs
     // synchronously up to its first await), so all ops land inside this transaction.
-    return this.#queue.run(() =>
-      this.#context.withinTransaction(() => this.#runTransactionBody(fn)),
-    );
+    return this.#enqueue(() => this.#runTransactionBody(fn));
   }
 
   /**

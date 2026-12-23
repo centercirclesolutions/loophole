@@ -5,7 +5,13 @@
  * applied. Nothing throws and nothing is logged; the clip keeps the notes it had, for
  * Loophole and for Producer Pal alike, and they do not turn up later. Writing the same
  * notes again landed every time it was checked (11 of 11). The rate varied between runs,
- * from about 1 write in 6 to none in 90, and the cause is unknown.
+ * from about 1 write in 6 to none in 90.
+ *
+ * PROVEN in Live 13.0b32 (2026-12-22): the loss needs an earlier notes write to the same
+ * clip within about 25 ms, and a read straight after the lost write still shows the new
+ * notes. The Ableton adapter therefore holds its write queue for a moment after every
+ * notes write (`NOTE_SETTLE_MS`), so `setNotes` resolves once a read can be trusted and
+ * the next write is safe. This check stays as the backstop.
  *
  * Live stores note values exactly as written: float velocities, overlapping and duplicate
  * notes of one pitch, notes past the clip end and 1e-9 beat durations all read back

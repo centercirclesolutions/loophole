@@ -31,6 +31,7 @@ export default tseslint.config(
       'packages/extension/src/adapter/identity-recovery.test.ts',
       'packages/extension/src/adapter/chains.adapter.test.ts',
       'packages/extension/src/adapter/audio.adapter.test.ts',
+      'packages/extension/src/adapter/note-settle.adapter.test.ts',
       'packages/extension/src/commands/*.command.ts',
       'packages/extension/src/extension.ts',
     ],
