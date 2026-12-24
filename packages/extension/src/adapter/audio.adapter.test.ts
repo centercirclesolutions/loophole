@@ -153,6 +153,7 @@ function build() {
       }
     },
     resources: { renderPreFxAudio: async () => '', importIntoProject },
+    environment: { tempDirectory: '/host-temp' },
   };
   const bridge = new AbletonLiveBridge(ctx, new ReferenceService(ctx));
   const [audioRef, midiRef] = bridge.listTracks();
@@ -408,6 +409,16 @@ describe('importIntoProject', () => {
       sourcePath: kick,
       importedPath: '/project/Samples/Imported/kick.wav',
     });
+  });
+
+  it('turns a rejection with no reason into SDK_REJECTED, and the queue goes on', async () => {
+    const t = build();
+    t.importIntoProject.mockRejectedValueOnce(undefined);
+    await expect(t.bridge.importIntoProject(kick)).rejects.toMatchObject({
+      code: 'SDK_REJECTED',
+      message: expect.stringContaining('gave no reason'),
+    });
+    await expect(t.bridge.importIntoProject(kick)).resolves.toMatchObject({ sourcePath: kick });
   });
 
   it('is refused inside a transaction instead of deadlocking on the write queue', async () => {

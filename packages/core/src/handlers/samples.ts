@@ -17,11 +17,12 @@ import {
 import type { ChainId, DeviceId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { assertAudioFilePath } from '../transforms/audio.js';
+import { importOrUseInPlace, importReport } from './audio.js';
 import { assertTrackHasNoInstrument } from './instrument-guard.js';
 
 export interface LoadSampleArgs {
   readonly filePath: string;
-  /** Default true: copy the file into the project folder and load the copy. */
+  /** Absent: load a copy in the project folder if Live allows it. True: insist. False: do not. */
   readonly importIntoProject?: boolean | undefined;
   /** Exactly one of these three names where the sample goes. */
   readonly deviceId?: DeviceId | undefined;
@@ -36,6 +37,8 @@ export interface LoadSampleResult {
   /** True when a new Simpler was inserted for the sample. */
   readonly inserted: boolean;
   readonly imported?: ImportResult;
+  /** Present when Live refused the copy and the file is loaded from where it is: why. */
+  readonly notImported?: string;
 }
 
 /** Load a sample into a Simpler. See the module comment for the order of steps. */
@@ -111,12 +114,8 @@ export async function runLoadSample(
     }
   }
 
-  let imported: ImportResult | undefined;
-  let filePath = args.filePath;
-  if (args.importIntoProject !== false) {
-    imported = await bridge.importIntoProject(args.filePath);
-    filePath = imported.importedPath;
-  }
+  const source = await importOrUseInPlace(bridge, args.filePath, args.importIntoProject);
+  const { filePath, imported } = source;
 
   let deviceId = args.deviceId;
   let inserted = false;
@@ -156,5 +155,5 @@ export async function runLoadSample(
         `${imported === undefined ? '' : ` The file was already copied to ${imported.importedPath} and stays there.`}`,
     });
   }
-  return { device, inserted, ...(imported === undefined ? {} : { imported }) };
+  return { device, inserted, ...importReport(source) };
 }

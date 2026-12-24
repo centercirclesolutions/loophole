@@ -154,7 +154,7 @@ import {
   trackMixerInfo,
   warpModeValue,
 } from './mappers.js';
-import { validateAudioFilePath } from './file-path.js';
+import { hostCanRead, importRefused, validateAudioFilePath } from './file-path.js';
 import { ReferenceService, trackLocatorKey } from './reference-service.js';
 import { Resolver, type V } from './resolver.js';
 import { WriteQueue } from './write-queue.js';
@@ -1338,9 +1338,18 @@ export class AbletonLiveBridge implements LiveBridge {
     }
     // A file copy: not wrapped in a transaction (nothing to undo), queued so the I/O does
     // not interleave with writes, like renderTrack.
-    const importedPath = await this.#queue.run(() =>
-      this.#context.resources.importIntoProject(sourcePath),
-    );
+    const importedPath = await this.#queue.run(async () => {
+      try {
+        return await this.#context.resources.importIntoProject(sourcePath);
+      } catch (error) {
+        throw importRefused(
+          filePath,
+          error,
+          hostCanRead(sourcePath),
+          this.getEnvironment().tempDirectory,
+        );
+      }
+    });
     return { sourcePath: filePath, importedPath };
   }
 

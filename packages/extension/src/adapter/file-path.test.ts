@@ -2,7 +2,13 @@ import nodePath from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { validateAudioFilePath, type FilePathDeps, type FileStat } from './file-path.js';
+import {
+  hostCanRead,
+  importRefused,
+  validateAudioFilePath,
+  type FilePathDeps,
+  type FileStat,
+} from './file-path.js';
 
 const fileStat: FileStat = { isFile: () => true, isDirectory: () => false };
 const dirStat: FileStat = { isFile: () => false, isDirectory: () => true };
@@ -144,5 +150,36 @@ describe('validateAudioFilePath against the real file system', () => {
   it('refuses a directory with an audio-looking name and a missing file', () => {
     const missing = nodePath.join(process.cwd(), 'definitely-missing-audio-file.wav');
     expect(thrown(() => validateAudioFilePath(missing)).code).toBe('BAD_INPUT');
+  });
+});
+
+describe('importRefused', () => {
+  const file = 'C:\\Samples\\kick.wav';
+
+  it('names the folder to copy into when the host may not read the file', () => {
+    const error = importRefused(file, undefined, false, 'C:\\Temp\\Loophole');
+    expect(error.code).toBe('SDK_REJECTED');
+    expect(error.message).toContain(file);
+    expect(error.message).toContain("Ableton's own extension folders");
+    expect(error.hint).toContain('C:\\Temp\\Loophole');
+    expect(error.hint).toContain('leave out importIntoProject');
+  });
+
+  it('does not blame the folder when the host can read the file, and keeps a reason Live gives', () => {
+    expect(importRefused(file, undefined, true, null).message).toContain('gave no reason');
+    const error = importRefused(file, new Error('disk full'), true, null);
+    expect(error.message).toContain('disk full');
+    expect(error.message).not.toContain('extension folders');
+  });
+
+  it('leaves the folder out when the host gives none', () => {
+    expect(importRefused(file, undefined, false, null).hint).not.toContain('null');
+  });
+});
+
+describe('hostCanRead', () => {
+  it('is false for a file that is not there and true for this folder', () => {
+    expect(hostCanRead(nodePath.join(process.cwd(), 'no-such-file.wav'))).toBe(false);
+    expect(hostCanRead(process.cwd())).toBe(true);
   });
 });

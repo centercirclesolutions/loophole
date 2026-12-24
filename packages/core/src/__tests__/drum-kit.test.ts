@@ -317,3 +317,36 @@ describe('runBuildDrumKit', () => {
     expect(newRack(bridge, bass(bridge)).chainCount).toBe(128);
   });
 });
+
+describe('when Live refuses to import a pad file', () => {
+  function refusing(...paths: string[]): FakeLiveBridge {
+    const bridge = FakeLiveBridge.seeded();
+    for (const path of paths) bridge.markFileUnimportable(path);
+    return bridge;
+  }
+
+  it('loads that file from where it is, imports the others and says why', async () => {
+    const bridge = refusing('C:\\Kit\\pad38.wav');
+    const track = bass(bridge);
+    const result = await runBuildDrumKit(bridge, { trackId: track, pads: kit(36, 38) });
+    expect(result.importedFiles).toBe(1);
+    expect(result.notImported).toContain('pad38.wav');
+    expect(newRack(bridge, track).chains!.map((chain) => chain.devices[0]!.samplePath)).toEqual([
+      '/fake-project/Samples/Imported/pad36.wav',
+      'C:\\Kit\\pad38.wav',
+    ]);
+  });
+
+  it('fails before the rack exists when the import was asked for by name', async () => {
+    const bridge = refusing('C:\\Kit\\pad38.wav');
+    const track = bass(bridge);
+    const error = await runBuildDrumKit(bridge, {
+      trackId: track,
+      pads: kit(36, 38),
+      importIntoProject: true,
+    }).catch((e: unknown) => e);
+    expect(code(error, 'SDK_REJECTED')).toBe(true);
+    expect((error as { hint: string }).hint).toContain('1 file(s) were already copied');
+    expect(bridge.listDevices(track).some((d) => d.type === 'drum-rack')).toBe(false);
+  });
+});

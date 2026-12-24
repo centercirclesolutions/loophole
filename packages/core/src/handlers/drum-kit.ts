@@ -29,6 +29,7 @@ import type { LiveBridge } from '../live-bridge.js';
 import { NO_PROGRESS, type ProgressControl } from '../progress.js';
 import { assertAudioFilePath } from '../transforms/audio.js';
 import { assertValidReceivingNote } from '../transforms/chains.js';
+import { importOrUseInPlace } from './audio.js';
 import { assertTrackHasNoInstrument } from './instrument-guard.js';
 
 /** A Drum Rack has 128 pads (MIDI notes 0 to 127). */
@@ -45,7 +46,7 @@ export interface BuildDrumKitArgs {
   readonly pads: readonly DrumPadSpec[];
   /** Position of the new Drum Rack in the track's device chain; default 0. */
   readonly index?: number | undefined;
-  /** Default true: copy every file into the project folder and load the copies. */
+  /** Absent: load copies in the project folder where Live allows it. True: insist. False: do not. */
   readonly importIntoProject?: boolean | undefined;
   /**
    * Run the build inside a progress dialog, opened only after every check that needs no
@@ -72,6 +73,8 @@ export interface DrumKitResult {
   readonly pads: readonly BuiltPad[];
   /** How many distinct files were copied into the project folder. */
   readonly importedFiles: number;
+  /** Why files were not copied, when Live refused; they are loaded from where they are. */
+  readonly notImported?: string;
 }
 
 /** Validate a pad list without touching Live. Throws `BAD_INPUT`. */
@@ -158,6 +161,7 @@ async function buildChecked(
   progress: ProgressControl,
 ): Promise<DrumKitResult> {
   const loadPath = new Map<string, string>();
+  let notImported: string | undefined;
   if (args.importIntoProject !== false) {
     const imports: ImportResult[] = [];
     const files = [...new Set(pads.map((pad) => pad.filePath))];
@@ -174,7 +178,9 @@ async function buildChecked(
         Math.round((fileIndex / files.length) * 20),
       );
       try {
-        imports.push(await bridge.importIntoProject(path));
+        const source = await importOrUseInPlace(bridge, path, args.importIntoProject);
+        if (source.imported !== undefined) imports.push(source.imported);
+        notImported ??= source.notImported;
       } catch (error) {
         const refusal = asBridgeError(error);
         throw new BridgeError(refusal.code, refusal.message, {
@@ -265,5 +271,6 @@ async function buildChecked(
     existingChainCount,
     pads: built,
     importedFiles: loadPath.size,
+    ...(notImported === undefined ? {} : { notImported }),
   };
 }

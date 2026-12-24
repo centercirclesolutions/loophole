@@ -53,6 +53,14 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
     valid: {},
     invalid: [{ label: 'an unknown key (strict)', args: { foo: 1 } }],
   },
+  live_get_set_report: {
+    valid: { offset: 10 },
+    invalid: [
+      { label: 'a negative offset', args: { offset: -1 } },
+      { label: 'a fractional offset', args: { offset: 1.5 } },
+      { label: 'an unknown key (strict)', args: { limit: 5 } },
+    ],
+  },
   live_get_environment: {
     valid: {},
     invalid: [{ label: 'an unknown key (strict)', args: { userId: true } }],

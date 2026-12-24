@@ -2,7 +2,7 @@
 
 import { z } from 'zod';
 
-import type { ClipInfo, ImportResult } from '@othmanadi/loophole-core';
+import type { ClipInfo, ImportOutcome } from '@othmanadi/loophole-core';
 
 export const FilePath = z
   .string()
@@ -17,8 +17,10 @@ export const ImportFlag = z
   .boolean()
   .optional()
   .describe(
-    'Default true: copy the file into the Live project folder first and use the copy (Live manages it). ' +
-      'Set false to use the file where it is. Whether undo removes the copy is not verified.',
+    'Omitted: copy the file into the Live project folder first and use the copy; if Live refuses the copy, use ' +
+      "the file where it is and say why in notImported (Live 12.4.25 refuses files outside Ableton's extension " +
+      'folders). true: fail when Live refuses the copy. false: use the file where it is. Whether undo removes ' +
+      'the copy is not verified.',
   );
 
 export const IsWarped = z
@@ -66,8 +68,22 @@ export function audioFields(clip: ClipInfo): {
   };
 }
 
-export function importFields(imported: ImportResult | undefined): {
+type ImportReport = Pick<ImportOutcome, 'imported' | 'notImported'>;
+
+export function importFields(report: ImportReport): {
   readonly importedFrom?: string;
+  readonly notImported?: string;
 } {
-  return imported === undefined ? {} : { importedFrom: imported.sourcePath };
+  return {
+    ...(report.imported === undefined ? {} : { importedFrom: report.imported.sourcePath }),
+    ...(report.notImported === undefined ? {} : { notImported: report.notImported }),
+  };
+}
+
+/** What to add to a summary when Live refused the copy; empty otherwise. */
+export function importNote(report: Pick<ImportReport, 'notImported'>): string {
+  return report.notImported === undefined
+    ? ''
+    : ' Not copied into the project folder (see notImported): the Set uses the audio from where it is, ' +
+        "and Live's Collect All and Save brings it into the project.";
 }

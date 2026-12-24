@@ -260,7 +260,7 @@ export type { ClearRangeResult, DeleteClipResult } from './handlers/arrangement.
 
 // Audio tools.
 export { runCreateArrangementAudioClip, runCreateSessionAudioClip } from './handlers/audio.js';
-export type { AudioClipCreation } from './handlers/audio.js';
+export type { AudioClipCreation, ImportOutcome } from './handlers/audio.js';
 
 // Drum setup: a kit with devices, parameter values and pad levels in one call.
 export { MAX_SETUP_DEVICES, MAX_SETUP_PARAMS, runBuildDrumSetup } from './handlers/drum-setup.js';
@@ -374,3 +374,12 @@ export type {
 // Set Janitor.
 export { readSetForJanitor, runSetJanitor } from './handlers/set-janitor.js';
 export type { SetJanitorArgs, SetJanitorResult } from './handlers/set-janitor.js';
+
+// Set report.
+export { readSetReport } from './handlers/set-report.js';
+export type {
+  SetReport,
+  SetReportClip,
+  SetReportDevice,
+  SetReportTrack,
+} from './handlers/set-report.js';

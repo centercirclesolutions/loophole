@@ -12,6 +12,7 @@
 import type { ToolModule } from './registry.js';
 
 import { getSongOverviewTool } from './song/get-overview.tool.js';
+import { getSetReportTool } from './song/get-set-report.tool.js';
 import { findTrackTool } from './song/find-track.tool.js';
 import { setTempoTool } from './song/set-tempo.tool.js';
 import { createTrackTool } from './song/create-track.tool.js';
@@ -80,6 +81,7 @@ export function collectTools(): readonly ToolModule[] {
   return [
     // reads
     getSongOverviewTool,
+    getSetReportTool,
     listTracksTool,
     getEnvironmentTool,
     listTakeLanesTool,

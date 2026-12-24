@@ -16,6 +16,7 @@ import {
   FilePath,
   ImportFlag,
   importFields,
+  importNote,
   IsWarped,
   LoopSettings,
 } from '../audio/shape.js';
@@ -61,7 +62,7 @@ export const createTakeLaneAudioClipTool = defineTool({
     openWorldHint: false,
   },
   handle: async (args, bridge) => {
-    const { clip, imported } = await runCreateTakeLaneAudioClip(bridge, {
+    const { clip, ...source } = await runCreateTakeLaneAudioClip(bridge, {
       laneId: args.takeLaneId,
       startBeat: args.startBeat,
       filePath: args.filePath,
@@ -79,9 +80,9 @@ export const createTakeLaneAudioClipTool = defineTool({
         startBeat: clip.startTime,
         endBeat: clip.endTime,
         ...audioFields(clip),
-        ...importFields(imported),
+        ...importFields(source),
       },
-      `Created an audio clip on the take lane from beat ${String(clip.startTime)} to ${String(clip.endTime)}.`,
+      `Created an audio clip on the take lane from beat ${String(clip.startTime)} to ${String(clip.endTime)}.${importNote(source)}`,
     );
   },
 });

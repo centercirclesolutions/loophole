@@ -120,6 +120,8 @@ export interface DrumSetupResult {
   readonly trackCreated: boolean;
   readonly rackId: DeviceId;
   readonly importedFiles: number;
+  /** Why files were not copied, when Live refused; they are loaded from where they are. */
+  readonly notImported?: string;
   readonly pads: readonly SetupPadResult[];
   readonly trackDevices: readonly SetupDeviceResult[];
   /** Values written in the one batch (parameters and pad levels). */
@@ -511,6 +513,7 @@ async function buildChecked(
     trackCreated,
     rackId: kit.rackId,
     importedFiles: kit.importedFiles,
+    ...(kit.notImported === undefined ? {} : { notImported: kit.notImported }),
     pads: padResults,
     trackDevices,
     written: pending.length,

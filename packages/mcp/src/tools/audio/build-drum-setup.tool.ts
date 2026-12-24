@@ -18,7 +18,7 @@ import {
 import { defineTool } from '../registry.js';
 import { ok } from '../../result/ok.js';
 import { TrackReference } from '../../schemas/primitives.js';
-import { FilePath, ImportFlag } from './shape.js';
+import { FilePath, ImportFlag, importNote } from './shape.js';
 
 const ParamSpec = z
   .object({
@@ -154,7 +154,7 @@ export const buildDrumSetupTool = defineTool({
     const missed = result.notWritten;
     const summary =
       `Built a Drum Rack with ${String(result.pads.length)} pad(s) and ${String(deviceCount)} device(s) ` +
-      `on ${result.trackCreated ? 'a new' : 'the'} track, and wrote ${String(result.written)} value(s).` +
+      `on ${result.trackCreated ? 'a new' : 'the'} track, and wrote ${String(result.written)} value(s).${importNote(result)}` +
       (missed.length === 0
         ? ''
         : ` ${String(missed.length)} value(s) were NOT written (see notWritten): ` +

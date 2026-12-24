@@ -10,7 +10,7 @@
  */
 
 import { isPlayableClip } from '../dtos.js';
-import type { ClipInfo, Fix, SetClipDTO, SetDTO, SetTrackDTO, TrackInfo } from '../dtos.js';
+import type { ClipInfo, Fix, SetClipDTO, SetDTO, SetTrackDTO, TrackDetail } from '../dtos.js';
 import { badInput } from '../errors.js';
 import type { ClipId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
@@ -63,14 +63,14 @@ function toSetClip(clip: ClipInfo): SetClipDTO {
 }
 
 /**
- * Build one {@link SetTrackDTO} from a {@link TrackInfo} and the track's clips. Only
+ * Build one {@link SetTrackDTO} from a track's basic facts and its clips. Only
  * real clips are carried (empty Session slots, which `listClips` reports as
  * `kind: 'empty'`, are dropped so the empty-track rule sees a clip-free track as
  * empty).
  */
-function toSetTrack(
+export function toSetTrack(
   bridge: LiveBridge,
-  track: TrackInfo,
+  track: Pick<TrackDetail, 'id' | 'kind' | 'name' | 'deviceCount'>,
   clips: readonly ClipInfo[],
   isGroup: boolean,
 ): SetTrackDTO {

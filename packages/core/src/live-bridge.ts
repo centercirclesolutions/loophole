@@ -651,7 +651,8 @@ export interface LiveBridge {
    * validated (absolute, allowed audio extension, and in the adapter an existing file)
    * before the SDK is called. Cannot run inside `transaction`.
    *
-   * @throws BridgeError `BAD_INPUT` for a path that fails validation.
+   * @throws BridgeError `BAD_INPUT` for a path that fails validation, `SDK_REJECTED` when
+   *   Live refuses the import (Live 12.4.25 does for a file outside Ableton's extension folders).
    */
   importIntoProject(filePath: string): Promise<ImportResult>;
 

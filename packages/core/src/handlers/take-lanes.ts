@@ -10,7 +10,13 @@ import { badInput, wrongType } from '../errors.js';
 import type { TakeLaneId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { assertValidAudioClipArgs } from '../transforms/audio.js';
-import { defined, resolvePath, type AudioClipCreation, type CommonAudioArgs } from './audio.js';
+import {
+  defined,
+  importOrUseInPlace,
+  importReport,
+  type AudioClipCreation,
+  type CommonAudioArgs,
+} from './audio.js';
 
 /** The overlap rule for a take lane, shared by the MIDI and audio creators. */
 function assertFreeOnLane(
@@ -96,16 +102,16 @@ export async function runCreateTakeLaneAudioClip(
   if (args.lengthBeats !== undefined) {
     assertFreeOnLane(lane, args.startBeat, args.startBeat + args.lengthBeats);
   }
-  const { filePath, imported } = await resolvePath(bridge, args);
+  const source = await importOrUseInPlace(bridge, args.filePath, args.importIntoProject);
   const clip = await bridge.createTakeLaneAudioClip(
     args.laneId,
     defined<CreateAudioClipArgs>({
-      filePath,
+      filePath: source.filePath,
       startTime: args.startBeat,
       duration: args.lengthBeats,
       isWarped: args.isWarped,
       loopSettings: args.loopSettings,
     }),
   );
-  return imported === undefined ? { clip } : { clip, imported };
+  return { clip, ...importReport(source) };
 }
