@@ -187,6 +187,8 @@ export const EXPECTED_TOOL_NAMES = [
   'live_set_notes',
   'live_humanize',
   'live_lock_to_scale',
+  'live_make_variations',
+  'live_double_part',
   'live_create_track',
   'live_duplicate_track',
   'live_delete_track',

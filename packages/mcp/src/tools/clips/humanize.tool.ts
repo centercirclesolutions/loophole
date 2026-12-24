@@ -14,11 +14,11 @@ import { type HumanizeOpts, runHumanize } from '@othmanadi/loophole-core';
 import { defineTool } from '../registry.js';
 import { noteRewriteFieldsOf, noteRewriteText } from '../../result/note-rewrites.js';
 import { ok } from '../../result/ok.js';
-import { ClipReference } from '../../schemas/primitives.js';
+import { ClipList, resolveClips, selectionText, UseSelection } from './targets.js';
 
 /** The Humanize dialog's defaults (extension webviews/humanize.html). */
 const DEFAULT_STRENGTH = 0.35;
-const MAX_SEED = 0xffff_ffff;
+export const MAX_SEED = 0xffff_ffff;
 
 /** mulberry32: a small seeded PRNG with draws in [0, 1). */
 export function seededRandom(seed: number): () => number {
@@ -32,16 +32,10 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
-export const ClipList = z
-  .array(ClipReference)
-  .min(1)
-  .max(64)
-  .refine((ids) => new Set(ids).size === ids.length, 'Give each clip reference once')
-  .describe('The MIDI clips to change (Session or Arrangement), each once');
-
 const inputSchema = z
   .object({
     clipIds: ClipList,
+    useSelection: UseSelection,
     strength: z
       .number()
       .finite()
@@ -87,7 +81,7 @@ export const humanizeTool = defineTool({
   name: 'live_humanize',
   title: 'Humanize',
   description:
-    'Humanize the notes of one or more MIDI clips, as the "Humanize…" clip menu command does. At strength s, ' +
+    'Humanize the notes of one or more MIDI clips (clipIds, or the last selection with useSelection), as the "Humanize…" clip menu command does. At strength s, ' +
     "start times move by up to s grid cells either way (the grid is the Set's grid setting; None counts as " +
     'one beat; no note moves before 0), velocities by up to 64·s (kept within 1 to 127) and, with duration, ' +
     'lengths by up to 50%·s. Swing w delays every note on an odd grid cell by w/2 of a cell. living also ' +
@@ -109,7 +103,8 @@ export const humanizeTool = defineTool({
   },
   handle: async (args, bridge) => {
     // Resolve every clip as a MIDI clip before anything is written.
-    const noteCount = args.clipIds.reduce((sum, id) => sum + bridge.getNotes(id).length, 0);
+    const { clipIds, selection } = await resolveClips(bridge, args);
+    const noteCount = clipIds.reduce((sum, id) => sum + bridge.getNotes(id).length, 0);
     const seed = args.seed ?? Math.floor(Math.random() * (MAX_SEED + 1));
     const opts: HumanizeOpts = {
       strength: args.strength ?? DEFAULT_STRENGTH,
@@ -122,11 +117,9 @@ export const humanizeTool = defineTool({
     // Strength 0 or no notes would change nothing; skip the write so no undo step is added.
     const written = opts.strength > 0 && noteCount > 0;
     const rewrites = written
-      ? noteRewriteFieldsOf(
-          await runHumanize(bridge, { clipIds: args.clipIds, opts }, seededRandom(seed)),
-        )
+      ? noteRewriteFieldsOf(await runHumanize(bridge, { clipIds, opts }, seededRandom(seed)))
       : {};
-    const clipCount = args.clipIds.length;
+    const clipCount = clipIds.length;
     const data = {
       clipCount,
       noteCount,
@@ -138,12 +131,13 @@ export const humanizeTool = defineTool({
       velocity: opts.doVelocity,
       duration: opts.doDuration,
       living: opts.living ?? false,
+      ...selection,
       ...rewrites,
     };
     return ok(
       data,
       written
-        ? `Humanized ${String(noteCount)} note(s) in ${String(clipCount)} clip(s) (seed ${String(seed)}).` +
+        ? `Humanized ${String(noteCount)} note(s) in ${String(clipCount)} clip(s)${selectionText(selection)} (seed ${String(seed)}).` +
             noteRewriteText(rewrites)
         : `Nothing to change (${opts.strength === 0 ? 'strength 0' : 'no notes'}); nothing was written.`,
     );

@@ -308,6 +308,19 @@ export type { ScaleLockArgs, ScaleLockResult } from './handlers/scale-lock.js';
 export { runHumanize } from './handlers/humanize.js';
 export type { HumanizeArgs, HumanizeResult } from './handlers/humanize.js';
 
+// Edits on a selection: variations in empty slots, and a part doubled on a new track.
+export { selectedMidiClips } from './handlers/selected-clips.js';
+export type { SelectedMidiClips } from './handlers/selected-clips.js';
+export { MAX_VARIATIONS, runDoublePart, runMakeVariations } from './handlers/clip-copies.js';
+export type {
+  DoublePartArgs,
+  DoublePartResult,
+  MakeVariationsArgs,
+  VariationResult,
+} from './handlers/clip-copies.js';
+export { shiftOctaves, VARIATION_KINDS, varyNotes } from './transforms/variation.js';
+export type { VariationKind, VariationOpts } from './transforms/variation.js';
+
 // Read-back check for note writes (Live sometimes drops one without an error).
 export {
   MAX_NOTE_REWRITES,

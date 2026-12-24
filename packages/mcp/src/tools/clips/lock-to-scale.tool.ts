@@ -13,13 +13,14 @@ import { type Scale, runScaleLock, snapToScale } from '@othmanadi/loophole-core'
 import { defineTool } from '../registry.js';
 import { noteRewriteFieldsOf, noteRewriteText } from '../../result/note-rewrites.js';
 import { ok } from '../../result/ok.js';
-import { ClipList } from './humanize.tool.js';
+import { ClipList, resolveClips, selectionText, UseSelection } from './targets.js';
 
 const PITCH_CLASS_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
 const inputSchema = z
   .object({
     clipIds: ClipList,
+    useSelection: UseSelection,
     mode: z
       .enum(['nearest', 'up', 'down'])
       .optional()
@@ -37,7 +38,7 @@ export const lockToScaleTool = defineTool({
   name: 'live_lock_to_scale',
   title: 'Lock to scale',
   description:
-    'Move every off-scale note of one or more MIDI clips onto the Set\'s scale, as the "Lock to Scale…" clip ' +
+    'Move every off-scale note of one or more MIDI clips (clipIds, or the last selection with useSelection) onto the Set\'s scale, as the "Lock to Scale…" clip ' +
     'menu command does. The scale is the root and scale the Set already has (also when Scale Mode is off, ' +
     'reported as scaleMode); change it in Live first to lock to another key. Only pitches change. Every clip ' +
     'reference is read first, so a stale or non-MIDI clip changes nothing; when no note is off the scale, ' +
@@ -58,10 +59,11 @@ export const lockToScaleTool = defineTool({
     const overview = bridge.getSongOverview();
     const scale: Scale = { root: overview.rootNote, intervals: overview.scaleIntervals };
     const mode = args.mode ?? 'nearest';
+    const { clipIds, selection } = await resolveClips(bridge, args);
     // Resolve every clip as a MIDI clip and count before anything is written.
     let noteCount = 0;
     let wouldMove = 0;
-    for (const id of args.clipIds) {
+    for (const id of clipIds) {
       const notes = bridge.getNotes(id);
       noteCount += notes.length;
       wouldMove += snapToScale(notes, scale, mode).movedCount;
@@ -74,7 +76,7 @@ export const lockToScaleTool = defineTool({
       intervals: [...overview.scaleIntervals],
       scaleMode: overview.scaleMode,
     };
-    const base = { clipCount: args.clipIds.length, noteCount, mode, scale: scaleInfo };
+    const base = { clipCount: clipIds.length, noteCount, mode, scale: scaleInfo, ...selection };
     if (args.dryRun === true) {
       return ok(
         { ...base, dryRun: true, movedCount: wouldMove, written: false },
@@ -87,11 +89,11 @@ export const lockToScaleTool = defineTool({
         `Every note is already in ${scaleInfo.label}; nothing was written.`,
       );
     }
-    const result = await runScaleLock(bridge, { clipIds: args.clipIds, mode });
+    const result = await runScaleLock(bridge, { clipIds, mode });
     const rewrites = noteRewriteFieldsOf(result);
     return ok(
       { ...base, dryRun: false, movedCount: result.movedCount, written: true, ...rewrites },
-      `Moved ${String(result.movedCount)} of ${String(noteCount)} note(s) onto ${scaleInfo.label}.` +
+      `Moved ${String(result.movedCount)} of ${String(noteCount)} note(s) onto ${scaleInfo.label}${selectionText(selection)}.` +
         noteRewriteText(rewrites),
     );
   },
