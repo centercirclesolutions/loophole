@@ -1386,6 +1386,54 @@
     }
   },
   {
+    "name": "live_double_part",
+    "title": "Double a part",
+    "description": "Double MIDI clips of one track on a new track, one or more octaves away (default one down). Name the clips with clipIds, or pass useSelection for the last \"Send to Loophole\" selection. The track is duplicated, so the new one has the same instrument, effects, levels and clip loops, right after the original; every other clip on the copy is then deleted and the notes of the chosen clips are moved. The original track and its clips are not changed. Take lanes of the original may be on the copy too (not verified). Notes that would leave MIDI range 0 to 127 are left out and counted in outOfRangeNotes. Refused before any write: clips on more than one track, a stale or audio clip, a take lane clip, or a track with a Drum Rack, where an octave shift plays other pads. If a later step fails, the new track is deleted again. Several undo steps: the duplicate, one per extra clip deleted, and the notes with the track name (not verified in Live). Both tracks sound together, so check levels afterwards. Returns the new trackId and trackName and each clip with its sourceClipId.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipIds": {
+          "description": "The MIDI clips (Session or Arrangement), each once. Give this or useSelection, not both.",
+          "minItems": 1,
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
+            "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
+          }
+        },
+        "useSelection": {
+          "description": "true: use the MIDI clips of the last \"Send to Loophole\" selection instead of references (default false). An Arrangement selection means every clip that overlaps it, whole.",
+          "type": "boolean"
+        },
+        "octaves": {
+          "description": "Octaves to move the copy, -4 to 4 and not 0 (default -1, one octave down)",
+          "type": "integer",
+          "minimum": -4,
+          "maximum": 4
+        },
+        "trackName": {
+          "description": "Name of the new track (default: the source track name with \"-1 oct\" or similar)",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "live_duplicate_device",
     "title": "Duplicate device",
     "description": "Duplicate one device: the copy sits right after the original in the same track or rack chain and is expected to keep its parameter values (not verified: read them with live_get_device_params), and has its own device and parameter references (read them with live_get_device_params). A device inside a rack chain (from live_list_devices with includeChains) works too. Effects and effect racks only: Live cannot duplicate an instrument (Simpler, Operator, Instrument Rack, Drum Rack), so those are refused up front; duplicate the track instead with live_duplicate_track. A renamed rack or a plug-in is not recognised here and Live may refuse it. Expected to be one undo step (not verified). Returns the copy as { deviceId, name, type, parameterCount } (a rack copy also has chainCount).",
@@ -1806,11 +1854,12 @@
   {
     "name": "live_humanize",
     "title": "Humanize",
-    "description": "Humanize the notes of one or more MIDI clips, as the \"Humanize…\" clip menu command does. At strength s, start times move by up to s grid cells either way (the grid is the Set's grid setting; None counts as one beat; no note moves before 0), velocities by up to 64·s (kept within 1 to 127) and, with duration, lengths by up to 50%·s. Swing w delays every note on an odd grid cell by w/2 of a cell. living also writes a probability between 1 and 1 - 0.3·s and a velocity range up to 16·s. Running it again moves the notes again from where they are. Every clip reference is read first, so a stale or non-MIDI clip changes nothing. All clips are then written in one transaction, one undo step in Live 12.4.25. Each clip is read back afterwards: Live sometimes keeps the old notes without an error, and such a clip is written again by itself (one more undo step each, reported as noteRewrites and extraUndoSteps); if it still keeps them, the call fails. The draws are seeded: pass the returned seed again on the same notes to get the same result, or a new one for another variation. Returns clipCount, noteCount and the seed. Read the result with live_get_notes.",
+    "description": "Humanize the notes of one or more MIDI clips (clipIds, or the last selection with useSelection), as the \"Humanize…\" clip menu command does. At strength s, start times move by up to s grid cells either way (the grid is the Set's grid setting; None counts as one beat; no note moves before 0), velocities by up to 64·s (kept within 1 to 127) and, with duration, lengths by up to 50%·s. Swing w delays every note on an odd grid cell by w/2 of a cell. living also writes a probability between 1 and 1 - 0.3·s and a velocity range up to 16·s. Running it again moves the notes again from where they are. Every clip reference is read first, so a stale or non-MIDI clip changes nothing. All clips are then written in one transaction, one undo step in Live 12.4.25. Each clip is read back afterwards: Live sometimes keeps the old notes without an error, and such a clip is written again by itself (one more undo step each, reported as noteRewrites and extraUndoSteps); if it still keeps them, the call fails. The draws are seeded: pass the returned seed again on the same notes to get the same result, or a new one for another variation. Returns clipCount, noteCount and the seed. Read the result with live_get_notes.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "clipIds": {
+          "description": "The MIDI clips (Session or Arrangement), each once. Give this or useSelection, not both.",
           "minItems": 1,
           "maxItems": 64,
           "type": "array",
@@ -1818,8 +1867,11 @@
             "type": "string",
             "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
             "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
-          },
-          "description": "The MIDI clips to change (Session or Arrangement), each once"
+          }
+        },
+        "useSelection": {
+          "description": "true: use the MIDI clips of the last \"Send to Loophole\" selection instead of references (default false). An Arrangement selection means every clip that overlaps it, whole.",
+          "type": "boolean"
         },
         "strength": {
           "description": "Overall amount, 0 to 1 (default 0.35, as in the Humanize dialog). 0 changes nothing.",
@@ -1856,9 +1908,6 @@
           "maximum": 4294967295
         }
       },
-      "required": [
-        "clipIds"
-      ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false
     },
@@ -2182,11 +2231,12 @@
   {
     "name": "live_lock_to_scale",
     "title": "Lock to scale",
-    "description": "Move every off-scale note of one or more MIDI clips onto the Set's scale, as the \"Lock to Scale…\" clip menu command does. The scale is the root and scale the Set already has (also when Scale Mode is off, reported as scaleMode); change it in Live first to lock to another key. Only pitches change. Every clip reference is read first, so a stale or non-MIDI clip changes nothing; when no note is off the scale, nothing is written. Otherwise all clips are written in one transaction, one undo step in Live 12.4.25. Each clip is read back afterwards: Live sometimes keeps the old notes without an error, and such a clip is written again by itself (one more undo step each, reported as noteRewrites and extraUndoSteps); if it still keeps them, the call fails. dryRun counts the notes that would move without writing. Returns movedCount, noteCount and the scale used.",
+    "description": "Move every off-scale note of one or more MIDI clips (clipIds, or the last selection with useSelection) onto the Set's scale, as the \"Lock to Scale…\" clip menu command does. The scale is the root and scale the Set already has (also when Scale Mode is off, reported as scaleMode); change it in Live first to lock to another key. Only pitches change. Every clip reference is read first, so a stale or non-MIDI clip changes nothing; when no note is off the scale, nothing is written. Otherwise all clips are written in one transaction, one undo step in Live 12.4.25. Each clip is read back afterwards: Live sometimes keeps the old notes without an error, and such a clip is written again by itself (one more undo step each, reported as noteRewrites and extraUndoSteps); if it still keeps them, the call fails. dryRun counts the notes that would move without writing. Returns movedCount, noteCount and the scale used.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "clipIds": {
+          "description": "The MIDI clips (Session or Arrangement), each once. Give this or useSelection, not both.",
           "minItems": 1,
           "maxItems": 64,
           "type": "array",
@@ -2194,8 +2244,11 @@
             "type": "string",
             "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$",
             "description": "Opaque clip reference from a current live read, formatted lhref_clip_<opaque-token>."
-          },
-          "description": "The MIDI clips to change (Session or Arrangement), each once"
+          }
+        },
+        "useSelection": {
+          "description": "true: use the MIDI clips of the last \"Send to Loophole\" selection instead of references (default false). An Arrangement selection means every clip that overlaps it, whole.",
+          "type": "boolean"
         },
         "mode": {
           "description": "Where an off-scale note goes: the nearest scale note (default; a tie goes up), the next one up, or the next one down",
@@ -2211,9 +2264,6 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "clipIds"
-      ],
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false
     },
@@ -2221,6 +2271,80 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "live_make_variations",
+    "title": "Make variations",
+    "description": "Make 1 to 8 variations of a MIDI clip in empty Session slots. The source clip is not changed and no clip is replaced. Name the clip with clipId, or pass useSelection for the last \"Send to Loophole\" selection, which must hold one MIDI clip; empty slots selected with it are filled, otherwise the next empty slots below the clip on its track. Each variation is what one pass of the clip's loop plays, with about amount of its notes changed by one of kinds. Steps use the Set's grid (at most one beat) and melody uses the Set's scale. Notes at the clip start stay in place. Each result differs from the source and from the others. The clips take the source name with \"var 1\", \"var 2\" and its color. Not enough empty slots, or a stale reference, writes nothing. Clip envelopes are not copied. The clips are created in one transaction and filled in a second; the undo step count in Live is not verified. If filling fails, the new clips are deleted again. The same seed on the same notes, grid and scale repeats a result. Returns each new clip (clipId, slotId, sceneIndex, name, noteCount) and the seed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clipId": {
+          "description": "The MIDI clip to vary. Give this or useSelection, not both.",
+          "type": "string",
+          "pattern": "^lhref_clip_[A-Za-z0-9_-]{16,128}$"
+        },
+        "useSelection": {
+          "description": "true: vary the one MIDI clip in the last \"Send to Loophole\" selection (default false). Empty slots selected with it are where the variations go.",
+          "type": "boolean"
+        },
+        "slotIds": {
+          "description": "Empty slots on MIDI tracks to fill, in order. Omitted: the next empty slots below the clip.",
+          "minItems": 1,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^lhref_slot_[A-Za-z0-9_-]{16,128}$",
+            "description": "Opaque clip-slot reference from a current live read, formatted lhref_slot_<opaque-token>."
+          }
+        },
+        "count": {
+          "description": "How many variations, 1 to 8 (default: one per given or selected slot, else 1)",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "amount": {
+          "description": "Share of the notes to change, 0.05 to 1 (default 0.35)",
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1
+        },
+        "kinds": {
+          "description": "Allowed changes: thin (remove a note), fill (repeat it a grid cell later), melody (move it one or two scale steps), rhythm (move it a grid cell), accents (louder or softer). Default all, without melody on a Drum Rack track.",
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "thin",
+              "fill",
+              "melody",
+              "rhythm",
+              "accents"
+            ]
+          }
+        },
+        "seed": {
+          "description": "Seed for the random draws; omitted: a random one, returned in the result",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
       "openWorldHint": false
     },
     "execution": {

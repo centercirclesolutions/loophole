@@ -21,11 +21,22 @@ has (nearest, up or down; a tie goes up), or counts them with `dryRun`. Both rea
 clip reference first, so a stale or audio clip changes nothing, and both write all clips
 in one transaction, which was one undo step in Live 12.4.25.
 
+`live_make_variations` writes 1 to 8 variations of a clip into empty Session slots. About
+`amount` of the notes change, each in one way: removed, repeated a grid cell later, moved by
+one or two scale steps, moved by a grid cell, or played louder or softer. On a Drum Rack track
+pitches stay as they are unless you ask for `melody`. `live_double_part` puts clips of one
+track on a new track, one octave down by default. It duplicates the track, so the new one has
+the same instrument and effects, then deletes the clips you did not ask for from the copy.
+Neither tool changes the source clips.
+
+These four tools take clip references, or `useSelection: true` to act on what you last sent
+with "Send to Loophole". For variations, select one clip and the empty slots to fill.
+
 Every tool that writes notes reads the clip back afterwards. Live 12.4.25 sometimes keeps
 a clip's old notes without an error; when that happens, the clip is written again by itself,
 up to twice, and the result lists it in `noteRewrites` with the extra undo steps in
 `extraUndoSteps`. A clip that still keeps its old notes makes the call fail and names the
-clip. This covers `live_set_notes`, `set_notes` in `live_batch`, both tools above and the
+clip. This covers `live_set_notes`, `set_notes` in `live_batch`, the four note tools above and the
 Kit's clip commands.
 
-<ToolCategory names={['live_get_notes', 'live_set_notes', 'live_humanize', 'live_lock_to_scale']} />
+<ToolCategory names={['live_get_notes', 'live_set_notes', 'live_humanize', 'live_lock_to_scale', 'live_make_variations', 'live_double_part']} />

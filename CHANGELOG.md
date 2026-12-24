@@ -15,6 +15,16 @@ builds inside a wave. The same number is the MCP `serverInfo.version` and the `.
 These entries were written afterwards from the commit history; builds before 0.3.1 were all
 labelled 0.1.0 in the manifest.
 
+### 0.3.16 (2026-12-23)
+
+- `live_make_variations`: 1 to 8 variations of a MIDI clip in empty Session slots. It removes,
+  repeats, moves or re-accents a share of the notes, and steps melodies in the Set's scale. The seed
+  is returned, so a result can be repeated. The source clip is not changed.
+- `live_double_part`: double MIDI clips on a new track, one or more octaves away, with the same
+  instrument and effects. The source track is not changed.
+- `useSelection: true` on both, and on `live_humanize` and `live_lock_to_scale`: act on what the user
+  last sent with "Send to Loophole". 61 tools.
+
 ### 0.3.15 (2026-12-23)
 
 - Audio tools no longer fail on files outside Ableton's extension folders. Live 12.4.25 refuses to

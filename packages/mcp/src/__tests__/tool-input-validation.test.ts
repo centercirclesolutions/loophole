@@ -555,6 +555,39 @@ const CASES: Readonly<Record<string, ToolInputCase>> = {
       { label: 'an unknown key (strict)', args: { clipIds: [CLIP_REFERENCE], key: 'F minor' } },
     ],
   },
+  live_make_variations: {
+    valid: { clipId: CLIP_REFERENCE, count: 3, amount: 0.5, kinds: ['thin', 'fill'], seed: 1 },
+    invalid: [
+      {
+        label: 'nine variations',
+        args: { clipId: CLIP_REFERENCE, count: 9 },
+        expectedPath: ['count'],
+      },
+      {
+        label: 'an amount of 0',
+        args: { clipId: CLIP_REFERENCE, amount: 0 },
+        expectedPath: ['amount'],
+      },
+      { label: 'an unknown kind', args: { clipId: CLIP_REFERENCE, kinds: ['reverse'] } },
+      { label: 'no kinds', args: { clipId: CLIP_REFERENCE, kinds: [] } },
+    ],
+  },
+  live_double_part: {
+    valid: { clipIds: [CLIP_REFERENCE], octaves: -1, trackName: 'Sub' },
+    invalid: [
+      {
+        label: 'zero octaves',
+        args: { clipIds: [CLIP_REFERENCE], octaves: 0 },
+        expectedPath: ['octaves'],
+      },
+      {
+        label: 'five octaves',
+        args: { clipIds: [CLIP_REFERENCE], octaves: 5 },
+        expectedPath: ['octaves'],
+      },
+      { label: 'no clips', args: { clipIds: [] } },
+    ],
+  },
   live_session_to_song: {
     valid: {
       sections: [{ name: 'Verse', sceneId: SCENE_REFERENCE, bars: 8 }],

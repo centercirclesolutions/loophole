@@ -21,6 +21,8 @@ import { getNotesTool } from './clips/get-notes.tool.js';
 import { setNotesTool } from './clips/set-notes.tool.js';
 import { humanizeTool } from './clips/humanize.tool.js';
 import { lockToScaleTool } from './clips/lock-to-scale.tool.js';
+import { makeVariationsTool } from './clips/make-variations.tool.js';
+import { doublePartTool } from './clips/double-part.tool.js';
 import { createMidiClipTool } from './clips/create-midi-clip.tool.js';
 import { deleteClipTool } from './clips/delete-clip.tool.js';
 import { getClipTool } from './clips/get-clip.tool.js';
@@ -106,6 +108,8 @@ export function collectTools(): readonly ToolModule[] {
     setNotesTool,
     humanizeTool,
     lockToScaleTool,
+    makeVariationsTool,
+    doublePartTool,
     createTrackTool,
     duplicateTrackTool,
     deleteTrackTool,
