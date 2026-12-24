@@ -12,7 +12,7 @@ import { runLoadSample } from '@othmanadi/loophole-core';
 import { defineTool } from '../registry.js';
 import { ok } from '../../result/ok.js';
 import { ChainReference, DeviceReference, TrackReference } from '../../schemas/primitives.js';
-import { FilePath, ImportFlag, importFields } from './shape.js';
+import { FilePath, ImportFlag, importFields, importNote } from './shape.js';
 
 const inputSchema = z
   .object({
@@ -76,13 +76,13 @@ export const loadSampleTool = defineTool({
       name: result.device.name,
       samplePath: result.device.samplePath ?? null,
       inserted: result.inserted,
-      ...importFields(result.imported),
+      ...importFields(result),
     };
     return ok(
       data,
-      result.inserted
+      (result.inserted
         ? 'Inserted a Simpler and loaded the sample into it.'
-        : 'Replaced the sample of the Simpler.',
+        : 'Replaced the sample of the Simpler.') + importNote(result),
     );
   },
 });

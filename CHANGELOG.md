@@ -15,6 +15,16 @@ builds inside a wave. The same number is the MCP `serverInfo.version` and the `.
 These entries were written afterwards from the commit history; builds before 0.3.1 were all
 labelled 0.1.0 in the manifest.
 
+### 0.3.15 (2026-12-23)
+
+- Audio tools no longer fail on files outside Ableton's extension folders. Live 12.4.25 refuses to
+  copy such a file into the project, and gives no reason. When `importIntoProject` is left out, the
+  tools now use the file where it is and say why in `notImported`. Live's Collect All and Save brings
+  the audio into the project.
+- `importIntoProject: true` and `live_import_audio` still fail when Live refuses the copy, with an
+  error that gives the reason and names a folder to copy the file into first. Before, the error was
+  "Unexpected internal failure".
+
 ### 0.3.14 (2026-12-23)
 
 - `live_get_set_report`: the whole Set in one read. Song facts, every track with its group, fader,

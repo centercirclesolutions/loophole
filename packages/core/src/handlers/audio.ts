@@ -12,7 +12,7 @@ import type {
   CreateSessionAudioClipArgs,
   ImportResult,
 } from '../dtos.js';
-import { sdkRejected, withArticle, wrongType } from '../errors.js';
+import { isBridgeErrorOfCode, sdkRejected, withArticle, wrongType } from '../errors.js';
 import type { ClipSlotId, TrackId } from '../ids.js';
 import type { LiveBridge } from '../live-bridge.js';
 import { assertValidAudioClipArgs } from '../transforms/audio.js';
@@ -22,11 +22,21 @@ export interface AudioClipCreation {
   readonly clip: ClipInfo;
   /** Present when the file was copied into the project first. */
   readonly imported?: ImportResult;
+  /** Present when Live refused the copy and the file is used where it is: why. */
+  readonly notImported?: string;
+}
+
+/** The file to use after the import step, and what the import step did. */
+export interface ImportOutcome {
+  readonly filePath: string;
+  readonly imported?: ImportResult;
+  /** Why the file was not copied, when an import was tried and Live refused it. */
+  readonly notImported?: string;
 }
 
 export interface CommonAudioArgs {
   readonly filePath: string;
-  /** Default true: copy the file into the project folder first. */
+  /** Absent: copy into the project folder first if Live allows it. True: insist. False: do not. */
   readonly importIntoProject?: boolean | undefined;
   readonly isWarped?: boolean | undefined;
   readonly loopSettings?: ClipLoopSettingsDTO | undefined;
@@ -39,13 +49,34 @@ export function defined<T extends object>(value: {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 }
 
-export async function resolvePath(
+/**
+ * The import step every audio tool shares. Live 12.4.25 refuses to import a file outside
+ * the few folders its Extension Host may read, while it opens the same file without
+ * complaint for a clip or a Simpler. So when the caller did not ask for an import by name,
+ * a refused one falls back to the file where it is and says so; `importIntoProject: true`
+ * keeps the refusal an error. Only Live's refusal falls back: a bad path still throws.
+ */
+export async function importOrUseInPlace(
   bridge: LiveBridge,
-  args: CommonAudioArgs,
-): Promise<{ readonly filePath: string; readonly imported?: ImportResult }> {
-  if (args.importIntoProject === false) return { filePath: args.filePath };
-  const imported = await bridge.importIntoProject(args.filePath);
-  return { filePath: imported.importedPath, imported };
+  filePath: string,
+  importIntoProject: boolean | undefined,
+): Promise<ImportOutcome> {
+  if (importIntoProject === false) return { filePath };
+  try {
+    const imported = await bridge.importIntoProject(filePath);
+    return { filePath: imported.importedPath, imported };
+  } catch (error) {
+    if (importIntoProject === true || !isBridgeErrorOfCode(error, 'SDK_REJECTED')) throw error;
+    return { filePath, notImported: error.message };
+  }
+}
+
+/** The import part of a handler's result, without the keys that do not apply. */
+export function importReport(outcome: ImportOutcome): Omit<ImportOutcome, 'filePath'> {
+  return {
+    ...(outcome.imported === undefined ? {} : { imported: outcome.imported }),
+    ...(outcome.notImported === undefined ? {} : { notImported: outcome.notImported }),
+  };
 }
 
 /** Create an audio clip in a Session slot, importing the file first unless told not to. */
@@ -67,16 +98,16 @@ export async function runCreateSessionAudioClip(
       'Pick an empty slot (kind "empty" in live_list_clips) or clear it first.',
     );
   }
-  const { filePath, imported } = await resolvePath(bridge, args);
+  const source = await importOrUseInPlace(bridge, args.filePath, args.importIntoProject);
   const clip = await bridge.createSessionAudioClip(
     args.slotId,
     defined<CreateSessionAudioClipArgs>({
-      filePath,
+      filePath: source.filePath,
       isWarped: args.isWarped,
       loopSettings: args.loopSettings,
     }),
   );
-  return imported === undefined ? { clip } : { clip, imported };
+  return { clip, ...importReport(source) };
 }
 
 /** Create an audio clip on the Arrangement timeline, importing the file first unless told not to. */
@@ -104,16 +135,16 @@ export async function runCreateArrangementAudioClip(
       `An audio clip goes on a regular audio track; this is ${target.role === 'track' ? withArticle(`${target.kind} track`) : `the ${target.role} track`}.`,
     );
   }
-  const { filePath, imported } = await resolvePath(bridge, args);
+  const source = await importOrUseInPlace(bridge, args.filePath, args.importIntoProject);
   const clip = await bridge.createArrangementAudioClip(
     args.trackId,
     defined<CreateAudioClipArgs>({
-      filePath,
+      filePath: source.filePath,
       startTime: args.startBeat,
       duration: args.lengthBeats,
       isWarped: args.isWarped,
       loopSettings: args.loopSettings,
     }),
   );
-  return imported === undefined ? { clip } : { clip, imported };
+  return { clip, ...importReport(source) };
 }

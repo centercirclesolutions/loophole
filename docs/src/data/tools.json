@@ -463,7 +463,7 @@
           "maximum": 9007199254740991
         },
         "importIntoProject": {
-          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
+          "description": "Omitted: copy the file into the Live project folder first and use the copy; if Live refuses the copy, use the file where it is and say why in notImported (Live 12.4.25 refuses files outside Ableton's extension folders). true: fail when Live refuses the copy. false: use the file where it is. Whether undo removes the copy is not verified.",
           "type": "boolean"
         }
       },
@@ -633,7 +633,7 @@
           }
         },
         "importIntoProject": {
-          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
+          "description": "Omitted: copy the file into the Live project folder first and use the copy; if Live refuses the copy, use the file where it is and say why in notImported (Live 12.4.25 refuses files outside Ableton's extension folders). true: fail when Live refuses the copy. false: use the file where it is. Whether undo removes the copy is not verified.",
           "type": "boolean"
         }
       },
@@ -770,7 +770,7 @@
           "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
         },
         "importIntoProject": {
-          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
+          "description": "Omitted: copy the file into the Live project folder first and use the copy; if Live refuses the copy, use the file where it is and say why in notImported (Live 12.4.25 refuses files outside Ableton's extension folders). true: fail when Live refuses the copy. false: use the file where it is. Whether undo removes the copy is not verified.",
           "type": "boolean"
         },
         "isWarped": {
@@ -986,7 +986,7 @@
           "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
         },
         "importIntoProject": {
-          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
+          "description": "Omitted: copy the file into the Live project folder first and use the copy; if Live refuses the copy, use the file where it is and say why in notImported (Live 12.4.25 refuses files outside Ableton's extension folders). true: fail when Live refuses the copy. false: use the file where it is. Whether undo removes the copy is not verified.",
           "type": "boolean"
         },
         "isWarped": {
@@ -1108,7 +1108,7 @@
           "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
         },
         "importIntoProject": {
-          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
+          "description": "Omitted: copy the file into the Live project folder first and use the copy; if Live refuses the copy, use the file where it is and say why in notImported (Live 12.4.25 refuses files outside Ableton's extension folders). true: fail when Live refuses the copy. false: use the file where it is. Whether undo removes the copy is not verified.",
           "type": "boolean"
         },
         "isWarped": {
@@ -1875,7 +1875,7 @@
   {
     "name": "live_import_audio",
     "title": "Import audio file",
-    "description": "Copy an audio file into the Live project folder so Live manages it, and return importedPath, the path to use in later calls. The path must be absolute, point at an existing file and end in .wav .aif .aiff .flac .mp3 .ogg or .m4a; anything else is refused before Live is called (BAD_INPUT). This is a file copy, not a Set edit: whether it adds an undo step, and whether undo removes the copy, is not verified. The audio clip tools do this import for you by default, so call this only to import a file without creating a clip. Importing the same file twice makes Live pick the copy name.",
+    "description": "Copy an audio file into the Live project folder so Live manages it, and return importedPath, the path to use in later calls. The path must be absolute, point at an existing file and end in .wav .aif .aiff .flac .mp3 .ogg or .m4a; anything else is refused before Live is called (BAD_INPUT). This is a file copy, not a Set edit: whether it adds an undo step, and whether undo removes the copy, is not verified. Live 12.4.25 only imports files from Ableton's own extension folders and refuses any other with SDK_REJECTED; the error names a folder to copy the file into first. The audio clip tools do this import for you by default, so call this only to import a file without creating a clip. Importing the same file twice makes Live pick the copy name.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2138,7 +2138,7 @@
           "description": "Absolute path of an audio file on the machine running Live, for example C:\\Samples\\kick.wav. Allowed extensions: .wav .aif .aiff .flac .mp3 .ogg .m4a. Network paths and \"..\" are refused."
         },
         "importIntoProject": {
-          "description": "Default true: copy the file into the Live project folder first and use the copy (Live manages it). Set false to use the file where it is. Whether undo removes the copy is not verified.",
+          "description": "Omitted: copy the file into the Live project folder first and use the copy; if Live refuses the copy, use the file where it is and say why in notImported (Live 12.4.25 refuses files outside Ableton's extension folders). true: fail when Live refuses the copy. false: use the file where it is. Whether undo removes the copy is not verified.",
           "type": "boolean"
         },
         "deviceId": {

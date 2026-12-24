@@ -12,7 +12,7 @@ import { MAX_DRUM_PADS, runBuildDrumKit } from '@othmanadi/loophole-core';
 import { defineTool } from '../registry.js';
 import { ok } from '../../result/ok.js';
 import { TrackReference } from '../../schemas/primitives.js';
-import { FilePath, ImportFlag } from './shape.js';
+import { FilePath, ImportFlag, importFields, importNote } from './shape.js';
 
 const inputSchema = z
   .object({
@@ -89,12 +89,16 @@ export const buildDrumKitTool = defineTool({
       rackId: result.rackId,
       existingChainCount: result.existingChainCount,
       importedFiles: result.importedFiles,
+      ...importFields(result),
       pads: result.pads.map((pad) => ({
         note: pad.note,
         chainId: pad.chainId,
         deviceId: pad.deviceId,
       })),
     };
-    return ok(data, `Built a Drum Rack with ${String(result.pads.length)} pad(s).`);
+    return ok(
+      data,
+      `Built a Drum Rack with ${String(result.pads.length)} pad(s).${importNote(result)}`,
+    );
   },
 });

@@ -740,6 +740,7 @@ export class FakeLiveBridge implements LiveBridge {
   #undoSteps = 0;
   readonly #missingFiles = new Set<string>();
   readonly #unloadableFiles = new Set<string>();
+  readonly #unimportableFiles = new Set<string>();
   readonly #audioLengths = new Map<string, number>();
   /** Audio a test installed for a track's render; absent tracks render a default sine. */
   readonly #renderAudio = new Map<string, DecodedAudio>();
@@ -2577,6 +2578,9 @@ export class FakeLiveBridge implements LiveBridge {
         'Call the import on its own, then use the imported path.',
       );
     }
+    if (this.#unimportableFiles.has(filePath)) {
+      throw sdkRejected(`Live did not import "${filePath}" into the project folder.`);
+    }
     return Promise.resolve({
       sourcePath,
       importedPath: `${FAKE_PROJECT_DIR}/Samples/Imported/${pathBasename(filePath)}`,
@@ -2605,6 +2609,14 @@ export class FakeLiveBridge implements LiveBridge {
    */
   markFileUnloadable(filePath: string): void {
     this.#unloadableFiles.add(filePath);
+  }
+
+  /**
+   * Make `importIntoProject` refuse this path with SDK_REJECTED while everything else still
+   * opens it, as Live 12.4.25 does for a file outside Ableton's extension folders.
+   */
+  markFileUnimportable(filePath: string): void {
+    this.#unimportableFiles.add(filePath);
   }
 
   /** Make `importIntoProject` and the audio clip creators refuse this path as missing. */

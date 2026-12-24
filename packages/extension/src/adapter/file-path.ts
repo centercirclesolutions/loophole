@@ -6,10 +6,15 @@
  * answer: is the path absolute for THIS platform, and is there a regular file there.
  */
 
-import { statSync } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import nodePath from 'node:path';
 
-import { assertAudioFilePath, badInput } from '@othmanadi/loophole-core';
+import {
+  assertAudioFilePath,
+  badInput,
+  sdkRejected,
+  type BridgeError,
+} from '@othmanadi/loophole-core';
 
 /** The slice of `node:path` this helper uses (`path.win32` and `path.posix` both fit). */
 export interface PathApi {
@@ -87,4 +92,42 @@ export function validateAudioFilePath(filePath: string, deps: FilePathDeps = def
     throw badInput(`"${filePath}" is not a file.`, 'Pass the path of an audio file, not a folder.');
   }
   return normalised;
+}
+
+/** Whether this process may read `path`. */
+export function hostCanRead(path: string): boolean {
+  try {
+    accessSync(path, constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Turn a failed `importIntoProject` into an error that says what to do. Live 12.4.25 rejects
+ * with no reason at all. Measured on 2026-12-23: a file outside the folders the Extension
+ * Host may read always fails, and the same file inside one of them imports. So whether this
+ * process can read the file says which case it is.
+ */
+export function importRefused(
+  filePath: string,
+  cause: unknown,
+  readable: boolean,
+  tempDirectory: string | null,
+): BridgeError {
+  const reason = cause instanceof Error && cause.message !== '' ? cause.message : undefined;
+  if (readable) {
+    return sdkRejected(
+      `Live did not import "${filePath}" into the project folder${reason === undefined ? ' and gave no reason' : `: ${reason}`}.`,
+      'Loophole can read the file, so check that Live can open it, or use it where it is.',
+    );
+  }
+  return sdkRejected(
+    `Live did not import "${filePath}" into the project folder: it only lets extensions import files from Ableton's own extension folders${reason === undefined ? '' : ` (${reason})`}.`,
+    (tempDirectory === null
+      ? ''
+      : `To import it, copy the file into "${tempDirectory}" and import that copy. `) +
+      'The tools that make a clip or load a sample can use the file where it is: leave out importIntoProject, or pass false.',
+  );
 }

@@ -260,7 +260,7 @@ export type { ClearRangeResult, DeleteClipResult } from './handlers/arrangement.
 
 // Audio tools.
 export { runCreateArrangementAudioClip, runCreateSessionAudioClip } from './handlers/audio.js';
-export type { AudioClipCreation } from './handlers/audio.js';
+export type { AudioClipCreation, ImportOutcome } from './handlers/audio.js';
 
 // Drum setup: a kit with devices, parameter values and pad levels in one call.
 export { MAX_SETUP_DEVICES, MAX_SETUP_PARAMS, runBuildDrumSetup } from './handlers/drum-setup.js';

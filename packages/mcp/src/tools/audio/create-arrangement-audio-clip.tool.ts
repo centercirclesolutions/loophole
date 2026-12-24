@@ -16,6 +16,7 @@ import {
   FilePath,
   ImportFlag,
   importFields,
+  importNote,
   IsWarped,
   LoopSettings,
 } from './shape.js';
@@ -59,7 +60,7 @@ export const createArrangementAudioClipTool = defineTool({
     openWorldHint: false,
   },
   handle: async (args, bridge) => {
-    const { clip, imported } = await runCreateArrangementAudioClip(bridge, {
+    const { clip, ...source } = await runCreateArrangementAudioClip(bridge, {
       trackId: args.trackId,
       startBeat: args.startBeat,
       filePath: args.filePath,
@@ -76,11 +77,11 @@ export const createArrangementAudioClipTool = defineTool({
       startBeat: clip.startTime,
       endBeat: clip.endTime,
       ...audioFields(clip),
-      ...importFields(imported),
+      ...importFields(source),
     };
     return ok(
       data,
-      `Created an Arrangement audio clip from beat ${String(clip.startTime)} to ${String(clip.endTime)}.`,
+      `Created an Arrangement audio clip from beat ${String(clip.startTime)} to ${String(clip.endTime)}.${importNote(source)}`,
     );
   },
 });

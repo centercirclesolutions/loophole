@@ -16,6 +16,7 @@ import {
   FilePath,
   ImportFlag,
   importFields,
+  importNote,
   IsWarped,
   LoopSettings,
 } from './shape.js';
@@ -51,7 +52,7 @@ export const createSessionAudioClipTool = defineTool({
     openWorldHint: false,
   },
   handle: async (args, bridge) => {
-    const { clip, imported } = await runCreateSessionAudioClip(bridge, {
+    const { clip, ...source } = await runCreateSessionAudioClip(bridge, {
       slotId: args.slotId,
       filePath: args.filePath,
       ...(args.importIntoProject === undefined
@@ -65,8 +66,11 @@ export const createSessionAudioClipTool = defineTool({
       slotId: clip.slotId ?? args.slotId,
       lengthBeats: clip.duration,
       ...audioFields(clip),
-      ...importFields(imported),
+      ...importFields(source),
     };
-    return ok(data, `Created a Session audio clip (${String(clip.duration)} beats).`);
+    return ok(
+      data,
+      `Created a Session audio clip (${String(clip.duration)} beats).${importNote(source)}`,
+    );
   },
 });

@@ -19,7 +19,12 @@ rules: they need `isWarped`, the loop is at least 0.25 beats, and an unwarped cl
 cannot loop.
 
 The import is a file copy. Whether it adds an undo step, and whether undo removes the
-copy, is not verified in Live. Creating the clip is expected to be one undo step, also
+copy, is not verified in Live. Live 12.4.25 only imports files from Ableton's own extension
+folders and refuses any other. When `importIntoProject` is left out, a refused copy is not an
+error: the tool uses the file where it is and gives the reason in `notImported`, and Live's
+Collect All and Save brings the audio into the project later. With `importIntoProject: true`, and
+in `live_import_audio`, a refused copy is `SDK_REJECTED`; the error names a folder to copy the
+file into first. Creating the clip is expected to be one undo step, also
 not verified. Warp markers cannot be edited with this SDK.
 
 `live_build_drum_kit` is the slowest tool, so once its checks have passed it shows Live's progress
